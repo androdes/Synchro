@@ -193,6 +193,7 @@
     const fab = document.getElementById('fab-form');
     if (!fab) return;
     const mode = qualiteLocal ? 'intelligent' : 'express';
+    fab.elements.classifieur.checked = qualiteLocal;
     if (fab.elements.mode.value !== mode) {
       fab.elements.mode.value = mode;
       fab.elements.mode.dispatchEvent(new Event('change'));
@@ -271,7 +272,7 @@
     document.getElementById('gp-recap-volume').textContent =
       `${parSource} documents par source, soit environ ${Number(parSource) * sources} documents à évaluer.`;
     document.getElementById('gp-recap-mode').textContent =
-      fab.elements.mode.value === 'intelligent'
+      fab.elements.mode.value === 'intelligent' && fab.elements.classifieur.checked
         ? 'Tri intelligent local (classifieur qualité).'
         : 'Tri express sur CPU (règles locales).';
     document.getElementById('gp-recap-seuil').textContent =
@@ -313,6 +314,7 @@
           `Recette « ${carte.textContent.trim()} » chargée, tri local autonome prêt.`);
       } else {
         document.getElementById('nombre').value = carte.dataset.gpTaille;
+        document.getElementById('nombre').dispatchEvent(new Event('input',{bubbles:true}));
         const notes = {
           '20': 'Test express : vérification que tout fonctionne en ~30 secondes.',
           '200': 'Découverte : ~quelques millions de tokens.',
@@ -332,6 +334,11 @@
         etat.textContent = 'Choisis d’abord une recette prête à l’étape 1.';
         return;
       }
+      if(!fab.elements.nom.reportValidity() || !fab.elements.nombre.reportValidity())return;
+      if(['professeur','auto'].includes(fab.elements.mode.value)){
+        etat.textContent='Passe en Mode Expert pour vérifier le serveur juge avant de reprendre.';
+        return;
+      }
       ouvrirRecapLancement();
     });
     document.getElementById('gp-lancer-annuler')?.addEventListener('click', () => {
@@ -341,7 +348,6 @@
       document.getElementById('gp-dialog-lancer').close();
       const etat = document.getElementById('gp-fab-etat');
       etat.textContent = 'Fabrication lancée : suis la progression sous « Suivi de la fabrication ».';
-      choisirModeLocalAutonome();
       document.getElementById('fab-demarrer').click();
     });
   }

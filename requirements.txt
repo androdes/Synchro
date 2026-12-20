@@ -8,5 +8,6 @@ requests>=2.32.0
 transformers>=4.45.0
 safetensors>=0.4.5
 matplotlib>=3.9.0
-huggingface_hub>=0.25.0
+huggingface_hub>=0.27.0
 jsonschema>=4.20,<5
+pyarrow>=16

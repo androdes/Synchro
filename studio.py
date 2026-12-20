@@ -1799,6 +1799,10 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         if request.client.host not in ("127.0.0.1", "::1", "testclient"):
             raise HTTPException(403, "Action réservée à la machine du coordinateur.")
 
+    import fabrique
+    from publication_corpus import installer as installer_publication
+    installer_publication(app, lambda: fabrique.RACINE, soumettre, environnement_run, EnvoiAnnule, _local)
+
     from fastapi.concurrency import run_in_threadpool
 
     def _cle_lot(request):

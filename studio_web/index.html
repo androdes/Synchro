@@ -14,14 +14,15 @@
   <script defer src="/assets/collectif.js?v=vote-exact2"></script>
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <script defer src="/assets/studio.js?v=multi3"></script>
-  <link rel="stylesheet" href="/assets/fabrique.css?v=3">
-  <script defer src="/assets/fabrique.js?v=4"></script>
+  <link rel="stylesheet" href="/assets/fabrique.css?v=4">
+  <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
-  <script defer src="/assets/grand_public.js?v=9"></script>
+  <script defer src="/assets/grand_public.js?v=10"></script>
   <link rel="stylesheet" href="/assets/collab.css?v=3">
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
-  <script defer src="/assets/en.js"></script>
+  <script defer src="/assets/bibliotheque.js"></script>
+  <script defer src="/assets/en.js?v=library1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -1110,16 +1111,68 @@
 
       <section id="fabrique" class="view" hidden>
         <div class="intro"><div><h1>Fabrique du corpus</h1><p>Prépare, filtre et équilibre automatiquement tes fichiers d’entraînement et de validation depuis Hugging Face.</p></div></div>
-        <section id="gp-fab-cest-quoi" class="gp-cest-quoi">
-          <h2>À quoi sert la Fabrique ?</h2>
-          <p>Elle prépare tes textes d’entraînement : sans elle, ton modèle n’aurait rien à apprendre.</p>
-          <div class="gp-cartes">
-            <div class="gp-atout"><h3>D’où viennent les textes ?</h3><p>Des dépôts publics Hugging Face, choisis par toi ou déjà proposés.</p></div>
-            <div class="gp-atout"><h3>Que fait Synchro ?</h3><p>Il lit chaque extrait et ne garde que ce qui aide à apprendre.</p></div>
-            <div class="gp-atout"><h3>Pour quoi faire ?</h3><p>Les fichiers obtenus alimentent l’entraînement, dans la vue Entraînement.</p></div>
+        <div class="lib-tabs" role="group" aria-label="Actions sur le corpus">
+          <button type="button" data-library="list" aria-pressed="true">Mes corpus</button>
+          <button type="button" data-library="build" aria-pressed="false">Préparer des textes</button>
+          <button type="button" data-library="share" aria-pressed="false">Partager sur Hugging Face</button>
+        </div>
+        <section class="panel stack lib-choice" id="lib-choice">
+          <div class="panel-title"><h2>Choisir une version</h2><button id="lib-refresh">Actualiser</button></div>
+          <label>Projet et date de fabrication<select id="lib-select" translate="no"></select></label>
+          <div class="fab-cartes" id="lib-stats"></div>
+          <div id="lib-empty" hidden>Pas encore de corpus. Prépare quelques textes ou récupère un dépôt Synchro.</div>
+          <div class="actions" id="lib-actions">
+            <button class="primary" id="lib-use">Utiliser pour l’entraînement →</button>
+            <button id="lib-continue">Reprendre la collecte</button>
+            <button id="lib-share">Préparer le partage</button>
           </div>
-          <p class="hint">Le « Suivi de la fabrication » plus bas montre chaque étape : documents lus, retenus ou écartés.</p>
+          <small id="lib-tip">Le corpus reste sélectionné quand tu reprends un modèle. Tu pourras vérifier le budget avant de lancer.</small>
+          <details class="pli" id="lib-import"><summary>Récupérer un corpus Synchro depuis Hugging Face</summary>
+            <p>Copie la dernière version du dépôt sur cette machine. Les fichiers Parquet et les textes décompressés occupent de la place. Choisis un auteur de confiance.</p>
+            <label>Dépôt source<input id="lib-from" placeholder="owner/dataset" autocomplete="off"></label>
+            <button id="lib-download">Télécharger les deux partitions</button>
+          </details>
         </section>
+        <section class="panel stack" id="lib-publication" hidden>
+          <h2>1 · Vérifier les sources</h2>
+          <p>Seuls les noms des dépôts sont consultés sur Hugging Face. Les textes restent ici. Une licence déclarée ne garantit pas les droits sur chaque document.</p>
+          <button id="lib-audit">Examiner les licences</button>
+          <div id="lib-review" class="stack" hidden>
+            <p class="fab-avis">Les sources incertaines sont exclues. Pour chaque source à examiner, lis sa fiche et vérifie les droits à la date de collecte. Indique les auteurs, crédits, modifications et notices nécessaires. Ces mentions seront publiques.</p>
+            <div id="lib-sources"></div>
+            <h2>2 · Préparer une copie locale</h2>
+            <p>Les documents refusés, les alertes sensibles et certains motifs comme les adresses e-mail sont écartés. Le contrôle automatique peut manquer des données personnelles. Relis le contenu avant diffusion.</p>
+            <details class="pli"><summary>Qualité et taille des fichiers</summary>
+              <label>Score minimal sur 100<input id="lib-score" type="number" value="0" min="0" max="100"></label>
+              <label>Taille cible avant compression<select id="lib-size"><option value="32">32 Mio</option><option value="128" selected>128 Mio</option><option value="256">256 Mio</option><option value="512">512 Mio</option></select></label>
+              <small>Un seuil élevé réduit le volume. De petits fichiers limitent la quantité à renvoyer en cas de coupure. Les deux partitions doivent conserver des textes.</small>
+            </details>
+            <button class="primary" id="lib-prepare">Créer les fichiers Parquet et la fiche</button>
+          </div>
+          <div id="lib-send" class="stack" hidden>
+            <h2>3 · Vérifier et envoyer</h2>
+            <label>Version locale préparée<select id="lib-version" translate="no"></select></label>
+            <div id="lib-summary" class="fab-cartes"></div>
+            <details class="pli" open><summary>Fiche du dataset en anglais</summary><pre class="log" id="lib-card"></pre></details>
+            <p>Seuls la fiche et les fichiers Parquet seront envoyés. Les annotations internes, réglages et clés restent sur la machine. Crée un nouveau dépôt pour chaque version. En cas de coupure, reprends la même version et le même dépôt.</p>
+            <div class="fields">
+              <label>Nouveau dépôt<input id="lib-target" placeholder="owner/dataset-v1" autocomplete="off"></label>
+              <label>Visibilité finale<select id="lib-visibility"><option value="private">Privé · accès limité</option><option value="public">Public · téléchargeable par tous</option></select></label>
+            </div>
+            <button id="lib-token">Configurer le jeton Hugging Face</button>
+            <small>Utilise un jeton autorisé à créer et modifier le dépôt. Le transfert commence en privé. La mise en public intervient après vérification de tous les fichiers.</small>
+            <label class="check"><input type="checkbox" id="lib-rights">J’ai vérifié les droits de redistribution, les crédits et les données personnelles pour cette version.</label>
+            <label>Recopie le nom complet du dépôt pour confirmer<input id="lib-confirm" autocomplete="off"></label>
+            <button class="primary" id="lib-upload" disabled>Envoyer en privé</button>
+          </div>
+        </section>
+        <div id="lib-feedback" class="fab-avis" role="status" hidden>
+          <strong id="lib-state"></strong> <span id="lib-count"></span>
+          <progress id="lib-progress" hidden></progress>
+          <button id="lib-stop" hidden>Interrompre après le bloc en cours</button>
+          <a id="lib-link" target="_blank" rel="noopener noreferrer" hidden>Voir le dataset sur Hugging Face ↗</a>
+        </div>
+        <div id="lib-build" hidden>
         <section id="gp-qualite-guide" class="gp-qualite" hidden>
           <h2>Tri intelligent disponible</h2>
           <p>Télécharge le classifieur qualité local (~440 Mo depuis Hugging Face) pour filtrer les textes par pertinence pédagogique.</p>
@@ -1147,7 +1200,9 @@
           </div>
         </dialog>
         <div id="gp-fab-assistant" class="gp-assistant">
-          <h2>Assistant · préparer ma collecte</h2>
+          <h2>Créer ou poursuivre un corpus</h2>
+          <label>Nom du projet<input id="lib-name" maxlength="63" placeholder="mon-corpus"></label>
+          <small>Un nom différent crée un projet indépendant. Pour continuer une collecte, retrouve son export dans Mes corpus.</small>
           <p class="gp-passe">Étape 1 · Choisir un domaine de textes</p>
           <div class="gp-cartes">
             <button type="button" class="gp-carte-mini" data-gp-recette="fr-code" aria-pressed="false">Français &amp; Code équilibré</button>
@@ -1156,12 +1211,14 @@
           </div>
           <p class="gp-passe">Étape 2 · Choisir le volume</p>
           <div class="gp-cartes">
-            <button type="button" class="gp-carte-mini" data-gp-taille="20" aria-pressed="false">Test express · 20 docs/source (pour vérifier que tout fonctionne en 30 secondes)</button>
-            <button type="button" class="gp-carte-mini" data-gp-taille="200" aria-pressed="false">Découverte · 200 docs/source (~quelques millions de tokens)</button>
-            <button type="button" class="gp-carte-mini" data-gp-taille="2000" aria-pressed="false">Échantillon · 2 000 docs/source (pour un premier petit modèle pilote)</button>
+            <button type="button" class="gp-carte-mini" data-gp-taille="20" aria-pressed="false">Essai · 20 documents par source</button>
+            <button type="button" class="gp-carte-mini" data-gp-taille="200" aria-pressed="false">Découverte · 200 documents par source</button>
+            <button type="button" class="gp-carte-mini" data-gp-taille="2000" aria-pressed="false">Pilote · 2 000 documents par source</button>
           </div>
           <p class="hint" style="margin:.6rem 0 0;">Pour construire un vrai modèle (centaines de millions ou milliards de tokens) ou régler chaque source sur mesure,
             <button type="button" id="gp-fab-passer-expert" style="background:none;border:none;padding:0;font:inherit;font-weight:700;color:#68edd5;text-decoration:underline;cursor:pointer;">passe en Mode Expert</button>.</p>
+          <label>Documents par source<input type="number" min="1" max="1000000" id="lib-quota"></label>
+          <div class="fab-avis" id="lib-estimate"></div>
           <p class="gp-passe">Étape 3 · Lancer la préparation</p>
           <button type="button" id="gp-fab-lancer" class="gp-btn-lancer">Lancer la fabrication</button>
           <p id="gp-fab-etat" role="status" class="hint"></p>
@@ -1272,10 +1329,11 @@
                 </details>
                 <h3>Progression par domaine et par source</h3><div id="fab-sources"></div>
               </div>
-              <div id="fab-exemples"></div><p id="fab-sortie" style="overflow-wrap:anywhere"></p><button id="fab-utiliser" hidden>Utiliser dans l’atelier</button>
+              <div id="fab-exemples"></div><p id="fab-sortie" style="overflow-wrap:anywhere"></p><button type="button" id="lib-open" hidden>Voir dans Mes corpus</button><button id="fab-utiliser" hidden>Utiliser dans l’atelier</button>
               <small>Chaque export crée une version distincte avec train.txt, validation.txt, les annotations et le bilan. L’import conserve le modèle et le budget. Vérifie le volume avant de lancer, car un petit pilote sera relu de nombreuses fois.</small>
             </section>
           </div>
+        </div>
         </div>
       </section>
       <section id="run" class="view" hidden>

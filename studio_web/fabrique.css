@@ -15,3 +15,20 @@
 #fabrique #fab-plan .fab-cartes{grid-template-columns:repeat(2,minmax(0,1fr))}
 #fabrique .fab-avis small{color:#aec8d7}
 @media(max-width:1120px){#fabrique .workgrid{grid-template-columns:minmax(0,1fr)}}
+#fabrique [hidden]{display:none!important}
+.lib-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.lib-tabs [aria-pressed=true]{color:#87f3de;background:#133537;border-color:#65d9c5}
+#lib-choice,#lib-publication,#lib-feedback,#lib-build{margin-block:14px}
+#lib-feedback{position:sticky;bottom:12px;z-index:3;box-shadow:0 6px 24px #0005}
+#lib-feedback progress{margin:10px 0}
+#lib-feedback a,#lib-sources a{color:#77e4ce}
+#lib-sources article{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(100px,1fr) minmax(140px,1fr);align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid #304155;overflow-wrap:anywhere}
+#lib-sources textarea{grid-column:1/-1}
+#lib-card{white-space:pre-wrap;max-height:280px;overflow:auto}
+#lib-versions,#lib-select{max-width:100%}
+#lib-build .gp-assistant{max-width:none;display:grid;gap:10px}
+body.mode-expert #lib-build #gp-fab-assistant{display:none}
+body.mode-simple #lib-build .workgrid{grid-template-columns:1fr}
+#lib-build .gp-cartes{flex-wrap:wrap}
+#lib-build .gp-carte-mini{flex:1 1 190px}
+@media(max-width:750px){#lib-sources article{grid-template-columns:1fr}.lib-tabs button{flex:1 1 140px}}

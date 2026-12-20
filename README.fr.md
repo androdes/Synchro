@@ -82,6 +82,12 @@ correctement avant de lancer un entraînement plus long.
 
 ---
 
+## Retrouver ou partager un corpus
+
+Dans la Fabrique, choisis une version enregistrée et vérifie les nombres de documents d’entraînement et de validation. Tu peux aussi importer un corpus Parquet Synchro avec son identifiant Hugging Face.
+
+Pour partager une copie, examine les licences des sources, ajoute les crédits et relis la fiche anglaise. Les licences inconnues ou non prises en charge sont exclues. Vérifie les droits de redistribution des textes eux-mêmes. L’envoi nécessite un jeton en écriture et crée un dépôt privé. La mise en public est facultative. Après une coupure, reprends la même version préparée et le même dépôt.
+
 ## Crée ton assistant de code
 
 Dans le **Banc d’essai**, sélectionne un checkpoint standard et ouvre **Connecter un assistant de code**. Choisis **Compatible OpenAI**, puis intègre le JSON à ta [configuration OpenCode](https://opencode.ai/docs/providers/). Garde le Studio ouvert. Colle une fonction et demande un test qui révèle un cas limite.

@@ -188,13 +188,13 @@ def publier(db,c,sources,base):
     with tempfile.TemporaryDirectory(dir=parent) as tmp:
         dossier=Path(tmp)/"corpus"
         dossier.mkdir()
-        with (dossier/"annotations.jsonl").open("w") as annotations:
+        with (dossier/"annotations.jsonl").open("w",encoding="utf-8",newline="") as annotations:
             for groupe in ("train","validation"):
                 flux=[iter(db.execute("SELECT id,texte,notes,score,decision FROM docs WHERE src=? AND groupe=? ORDER BY rang",
                                       (i,groupe))) for i in range(len(sources))]
                 tailles=[0]*len(flux)
                 actifs=set(range(len(flux)))
-                with (dossier/(groupe+".txt")).open("w") as f:
+                with (dossier/(groupe+".txt")).open("w",encoding="utf-8",newline="") as f:
                     while actifs:
                         i=min(actifs,key=lambda k:(tailles[k]/sources[k][-1],k))
                         ligne=next(flux[i],None)
@@ -204,6 +204,7 @@ def publier(db,c,sources,base):
                         ident,t,notes,score,decision=ligne
                         garder=bool(t) and (groupe=="validation" or decision=="ACCEPTER" and score>=c.seuil)
                         print(json.dumps(dict(id=ident,source=sources[i],partition=groupe,retenu=garder,
+                                              octets=len(t.encode()) if garder else 0,
                                               modele=c.modele,decision=decision,score=score,segments=json.loads(notes)),ensure_ascii=False),file=annotations)
                         if groupe=="train" and decision not in exemples:
                             raisons=json.loads(notes)

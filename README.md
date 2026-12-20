@@ -87,6 +87,10 @@ Only share artifacts you have permission to redistribute. Evaluation kits can in
 
 Use **Corpus Builder** to prepare and filter text, or choose a Hugging Face dataset. Keep some documents aside for evaluation. Studio runs locally. Dataset downloads and any external model service you configure use the network.
 
+**Reuse a dataset or share your own.** Open Corpus Builder, pick a saved version and check the training and validation counts. You can also import a Synchro Parquet dataset by its Hugging Face repository ID.
+
+To share a copy, review the source licenses, add credits and preview the English dataset card. Unknown or unsupported licenses are excluded. Check redistribution rights yourself, including the underlying texts. Uploads require a write token and start in a new private repository. Public visibility is opt-in. If the connection drops, select the same prepared version and repository to resume.
+
 Already have a Synchro checkpoint? Place its folder under `essais/` and reload Studio. For compatible models, **Publish** offers export options including GGUF for the custom `ollama-syncro` runtime. Check compatibility before exporting. A GGUF file alone does not guarantee support in stock Ollama.
 
 ## Go deeper

@@ -357,6 +357,12 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | POST | `/api/fabrique/installer-qualite` | [fabrique.py](fabrique.py) · `installer_qualite` |
 | POST | `/api/fabrique/modeles` | [fabrique.py](fabrique.py) · `detecter` |
 | POST | `/api/fabrique` | [fabrique.py](fabrique.py) · `demarrer` |
+| GET | `/api/corpus/bibliotheque` | [publication_corpus.py](publication_corpus.py) · `bibliotheque` |
+| POST | `/api/corpus/recuperer` | [publication_corpus.py](publication_corpus.py) · `importer` |
+| POST | `/api/corpus/licences` | [publication_corpus.py](publication_corpus.py) · `licences` |
+| POST | `/api/corpus/parquet` | [publication_corpus.py](publication_corpus.py) · `parquet` |
+| GET | `/api/corpus/fiche/{numero}` | [publication_corpus.py](publication_corpus.py) · `apercu` |
+| POST | `/api/corpus/publier` | [publication_corpus.py](publication_corpus.py) · `publier` |
 | GET | `/` | [studio.py](studio.py) · `index` |
 | POST | `/api/hf/fiches` | [studio.py](studio.py) · `fiches` |
 | POST | `/api/hf/apercu` | [studio.py](studio.py) · `apercu_huggingface` |
@@ -613,6 +619,36 @@ Hérite de BaseModel
 - `id: str = Field(min_length=1, max_length=256)`
 - `type: str = Field(pattern='^function$')`
 - `function: Invocation`
+
+### Selection · [publication_corpus.py](publication_corpus.py)
+
+Hérite de BaseModel
+
+- `export: str = Field(max_length=210)`
+
+### Preparation · [publication_corpus.py](publication_corpus.py)
+
+Hérite de Selection
+
+- `audit: str = Field(pattern='^[a-f0-9]{64}$')`
+- `sources: dict[str, str] = Field(min_length=1, max_length=100)`
+- `taille: int = Field(default=128, ge=16, le=512)`
+- `seuil: int = Field(default=0, ge=0, le=100)`
+
+### Depot · [publication_corpus.py](publication_corpus.py)
+
+Hérite de BaseModel
+
+- `depot: str = Field(pattern=f'^{NOM}/{NOM}$')`
+
+### Envoi · [publication_corpus.py](publication_corpus.py)
+
+Hérite de Depot
+
+- `paquet: str = Field(pattern='^[0-9a-f]{32}$')`
+- `public: bool = False`
+- `confirmation: str = Field(max_length=200)`
+- `droits: bool = False`
 
 ### CalibrageLR · [studio.py](studio.py)
 
@@ -917,12 +953,16 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### fabrique
 
-- input · `nom`, `nombre`, `court`, `probabilites`, `apprentissage`, `amorcage`, `erreur`, `marge`, `audit`, `mutualiser`, `classifieur`, `semantique`, `similarite`, `hote`, `port`, `cle`, `autoriser_lan`, `modele`, `hors_ligne`, `taille_banc`, `comparer_court`, `seuil`, `validation`, `filtre`, `segment`, `plafond`
+- input · `lib-from`, `lib-score`, `lib-target`, `lib-rights`, `lib-confirm`, `lib-name`, `lib-quota`, `nom`, `nombre`, `court`, `probabilites`, `apprentissage`, `amorcage`, `erreur`, `marge`, `audit`, `mutualiser`, `classifieur`, `semantique`, `similarite`, `hote`, `port`, `cle`, `autoriser_lan`, `modele`, `hors_ligne`, `taille_banc`, `comparer_court`, `seuil`, `validation`, `filtre`, `segment`, `plafond`
+- Menu `lib-select` · voir Studio
+- Menu `lib-size` · `32`, `128`, `256`, `512`
+- Menu `lib-version` · voir Studio
+- Menu `lib-visibility` · `private`, `public`
 - Menu `origine` · `profil`, `atelier`, `libre`
 - Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `archive` · voir Studio
 - textarea · `recette`
-- button · `gp-installer-qualite`, `gp-lancer-annuler`, `gp-lancer-ok`, `gp-qualite-annuler`, `gp-qualite-ok`, `data-gp-recette=fr-code`, `data-gp-recette=maths`, `data-gp-recette=test`, `data-gp-taille=20`, `data-gp-taille=200`, `data-gp-taille=2000`, `gp-fab-passer-expert`, `gp-fab-lancer`, `fab-restaurer`, `fab-detect`, `fab-banc`, `fab-demarrer`, `fab-export`, `fab-stop`, `fab-utiliser`
+- button · `data-library=list`, `data-library=build`, `data-library=share`, `lib-refresh`, `lib-use`, `lib-continue`, `lib-share`, `lib-download`, `lib-audit`, `lib-prepare`, `lib-token`, `lib-upload`, `lib-stop`, `gp-installer-qualite`, `gp-lancer-annuler`, `gp-lancer-ok`, `gp-qualite-annuler`, `gp-qualite-ok`, `data-gp-recette=fr-code`, `data-gp-recette=maths`, `data-gp-recette=test`, `data-gp-taille=20`, `data-gp-taille=200`, `data-gp-taille=2000`, `gp-fab-passer-expert`, `gp-fab-lancer`, `fab-restaurer`, `fab-detect`, `fab-banc`, `fab-demarrer`, `fab-export`, `fab-stop`, `lib-open`, `fab-utiliser`
 
 ### run
 
@@ -1082,6 +1122,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[profils.py](profils.py)** Profils préconfigurés et pense-bête pour l'interface Syncro.
 - **[progression_int4.py](progression_int4.py)** Extension progressive. Chaque séquence est découpée après tokenisation.
   - `memoire`, `etage_segment`, `flux_tokens`, `sonde`, `entrainer`
+- **[publication_corpus.py](publication_corpus.py)** Bibliothèque locale, audit indicatif et diffusion volontaire d’exports de la Fabrique.
+  - `Selection`, `Preparation`, `Depot`, `Envoi`, `identifiant`, `dossier_export`, `lire_json`, `catalogue`, `signature`, `etat`, `licence`, `annotations`, `auditer`, `lire_texte`, `empreinte_fichier`, `fiche`, `preparer`, `resume`, `verifier_depot`, `paquet_local`, `correspond`, `envoyer`, `recuperer`, `installer`
 - **[recits_synthetiques.py](recits_synthetiques.py)** Des scènes contrastées. Les deux versions sont séparées avant le mélange.
   - `scenes`, `construire`
 - **[sauvegarde.py](sauvegarde.py)** Sauvegarde atomique, reprise de checkpoints et préparation du corpus.

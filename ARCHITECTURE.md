@@ -78,3 +78,11 @@ Le relais restreint les routes au catalogue authentifié, à la réservation et 
 En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement par l’atelier en flux, avec remplissage des fenêtres si aucun réglage explicite n’est fourni. Le lecteur sépare les documents sur une ligne vide, conserve les fins de ligne normalisées et calcule l’empreinte par blocs. Le parcours standard et le parcours paginé partagent ce lecteur. Le SFT en mémoire et les gros fichiers individuels demandent un découpage préalable. Pour reprendre une collecte, le Studio peut relire les réglages de la base d’annotations en lecture seule. La restauration ne modifie ni les données ni les identifiants de connexion.
 
 À la reprise, le Studio conserve le dossier choisi explicitement dans la Fabrique ou saisi dans les données. Le verrou reste dans l’onglet jusqu’au déverrouillage. Les sources Hugging Face et les mélanges par étage de la recette précédente sont alors écartés. Le contrôle final refuse une source divergente avant l’envoi à l’API.
+
+## Fabrique et diffusion des corpus
+
+La bibliothèque locale de `publication_corpus.py` recense les exports terminés. Les nouveaux exports indiquent la longueur UTF-8 de chaque document. Pour les anciens, la lecture rapproche les paragraphes des empreintes des annotations. Une incohérence bloque la préparation, sans modifier le corpus local.
+
+À la demande, l’audit consulte les fiches publiques des dépôts sources. La révision observée est celle de l’audit et peut différer de la collecte. Une licence reconnue autorise seulement l’examen manuel. L’utilisateur vérifie les droits sur les textes et renseigne les crédits. La détection de données sensibles reste heuristique.
+
+La préparation écrit une copie Parquet compressée par partition et une fiche anglaise. Prévoir de la place supplémentaire sur disque. Seuls ces fichiers partent vers un nouveau dépôt privé après confirmation. La reprise compare les empreintes des fichiers. Le passage en public est explicite et intervient après vérification. L’import lit une révision figée, sans exécuter de script distant. Il sert à l’entraînement local et ne reconstitue pas les annotations originales.

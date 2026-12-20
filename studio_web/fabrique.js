@@ -137,6 +137,7 @@
   };
   function livraison(){
     utiliser.hidden=!chemin;
+    $('lib-open').hidden=!chemin;
     $('fab-sortie').textContent=chemin;
   }
   async function suivre(){
@@ -191,6 +192,7 @@
       }
       e.origine.value='libre';
       e.mode.onchange();retenir();
+      f.dispatchEvent(new Event('restaure'));
       info.textContent=changements.length?'Réglages restaurés · '+changements.join(', '):'Réglages déjà conformes.';
       etat.textContent='Projet prêt à reprendre.';
     }catch(err){info.textContent=err.message;}
