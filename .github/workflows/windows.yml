@@ -19,6 +19,6 @@ jobs:
         shell: cmd
         run: call Synchro.cmd --device cpu --install-only
       - name: Studio, checkpoints, SFT and INT4 on CPU
-        run: .\venv\Scripts\python.exe -m unittest -v test_windows test_protection_sft test_sondes_progressives test_execution_collab
+        run: .\venv\Scripts\python.exe -m unittest -v test_windows test_pertinence test_protection_sft test_sondes_progressives test_execution_collab
       - name: Browser logic
         run: node --test test_budget_sft.cjs test_source_reprise.cjs test_competences.cjs

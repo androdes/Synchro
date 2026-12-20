@@ -236,3 +236,7 @@ Syncro/
 
 Ce projet est fourni à des fins de recherche. Consultez les fichiers sources
 pour les détails de licence.
+
+### Le modèle suit-il la conversation ?
+
+Dans **Données**, sélectionne un corpus SFT local prêt ou prépare un nouveau corpus. Pendant une adaptation masquée locale sur tous les étages sans déchargement, **Télémétrie → Pertinence conversationnelle** indique si le dernier étage change de réponse quand la question change. Lis aussi les quatre réponses courtes générées à chaque validation. La perte peut baisser alors que le modèle reste hors sujet. Seul le BPB de validation décide de l’arrêt anticipé.

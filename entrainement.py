@@ -462,6 +462,11 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
         return pool_controleur.submit(sortie.calibrer, observations, octets_sonde, model.nb_etages)
 
     surveiller = protection_sft(args, phase)
+    if surveiller and not offload:
+        from tokenizers import Tokenizer
+        from pertinence import preparer, mesurer as mesurer_dialogue, generer_controles
+        tok_dialogue = Tokenizer.from_str(tokenizer_config["json"])
+        tests_dialogue = preparer(tok_dialogue, args.context)
 
     def relever(step):
         nonlocal lots_routage, controleur
@@ -526,6 +531,15 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
             row["controleur"] = controleur["bilan"]
         if sft_masque:
             row.update(sft_masque=True, validation_tokens_assistant=nb_tokens_val)
+        if surveiller and not offload:
+            suivi.actualiser("Pertinence conversationnelle", etage=None, lot=None)
+            try:
+                score = mesurer_dialogue(model, tests_dialogue)
+                score["exemples"] = generer_controles(model, tok_dialogue)
+                row["pertinence"] = score
+            except torch.cuda.OutOfMemoryError:
+                row["pertinence"] = {"indisponible": "vram"}
+                torch.cuda.empty_cache()
         if surveiller and step > 0:
             row["suivi_sft"] = suivre_sft(row, histoire[-1] if histoire else {})
         histoire.append(row)

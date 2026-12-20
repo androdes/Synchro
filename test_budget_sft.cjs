@@ -19,3 +19,38 @@ test('Local SFT and resumed SFT follow measured windows, with manual override',(
   c.mode='nouveau';ctx.ajusterBudgetSft(c,false);assert.equal(c.pas,2000);
   ctx.dossierChoisi='books';assert.equal(ctx.demandePasSft(c),null);
 });
+
+test('Data step selects a ready corpus without replacing the base or batch',()=>{
+  const controls={}, $=id=>controls[id]??={dataset:{},children:[],replaceChildren(){this.children=[]},append(...nodes){this.children.push(...nodes)}};
+  const c={base:'base',batch:2,data:'old'};
+  const ctx={$,document:{createElement:()=>({append(...nodes){this.children=nodes}})},
+    presets:{local:{profil_local:true,data:'dialogs',base:'base',fiche:['SFT','Multi-turn']}},
+    dossierChoisi:'',nomCourt:()=> 'Base',texteSiChange:(e,t)=>e.textContent=t,
+    regler:values=>Object.assign(c,values),sourceSftVide:()=>({data:''})};
+  vm.runInNewContext(source.slice(source.indexOf('function afficherCorpusPrets('),source.indexOf('function afficherAidePasSft(')),ctx);
+  ctx.afficherCorpusPrets(c,{},true);
+  const button=()=>$('sft-choix-prets').children[0].children[1];
+  button().onclick();
+  assert.deepEqual(c,{base:'base',batch:2,data:'dialogs'});
+  ctx.afficherCorpusPrets(c,{},true);
+  assert.equal(button().disabled,true);
+  assert.equal($('sft-actif').textContent,'Base · Multi-turn');
+  assert.equal($('sft-auto').checked,true);
+});
+
+test('Conversation telemetry shows partial coverage, escapes output and switches language',()=>{
+  const zone={dataset:{},querySelector:()=>null};
+  const ctx={$:()=>zone,document:{documentElement:{lang:'fr'}},n:String,
+    esc:x=>String(x).replaceAll('<','&lt;'),htmlSiChange:(e,s)=>e.html=s};
+  vm.runInNewContext(source.slice(source.indexOf('function afficherPertinence('),source.indexOf('function afficherCourbes(')),ctx);
+  const rows=[{step:10,validation_bpb:.85,pertinence:{version:'dialogue-fr-1',total:12,evaluees:11,reussites:2,
+    domaines:{intention:[0,3],rappel:[1,4],relance:[1,4]},exemples:[{question:'Bonjour',texte:'<test>'}]}}];
+  ctx.afficherPertinence(rows);
+  assert.match(zone.html,/Mesure partielle/);
+  assert.match(zone.html,/&lt;test>/);
+  ctx.document.documentElement.lang='en';
+  ctx.afficherPertinence(rows);
+  assert.match(zone.html,/Conversational relevance/);
+  ctx.afficherPertinence([]);
+  assert.equal(zone.hidden,true);
+});

@@ -124,3 +124,7 @@ Switch to **Expert mode** to explore dense and sparse models, routing, context l
 | [Model card](MODEL_CARD.md) | A template for recording what you trained and measured |
 
 Found an issue? Include the steps to reproduce it, the selected training mode, your hardware and a short error excerpt. Remove tokens, private paths and dataset samples before sharing.
+
+### Does your model follow a conversation?
+
+In **Data**, choose a ready local SFT corpus or create one. During local masked fine-tuning across all stages without offload, **Telemetry → Conversational relevance** shows how often the last stage changes its preferred answer when the prompt changes. Inspect four short French replies at each validation. A lower validation loss can coexist with poor follow-up answers. These fixed checks are diagnostic and only validation BPB controls early stopping.

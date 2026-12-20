@@ -1332,6 +1332,7 @@ function ajusterBudgetSft(c,cycle){
   }
   const bilan=demande&&mesurePasSft.cle===cle&&mesurePasSft.bilan;
   $('sft-garde').hidden=!(actif&&bilan?.exemples!=null&&!cycle&&c.etage_actif===-1&&!c.workers?.trim());
+  $('sft-sonde').hidden=$('sft-garde').hidden||!!c.offload;
   const pas=bilan&&calculPasSft(c,bilan).pas;
   if(suivi&&pas&&pas<=Number(champs.pas.max)){
     ancienBudgetSft??={pas:c.pas,report:c.report};
@@ -1354,6 +1355,52 @@ function ajusterBudgetSft(c,cycle){
   const confirmation=$('sft-confirmer'),signature=JSON.stringify([cle,c.batch,c.pas,bilan?.fenetres]);
   if(confirmation.dataset.cle!==signature){confirmation.checked=false;confirmation.dataset.cle=signature;}
   return suivi;
+}
+
+function afficherCorpusPrets(c,base,actif){
+  const disponibles=Object.values(presets).filter(p=>p.profil_local&&p.data);
+  const zone=$('sft-disponibles'),liste=$('sft-choix-prets');
+  zone.hidden=!actif||!disponibles.length||!!base?.cycle_rejeu;
+  if(!actif)return;
+  const courant=disponibles.find(p=>p.data===c.data);
+  const nom=courant?.fiche[1]||c.hf_dataset||c.train_file||c.data;
+  texteSiChange($('sft-actif'),[(base?nomCourt(base):''),nom?.split(/[\/]/).filter(Boolean).pop()].filter(Boolean).join(' · '));
+  const cle=JSON.stringify([c.base,c.data,dossierChoisi,disponibles.map(p=>[p.data,p.fiche[1]])]);
+  if(liste.dataset.cle===cle)return;
+  liste.dataset.cle=cle;
+  liste.replaceChildren();
+  for(const p of disponibles.sort((a,b)=>Number(b.base===c.base)-Number(a.base===c.base))){
+    const ligne=document.createElement('div'),titre=document.createElement('strong'),bouton=document.createElement('button');
+    ligne.className='actions';titre.translate=false;titre.textContent=p.fiche[1];
+    bouton.type='button';bouton.disabled=p===courant;
+    bouton.textContent=bouton.disabled?'Corpus sélectionné':'Utiliser ces dialogues';
+    bouton.onclick=()=>{
+      if(dossierChoisi&&!confirm('Remplacer le corpus actif par les dialogues du profil SFT local ?'))return;
+      if(dossierChoisi)conserverDossier('');
+      $('sft-auto').checked=true;$('pas-sft-passage').value='1';
+      $('preparation-supervisee').open=false;
+      $('corpus-sft-selection').hidden=true;$('corpus-sft-etat').hidden=true;
+      regler({...sourceSftVide(),data:p.data});
+    };
+    ligne.append(titre,bouton);
+    if(p.meilleurs_poids){
+      const complet=document.createElement('button');
+      complet.type='button';
+      complet.textContent='Appliquer la base et les réglages';
+      complet.onclick=()=>{
+        $('preset-recherche').value='';
+        filtrerPresets();
+        choixPreset.value=Object.keys(presets).find(k=>presets[k]===p);
+        $('preset-appliquer').click();
+      };
+      const info=document.createElement('small');
+      info.translate=false;
+      const m=catalog.find(m=>m.id===p.base);
+      info.textContent=[m?nomCourt(m):'', 'meilleur.pt · '+p.pas_source,'Batch '+p.batch,'LR '+p.lr].join(' · ');
+      ligne.append(info,complet);
+    }
+    liste.append(ligne);
+  }
 }
 
 function afficherAidePasSft(c, base){
@@ -1589,6 +1636,15 @@ function estimer(){
     : c.cycle_memes_lots
     ? 'Le cycle lit un seul bloc en streaming et le rejoue à chaque étage. Le cycle suivant lit le bloc suivant.'
     : 'Le champ Pas s’applique à chaque étage. Studio avance dans le flux avant de passer au suivant.');
+  const adaptationLocale=estSft(c)&&!c.vision;
+  afficherCorpusPrets(c,b,adaptationLocale);
+  const batch=form.elements.batch, labelBatch=batch.closest('label');
+  if(adaptationLocale!== (batch.type==='number')){
+    batch.type=adaptationLocale?'number':'range';
+    labelBatch.querySelector('output').hidden=adaptationLocale;
+    if(adaptationLocale)form.elements.pas.closest('label').after(labelBatch);
+    else form.elements.lr.closest('.fields').prepend(labelBatch);
+  }
   const suiviSft=ajusterBudgetSft(c,cycleSft);
   const corpusSft=afficherAidePasSft(c,b);
   form.elements.pas.readOnly=suiviSft||cycleSft||!!c.parcours_int4;
@@ -2847,6 +2903,48 @@ function cibleCourbes(run){
 }
 
 let historiqueCourbes={cle:null,lignes:null}, derniereMesureCourbes={};
+function afficherPertinence(lignes){
+  const zone=$('dialogue-suivi'),en=document.documentElement.lang==='en';
+  const t=(fr,an)=>en?an:fr;
+  const points=lignes.filter(x=>x.pertinence?.version==='dialogue-fr-1');
+  const dernier=lignes.at(-1),p=dernier?.pertinence;
+  zone.hidden=!p;
+  if(!p)return;
+  if(p.indisponible||!points.length){
+    texteSiChange(zone,t('Pertinence indisponible · mémoire GPU insuffisante','Relevance unavailable · insufficient GPU memory'));
+    delete zone.dataset.contenu;
+    return;
+  }
+  const signature=JSON.stringify([en,points.map(x=>[x.step,x.pertinence]),dernier.suivi_sft]);
+  if(zone.dataset.signature===signature&&zone.dataset.contenu)return;
+  zone.dataset.signature=signature;
+  const labels={intention:t('Intention','Intent'),rappel:t('Rappel','Recall'),relance:t('Relance','Follow-up')};
+  const ratio=a=>a[1]?a[0]+' / '+a[1]:'—';
+  const score=s=>ratio([s.reussites,s.evaluees]);
+  const cards=Object.entries(labels).map(([id,label])=>'<div class="metric"><small>'+label+'</small><strong>'+ratio(p.domaines[id])+'</strong></div>').join('');
+  const exemples=p.exemples||[];
+  const serie=points.map((r,i)=>{
+    const x=points.length===1?300:8+i*584/(points.length-1);
+    const y=95-86*r.pertinence.reussites/r.pertinence.total;
+    return r.pertinence.evaluees===r.pertinence.total?[x,y]:null;
+  });
+  const graph=serie.map((xy,i)=>xy?((serie[i-1]?'<line x1="'+serie[i-1][0]+'" y1="'+serie[i-1][1]+'" x2="'+xy[0]+'" y2="'+xy[1]+'" stroke="currentColor" stroke-width="2"/>':'')+
+    '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="4" fill="currentColor"><title>'+points[i].step+' · '+score(points[i].pertinence)+'</title></circle>'):'').join('');
+  const suivi=dernier.suivi_sft;
+  const etat=suivi?'<p>'+t('Meilleur BPB au pas ','Best BPB at step ')+n(suivi.pas)+' · '+n(suivi.sans_gain)+'/3 '+t('validations sans amélioration','checks without improvement')+'</p>':'';
+  const historique=points.slice().reverse().map(r=>'<li>'+t('Pas ','Step ')+n(r.step)+' · '+score(r.pertinence)+' · BPB '+n(r.validation_bpb)+'</li>').join('');
+  const sorties=exemples.map(e=>'<article><b>'+esc(e.question)+'</b><p>↳ '+esc(e.texte||'—')+'</p></article>').join('');
+  const ouvert=zone.querySelector('details')?.open;
+  htmlSiChange(zone,'<div class="panel-title"><h2>'+t('Pertinence conversationnelle','Conversational relevance')+'</h2><strong>'+score(p)+'</strong></div>'+
+    '<p>'+t('Dernier étage · le modèle doit préférer la bonne réponse dans les deux versions de chaque paire.','Final stage · the model must prefer the correct answer in both versions of each pair.')+'</p>'+
+    '<div class="summary">'+cards+'</div>'+
+    (p.evaluees<p.total?'<p>'+t('Mesure partielle. Paires exclues pour longueur, vocabulaire ou score invalide.','Partial result. Some pairs exceeded context or had invalid tokens or scores.')+'</p>':'')+
+    (graph?'<svg aria-hidden="true" viewBox="0 0 600 104" style="width:100%;max-height:140px;color:var(--mint)">'+graph+'</svg>':'')+
+    '<p class="hint">'+t('Validations successives · de 0 à 12 paires réussies. Les mesures incomplètes sont omises de la courbe.','Successive checks · 0 to 12 pairs correct. Incomplete checks are omitted from the plot.')+'</p>'+etat+
+    '<h3>'+t('Réponses du pas ','Responses at step ')+n(dernier.step)+'</h3><p class="hint">'+t('Sans tirage, 12 tokens au maximum. Un mot attendu ne suffit pas à prouver la compréhension. Seul le BPB pilote l’arrêt.','Greedy decoding, up to 12 tokens. An expected word alone does not demonstrate understanding. Only BPB controls early stopping.')+'</p>'+
+    '<p>'+t('Indices attendus retrouvés','Expected clues found')+' · '+ratio([exemples.filter(e=>e.indice).length,exemples.length])+'</p>'+
+    '<div lang="fr" class="fields">'+sorties+'</div><details'+(ouvert?' open':'')+'><summary>'+t('Historique des mesures','Measurement history')+'</summary><ul>'+historique+'</ul></details>');
+}
 function afficherCourbes(run){
   const {direct,modele}=cibleCourbes(run);
   mesuresCompetences.suivre(modele,run);
@@ -2899,6 +2997,7 @@ function afficherCourbes(run){
   jury.telemetrie(direct,modele,run);
   atelierCorpus.suivre((direct&&run?.direct?.corpus)||derniereMesureCourbes.corpus||(!direct&&modele?.corpus));
   tracer(lignes||[]);
+  afficherPertinence(lignes||[]);
   afficherEmpreintes(modele,derniereMesureCourbes);
   afficherCharges(derniereMesureCourbes);
   afficherControleur(modele?.int4&&modele.controleur?{step:modele.pas,controleur:modele.controleur}:derniereMesureCourbes);
@@ -3575,6 +3674,11 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
   const budget=echec?'Corpus à corriger':inconnu?'À analyser':n(tokens)+' tokens';
   const adaptation=sft&&!c.geler_llm;
   const suggestion=$('suggerer-source');
+  const cibleSuggestion=adaptation?$('preparation-supervisee'):$('donnees-libres');
+  if(suggestion.parentElement!==cibleSuggestion){
+    if(adaptation)cibleSuggestion.querySelector('summary').after(suggestion);
+    else $('conseil-corpus').after(suggestion);
+  }
   suggestion.hidden=c.vision||Boolean(c.mode==='resume'&&base?.cycle_rejeu);
   suggestion.textContent=adaptation?'Sélectionner le profil SFT conseillé':'Appliquer le mélange conseillé';
   suggestion.onclick=()=>{
@@ -3593,7 +3697,7 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
   $('preparation-supervisee').hidden=!adaptation||c.vision;
   const proposition=$('passage-recommande');
   const batchPropose=corpusSft?Math.min(c.batch,corpusSft.fenetres):0;
-  proposition.hidden=!adaptation||!batchPropose||cycleSft||c.mode!=='finetune';
+  proposition.hidden=$('sft-auto').checked||!adaptation||!batchPropose||cycleSft||c.mode!=='finetune';
   if(!proposition.hidden){
     const pas=Math.ceil(corpusSft.fenetres/batchPropose);
     proposition.textContent='Prévoir un passage · batch '+batchPropose+' · '+n(pas)+' pas';

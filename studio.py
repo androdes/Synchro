@@ -742,7 +742,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
     def historique_modele(modele: str):
         chemin, mode = modele_perm(modele)
         ckpt = metadata(chemin, mode)
-        champs = ("step", "recits", "efficacite", "gradient", "debut_phase", "validation_bpb", "pertes_etages", "charge_experts_etages", "charge_experts", "controleur", "consolidation", "empreintes", "corpus")
+        champs = ("step", "pertinence", "suivi_sft", "recits", "efficacite", "gradient", "debut_phase", "validation_bpb", "pertes_etages", "charge_experts_etages", "charge_experts", "controleur", "consolidation", "empreintes", "corpus")
         return [{k: ligne[k] for k in champs if k in ligne} for ligne in ckpt.get("history", [])]
 
     @app.post("/api/modeles/supprimer")
@@ -817,8 +817,14 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 chemin = next(p for p, mode in runs_essais(racine) if mode == "avec" and p.name == profil["base"])
                 meta = json.loads((chemin / "avec.json").read_text(encoding="utf-8"))
                 batch, fenetres = int(profil["batch"]), int(profil["fenetres"])
-                if (meta["step"] != profil["pas_base"] or meta.get("experts") != 0
-                        or not 1 <= batch <= 1024 or fenetres < 1 or (chemin / "meilleur.pt").exists()):
+                meilleur = (chemin / "meilleur.pt").is_file()
+                if meilleur != bool(profil.get("meilleur", False)):
+                    continue
+                pas_source = ((meta.get("history") or [{}])[-1].get("suivi_sft", {}).get("pas")
+                              if meilleur else meta["step"])
+                lr = float(profil.get("lr", 0))
+                if (pas_source != profil["pas_base"] or meta.get("experts") != 0
+                        or not 1 <= batch <= 1024 or fenetres < 1 or not (lr == 0 or 1e-6 <= lr <= 1e-4)):
                     continue
                 pas = (fenetres + batch - 1) // batch
                 catalogue[dossier.name] = dict(
@@ -828,9 +834,9 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     vocab=meta["vocab"], contexte=meta["contexte"], extension=False, vision=False,
                     geler_llm=False, etage_actif=-1, profondeur=0, rotation=False, auxiliaire=0,
                     controleur_auto=False, collectif=None, consolidation=0, moteur="adamw",
-                    lr_auto=True, batch=batch, pas=pas, report=max(1,min(50,pas//3)), refresh=5,
+                    lr_auto=not lr, **({"lr":lr} if lr else {}), batch=batch, pas=pas, report=max(1,min(50,pas//3)), refresh=5,
                     seed=int(profil["seed"]), adam8bit=False, offload=False, checkpointing=False,
-                    prefetch=True, compile=False, profil_local=True,
+                    prefetch=True, compile=False, profil_local=True, pas_source=pas_source, meilleurs_poids=meilleur,
                     fiche=["Fine-tuning", str(profil["titre"]),
                            f"Un passage sur les dialogues locaux · batch {batch} · {pas} pas. Le Studio recompte les fenêtres avant le lancement.",
                            "Poids de la base, optimiseur neuf et gradient global. Compare une relance avec et sans historique."],

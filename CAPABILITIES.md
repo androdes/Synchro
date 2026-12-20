@@ -1136,6 +1136,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `checkpoint_sft`, `recommander_lr`, `adamw`, `deplacer_moments`, `migrer_modules`, `migrer_etat`, `modules_residents`, `type_optim`, `verifier_optim`, `LionCompact`, `Hybride`, `optimiser`
 - **[outils_chat.py](outils_chat.py)** OpenAI Chat Completions function calls. Only the client executes tools.
   - `Fonction`, `Outil`, `Invocation`, `Appel`, `compact`, `verifier_refs`, `PlanOutils`, `historique`
+- **[pertinence.py](pertinence.py)** FR dialogue v1. A response preference must flip with the context.
+  - `preparer`, `mesurer`, `generer_controles`
 - **[pilotage.py](pilotage.py)** Choix par opération et par forme, isolé pour chaque modèle.
   - `verifier_options`, `installer`, `chrono`, `Pilote`, `ajuster_tampon`
 - **[preparer_sft_propre.py](preparer_sft_propre.py)** Prépare un corpus SFT de développement en français.

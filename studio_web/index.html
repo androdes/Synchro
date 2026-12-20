@@ -15,7 +15,7 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/studio.js?v=sondes2"></script>
+  <script defer src="/assets/studio.js?v=dialogue1"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -430,9 +430,9 @@
         </section>
 </div>
               <form id="formation">
-                <div id="sft-guide" class="guide" hidden>
+                <div id="sft-guide" class="aide-pas" hidden>
                   <strong>Adaptation SFT · apprendre à répondre</strong>
-                  <p id="sft-etat"></p><b id="sft-volume"></b>
+                  <div id="sft-actif" translate="no"></div><p id="sft-etat"></p><b id="sft-volume"></b>
                 </div>
                 <div id="corpus-choix" class="aide-pas" hidden>
                   <div class="actions"><strong>Corpus actif</strong><b id="corpus-nom-actif" translate="no"></b>
@@ -684,6 +684,11 @@
                 </details>
                 </section>
                 <section data-etape="2" hidden>
+                <div id="sft-disponibles" class="aide-pas" hidden>
+                  <h3>Utiliser un corpus SFT déjà prêt</h3>
+                  <p>Choisis les dialogues à apprendre. La base et le batch restent inchangés. Le Studio recompte les exemples avec le tokenizer de ta base.</p>
+                  <div id="sft-choix-prets" class="stack"></div>
+                </div>
                 <div id="corpus-confirme" class="guide" hidden>
                   <h3>Tout est prêt côté données</h3>
                   <p>Seul ce corpus sera utilisé. Tu peux passer au budget. Changer de modèle ou reprendre un checkpoint conserve ce choix dans cet onglet.</p>
@@ -792,9 +797,9 @@
                 </div>
                 <p id="orientation-corpus-info" class="hint" role="status">Choisis un mélange pour ton corpus, indépendamment du preset d’architecture.</p>
                 </div>
-                </details></div><div id="preparation-supervisee">
+                </details></div><details class="pli" id="preparation-supervisee"><summary>Créer un nouveau corpus SFT</summary>
                 <div class="fields">
-                  <label>Profil de corpus SFT<select id="corpus-sft-profil">
+                  <label>Recette de fabrication<select id="corpus-sft-profil">
                     <option value="fr-texte-raisonnement">Dialogue FR + raisonnement</option>
                     <option value="fr-code-raisonnement">Dialogue FR + Python + raisonnement</option>
                     <option value="fr-raisonnement">Raisonnement FR · calcul, ordre et horaires</option><option selected value="fr-code">FR + Code · généraliste</option>
@@ -811,7 +816,7 @@
                   <ul id="corpus-sft-composition"></ul>
                   <div id="corpus-sft-apercu" class="stack"></div>
                 </details>
-                </div>
+                </details>
                 <div class="fields">
                   <label>Source<select id="source"><option value="hf">Hugging Face</option><option value="fichiers">Fichiers locaux</option><option value="data">Dossier train/validation</option></select></label>
                   <div class="source" data-source="hf"><button type="button" id="hf-acces">Token Hugging Face</button><label>Dataset ou mélange pondéré<textarea name="hf_dataset" rows="2" placeholder="organisation/corpus:config:text=0.6, …"></textarea></label>
@@ -850,14 +855,15 @@
                   <p>Le run s’arrête au nombre de pas choisi. L’objectif indique le volume supplémentaire souhaité pour ce lancement.</p>
                 </div>
                 <button type="button" class="subtle" id="passage-recommande" hidden></button>
-                <h3>Optimisation</h3><div id="optimisation" class="fields"></div>
-                <details id="aide-pas-sft" class="aide-pas" hidden>
-                  <summary>Budget SFT · passages et validation</summary>
-                  <p class="hint" id="sft-garde" hidden>En SFT masqué local sur tous les étages, les meilleurs poids sont conservés dans meilleur.pt. Trois validations consécutives sans baisse du BPB arrêtent ce SFT. Le dernier checkpoint garde l’optimiseur pour la reprise. Le pré-entraînement reste libre de continuer.</p>
-                  <div id="sft-auto-zone">
-                    <label class="check"><input type="checkbox" id="sft-auto" checked> Calculer les pas et la fréquence de validation à partir du corpus</label>
+                <h3>Optimisation</h3>                  <div id="sft-auto-zone" hidden>
+                    <label class="check"><input type="checkbox" id="sft-auto" checked> Budget automatique · décocher pour saisir les pas</label>
                     <p class="hint">Commence par un passage. Chaque pas traite un batch de fenêtres, chacune pouvant regrouper plusieurs échanges. Décoche pour régler les pas et la validation manuellement.</p>
                   </div>
+<div id="optimisation" class="fields"></div>
+                <details id="aide-pas-sft" class="aide-pas" hidden>
+                  <summary>Budget SFT · passages et validation</summary>
+                  <p class="hint" id="sft-sonde" hidden>À chaque validation, le dernier étage compare 12 paires de questions et génère quatre réponses courtes en français. Ce contrôle ajoute du calcul. Seul le BPB pilote l’arrêt et la sauvegarde des meilleurs poids.</p>
+                  <p class="hint" id="sft-garde" hidden>En SFT masqué local sur tous les étages, les meilleurs poids sont conservés dans meilleur.pt. Trois validations consécutives sans baisse du BPB arrêtent ce SFT. Le dernier checkpoint garde l’optimiseur pour la reprise. Le pré-entraînement reste libre de continuer.</p>
                   <div class="stack">
                     <div class="fields">
                       <label>Passages sur le corpus<select id="pas-sft-passage">
@@ -1065,7 +1071,7 @@
               </form>
               <section data-etape="4" hidden>
                 <div id="bilan-guide"></div><p id="g-condition-etat" role="status"></p>
-                <div id="alerte-relecture" class="guide danger" role="status" hidden>
+                <div id="alerte-relecture" class="aide-pas danger" role="status" hidden>
                   <strong>Passages prévus sur le corpus SFT</strong> <b id="relectures-prevues"></b>
                   <label class="check"><input type="checkbox" id="sft-confirmer"> Je confirme plus de deux passages sur ces données.</label>
                   <p>Le modèle risque de répéter des réponses apprises. Réduis le nombre de pas ou ajoute des exemples variés, notamment des dialogues à plusieurs tours. Si la perte de validation remonte, compare les sauvegardes précédentes.</p>
@@ -1435,6 +1441,7 @@
           <div class="summary" id="controleur-mesures"></div>
           <p class="hint" id="controleur-detail"></p>
         </section>
+        <section class="panel" id="dialogue-suivi" hidden translate="no"></section>
         <div class="workgrid telemetry">
           <section class="panel"><div class="panel-title"><h2>Validation BPB</h2><span class="hint">Plus bas = meilleure prédiction</span></div>
             <div class="fields">
