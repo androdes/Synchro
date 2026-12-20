@@ -1,0 +1,2 @@
+transformers>=5.0,<6
+Pillow>=9.4

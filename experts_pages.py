@@ -1,0 +1,242 @@
+"""Experts Syncro INT4. Une tranche dépliée à la fois, sans copie maîtresse FP32."""
+
+from collections import OrderedDict
+
+import torch
+from torch.nn import functional as F
+
+from contexte_long import compacter, deplier
+
+
+def emballer(x, aleatoire=False):
+    x = x.reshape(-1, 128)
+    if not aleatoire:
+        return compacter(x, 4)
+    s = (x.abs().amax(-1, keepdim=True) / 7).clamp_min(1e-12)
+    z = (x / s + torch.rand_like(x)).floor_().clamp_(-7, 7).add_(7).byte()
+    return z[:, ::2] | (z[:, 1::2] << 4), s
+
+
+class Cache:
+    """Tranches compactes en VRAM, éviction LRU et prélecture sur un second flux."""
+
+    def __init__(self, device, mio, anticiper):
+        self.device = torch.device(device)
+        self.max = mio * 2**20
+        self.taille = self.succes = self.transferts = 0
+        self.valeurs = OrderedDict()
+        self.slots = [None, None]
+        self.slot = 0
+        self.flux = torch.cuda.Stream(device=device) if anticiper and self.device.type == "cuda" else None
+
+    @staticmethod
+    def identite(cle):
+        if isinstance(cle,tuple) and len(cle)==2 and hasattr(cle[0],"identifiant"):
+            return (cle[0].identifiant,cle[1])
+        return cle
+
+    def memoriser(self, cle, valeurs):
+        if getattr(self,"suspendu",False):return
+        cle=self.identite(cle)
+        taille = sum(t.nbytes for t in valeurs)
+        if taille > self.max:
+            return
+        if cle in self.valeurs:
+            self.valeurs.pop(cle)
+            self.taille -= taille
+        while self.taille + taille > self.max:
+            self.taille -= sum(t.nbytes for t in self.valeurs.popitem(last=False)[1])
+        self.valeurs[cle] = valeurs
+        self.taille += taille
+
+    def lire(self, cle, valeurs):
+        cle=self.identite(cle)
+        if cle in self.valeurs:
+            self.succes += 1
+            self.valeurs.move_to_end(cle)
+            return self.valeurs[cle]
+        self.transferts += sum(t.nbytes for t in valeurs)
+        if self.flux and torch.cuda.current_stream(self.device) == self.flux:
+            # Deux tampons épinglés réutilisables. Ne jamais écraser une copie en vol.
+            self.slot ^= 1
+            entree = self.slots[self.slot]
+            if entree is not None:
+                entree[1].synchronize()
+            if entree is None or entree[0][0].shape != valeurs[0].shape:
+                tampons = [torch.empty_like(t, pin_memory=True) for t in valeurs]
+            else:
+                tampons = entree[0]
+            for t, v in zip(tampons, valeurs, strict=True):
+                t.copy_(v)
+            resultat = tuple(t.to(self.device, non_blocking=True) for t in tampons)
+            self.slots[self.slot] = (tampons, self.flux.record_event())
+            return resultat
+        return tuple(t.to(self.device, non_blocking=True) for t in valeurs)
+
+    def parcourir(self, banque, morceaux):
+        def charger(i):
+            return self.lire((banque, i), banque.etat[i])
+
+        if not self.flux:
+            for i, infos in morceaux:
+                yield i, infos, charger(i)
+            return
+        courant = torch.cuda.current_stream(self.device)
+        futur = None
+        for j, (i, infos) in enumerate(morceaux):
+            if futur is None:
+                courant_data = charger(i)
+            else:
+                courant.wait_stream(self.flux)
+                courant_data = futur
+                for t in courant_data:
+                    t.record_stream(courant)
+            if j + 1 < len(morceaux):
+                self.flux.wait_stream(courant)
+                with torch.cuda.stream(self.flux):
+                    futur = charger(morceaux[j + 1][0])
+            yield i, infos, courant_data
+
+
+class Banque:
+    def __init__(self, d, n, tranche, cache, lr, etat=None, largeur=None):
+        self.d, self.n, self.tranche, self.cache, self.lr = d, n, tranche, cache, lr
+        self.h = largeur or 3*d
+        self.largeur = 2*d*self.h + self.h + d
+        self.pas = (self.largeur + 127) // 128 * 128
+        self.etat = [] if etat is None else etat
+        if etat is None:
+            for i in range(0, n, tranche):
+                x = torch.randn(min(tranche, n - i), self.pas, device=cache.device) * 0.02
+                x[:, 2*d*self.h :] = 0
+                w, s = emballer(x)
+                self.etat.append(
+                    (
+                        w.cpu(),
+                        s.cpu(),
+                        torch.full_like(w, 119, device="cpu"),
+                        torch.zeros_like(s, device="cpu"),
+                    )
+                )
+
+    def __call__(self, x, indices, poids, pilote):
+        ordre = indices.flatten().argsort()
+        tailles = torch.bincount(indices.flatten(), minlength=self.n).tolist()
+        morceaux = []
+        debut = 0
+        for i in range(0, self.n, self.tranche):
+            tailles_i = tailles[i : i + self.tranche]
+            fin = debut + sum(tailles_i)
+            if fin > debut:
+                morceaux.append((i // self.tranche, (ordre[debut:fin], tailles_i)))
+            debut = fin
+        return RoutagePage.apply(x, poids, self, morceaux, pilote)
+
+    def decouper(self, tailles):
+        # 8 Mio par matrice BF16, padding compris.
+        limite = max(1, 2**22 // max(self.d, self.h))
+        if max(tailles) * len(tailles) <= limite:
+            yield slice(None), slice(None), tailles
+            return
+        debut = 0
+        for j, n in enumerate(tailles):
+            for k in range(0, n, limite):
+                nb = min(limite, n-k)
+                yield slice(j,j+1), slice(debut+k,debut+k+nb), [nb]
+            debut += n
+
+    def calcul(self, x, w, tailles, *, dtype=None):
+        d = self.d
+        a, b, c, e, _ = w.split([self.h*d, self.h*d, self.h, d, self.pas - self.largeur], 1)
+        dtype = dtype or (torch.bfloat16 if x.is_cuda else torch.float32)
+        a, b, c, e = [v.to(dtype) for v in (a, b, c, e)]
+        # Les groupes sont triés par expert. Le padding reste borné par la tranche.
+        lot = torch.nn.utils.rnn.pad_sequence(x.to(dtype).split(tailles), batch_first=True)
+        h = F.gelu(torch.bmm(lot, a.view(-1, self.h, d).transpose(1, 2)) + c[:, None])
+        y = torch.bmm(h, b.view(-1, d, self.h).transpose(1, 2)) + e[:, None]
+        return torch.cat([ligne[:n] for ligne, n in zip(y, tailles)]).to(x.dtype)
+
+    @torch.no_grad()
+    def maj(self, i, w, g, data, pilote, tailles):
+        m, s = data[2].clone(), data[3].clone()
+        if pilote and pilote.actif("lion4", w):
+            pilote.lion(w, g.contiguous(), m, s, self.lr)
+        else:
+            ancien = deplier((m, s), w.device, torch.float32).view_as(w)
+            w.mul_(1 - 0.01 * self.lr).add_(torch.lerp(ancien, g, 0.1).sign_(), alpha=-self.lr)
+            m, s = emballer(ancien.lerp_(g, 0.01))
+        nouveau = (*emballer(w, True), m, s)
+        if 0 in tailles:
+            masque = torch.tensor(tailles, device=w.device).bool().repeat_interleave(self.pas // 128)[:, None]
+            nouveau = tuple(torch.where(masque, v, ref) for v, ref in zip(nouveau, data))
+        if getattr(self,"reseau",None):
+            self.reseau.diffuser(nouveau)
+        self.cache.memoriser((self, i), nouveau)
+        self.etat[i] = tuple(v.cpu() for v in nouveau)
+
+
+class RoutagePage(torch.autograd.Function):
+    """Sauvegarde les tokens une seule fois pour tous les experts."""
+
+    @staticmethod
+    def forward(ctx, x, poids, banque, morceaux, pilote):
+        ctx.save_for_backward(x, poids)
+        ctx.infos = banque, morceaux, pilote
+        y = torch.zeros_like(x)
+        with torch.autocast(x.device.type, enabled=False):
+            for i, (positions, tailles), data in banque.cache.parcourir(banque, morceaux):
+                banque.cache.memoriser((banque, i), data)
+                w = deplier(data[:2], x.device, torch.float32).view(len(tailles), -1)
+                for experts, plage, ns in banque.decouper(tailles):
+                    pos = positions[plage]
+                    lignes = pos // poids.shape[-1]
+                    z = banque.calcul(x[lignes], w[experts], ns)
+                    y.index_add_(0, lignes, (z * poids.flatten()[pos, None]).to(y.dtype))
+                del w
+        return y
+
+    @staticmethod
+    def backward(ctx, dy):
+        x, poids = ctx.saved_tensors
+        banque, morceaux, pilote = ctx.infos
+        dx = torch.zeros_like(x)
+        dp = torch.empty_like(poids, memory_format=torch.contiguous_format)
+        with torch.autocast(x.device.type, enabled=False):
+            reseau = getattr(banque, "reseau", None)
+            # Tous les rangs parcourent la même union dans le même ordre.
+            # Une tranche absente localement apporte un gradient nul.
+            if reseau:
+                actifs = torch.zeros(banque.n, dtype=torch.int32)
+                for i, (_, tailles) in morceaux:
+                    debut = i * banque.tranche
+                    actifs[debut:debut+len(tailles)] = torch.tensor(tailles)
+                reseau.moyenner(actifs, False)
+                locaux = dict(morceaux)
+                morceaux = [(i, locaux.get(i, (None, [0]*len(ns))))
+                            for i, ns in enumerate(actifs.split(banque.tranche)) if ns.any()]
+            for i, (positions, tailles) in reversed(morceaux):
+                data = banque.cache.lire((banque, i), banque.etat[i])
+                w = deplier(data[:2], x.device, torch.float32).view(len(tailles), -1)
+                g = torch.zeros_like(w)
+                for experts, plage, ns in (banque.decouper(tailles) if positions is not None else ()):
+                    pos = positions[plage]
+                    lignes = pos // poids.shape[-1]
+                    entree = x[lignes].detach().requires_grad_()
+                    part = w[experts].detach().requires_grad_()
+                    with torch.enable_grad():
+                        z = banque.calcul(entree, part, ns)
+                    grad = dy[lignes].to(torch.promote_types(z.dtype, poids.dtype))
+                    dp.view(-1)[pos] = (grad * z.detach()).sum(-1).to(dp.dtype)
+                    dz = (grad * poids.flatten()[pos, None]).to(z.dtype)
+                    gx, gw = torch.autograd.grad(z, (entree, part), dz)
+                    dx.index_add_(0, lignes, gx)
+                    g[experts].add_(gw)
+                    del gx, gw, z, part, entree, grad, dz
+                # Une seule mise à jour Lion par tranche après accumulation.
+                if reseau:
+                    reseau.moyenner(g)
+                    debut = i * banque.tranche
+                    tailles = actifs[debut:debut+len(tailles)].tolist()
+                banque.maj(i, w, g, data, pilote, tailles)
+                del w, g
+        return dx, dp, None, None, None

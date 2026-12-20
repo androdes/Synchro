@@ -1,0 +1,74 @@
+# Architecture de Synchro
+
+[Catalogue des interfaces](CAPABILITIES.md) · [Fiche de checkpoint](MODEL_CARD.md) · [Architecture figée de Genesis](docs/genesis/architecture.md)
+
+## Du texte au prochain token
+
+```text
+Sources locales ou Hugging Face → sélection → partition train / validation
+         → tokenizer → fenêtres du lot → table de vocabulaire
+                                            ↓
+                                 E0 → E1 → … → dernier étage
+                                  ↓    ↓             ↓
+                                 p0   p1            pN
+                                  └────┴─────────────┘
+                                 sortie choisie ou vote → token
+```
+
+Un étage regroupe plusieurs blocs. À chaque position, le bloc combine l’attention causale et une transformation dense ou MoE. Dans le MoE, le routeur choisit les spécialistes de **cette couche** pour **ce token**. L’expert partagé intervient si configuré. Le Top-K fixe le nombre de spécialistes sollicités. La tranche INT4 règle combien sont traités ensemble. Changer la tranche ne change pas le Top-K.
+
+Les flèches horizontales transportent des états cachés. La table de vocabulaire sert aussi à projeter les états normalisés de chaque sortie vers les logits. Le contexte direct et la mémoire des conclusions sont des chemins supplémentaires selon la configuration. Lire [Modele](modele.py), [collectif.py](collectif.py) et [la gestion des sorties](controleur_sortie.py).
+
+## Où se décide le comportement
+
+| Question | Première source | Vérification |
+|---|---|---|
+| Qu’a choisi l’utilisateur ? | [Studio](studio_web/index.html), [formulaire et simulateur](studio_web/studio.js) | Comparer le profil appliqué au corps de requête et à la commande effective. |
+| Qu’accepte le serveur ? | [Studio Python](studio.py), [CLI](app.py) | Lire les contrôles croisés après la validation de chaque champ. |
+| Quels textes entrent dans le lot ? | [Fabrique](fabrique.py), [moteurs](moteurs_fabrique.py), [délégation](delegation.py) | Vérifier les sources, seuils, positions et empreintes. Un décalage entre machines ne garantit pas des plages disjointes. |
+| Où est appliquée la perte ? | [Données](donnees.py), [atelier](atelier_corpus.py), [flux](flux_donnees.py) | En SFT masqué, contrôler les cibles Assistant et EOS. Pour le packing, distinguer positions disponibles et tokens supervisés. |
+| Pourquoi ce débit ? | [Optimiseurs](optimiseurs.py), [kernels](kernels_cuda.py), [Lion](lion_triton.py), [efficacité](efficacite.py) | Comparer calcul, attente des lots, transferts et sauvegardes. Vérifier le chemin réellement exécuté. |
+| Que sait faire ce modèle ? | [Évaluation](evaluation.py), [récit](sondes_recits.py), [domaines](sondes_domaines.py) | Examiner les scores sur données tenues à part et les exemples d’échec. |
+
+## Deux chemins d’entraînement
+
+Le moteur [standard](entrainement.py) accepte notamment les architectures denses et MoE. Le [moteur paginé](hierarchie.py) stocke les spécialistes et leur état Lion en INT4, en RAM ou sur disque. Les poids communs suivent un autre chemin. [Le cache](experts_pages.py) et le préchargement amortissent les transferts. Les activations, l’attention et les poids communs continuent de consommer de la VRAM.
+
+| Réglage | Effet | Limite à vérifier |
+|---|---|---|
+| Profondeur 1 | Apprentissage local avec frontière de gradient entre étages | La dernière perte ne corrige pas directement les étages précédents. |
+| Profondeur N supérieure à 1 | Gradient partagé par groupes de N étages | Examiner les frontières et la mémoire de chaque groupe dans [gradients.py](gradients.py). |
+| Profondeur 0 | Gradient global | En INT4, [gradient_pagine.py](gradient_pagine.py) choisit ou applique le placement. Le recalcul et les transferts coûtent du temps. |
+| Croissance INT4 | [Ajouter un étage](construction_int4.py), geler le préfixe puis consolider | Une consolidation automatique peut être omise faute de mémoire. Vérifier le journal. |
+| Branches INT4 | [Fusion et couture](fusion_int4.py) depuis une base commune | Contrôler les signatures et réaligner après assemblage. Les workers réseau classiques suivent un autre protocole. |
+| SFT paginé | Corpus conversationnel local masqué | Incompatible avec streaming, atelier de packing et parcours segmenté dans ce chemin. |
+| Vision ou workers réseau | [Projecteur](vision.py), [workers](worker.py) et [transport](transport_etages.py) | Le moteur paginé local rejette ces options ainsi que l’offload classique et la compilation. |
+| Contexte long | [RoPE, fenêtres et KV](contexte_long.py), [progression INT4](progression_int4.py) | Une cible de 1 048 576 positions ne prouve pas le rappel à cette distance. Mesurer par palier. |
+
+## Collaboration par lots
+
+[Le coordinateur](collaboratif.py) conserve les réservations dans SQLite. Le catalogue associe les projets locaux aux invitations de la session du navigateur. Un projet peut démarrer sans poids. Les lots de corpus restent indépendants de la base INT4 rattachée ultérieurement. La publication refuse les plages qui se chevauchent sur une même source et les doublons d’étage. Une clé individuelle protège la réservation du Studio en complément du jeton de projet. La remise vérifie de nouveau le détenteur dans une transaction après validation de l’archive. [Le Studio](studio.py) importe chaque kit dans un espace distinct et suit [le travail local](execution_collab.py) via les jobs. L’interface [Collaborer](studio_web/collab.js) attend un résultat terminé avant de permettre l’envoi.
+
+- **INT4** — la même fonction de [fusion_int4.py](fusion_int4.py) identifie le manifeste et les pages actives sur les deux machines. Le contributeur vérifie le SHA-256 du corpus, entraîne l’étage attribué et renvoie le manifeste, la table de vocabulaire et la page de cet étage. La fusion vérifie le vocabulaire avant réassemblage.
+- **Fabrique** — les intervalles sont définis par des offsets à partir de zéro, fin exclue. Les rangs SQLite commencent à un. Le curseur atteint la borne finale même si les dernières lignes sont déjà connues. [La fusion](delegation.py) avance seulement sur les intervalles contigus.
+- **Évaluation** — [l’audit](audit_qualite.py) diffuse la progression puis un objet JSON. Le travail local crée le rapport du lot une fois le processus terminé avec succès.
+
+## Reprise, inférence et diffusion
+
+Le [checkpoint standard](sauvegarde.py) peut être un fichier de poids avec métadonnées ou un manifeste avec éclats. En paginé, conserver le dossier et les pages correspondant à la génération publiée dans `hierarchie.json`. Éviter les copies pendant une rotation. Distinguer poursuite avec état d’optimisation et initialisation d’une nouvelle expérience à partir de poids.
+
+Pour comparer les sorties, commencer par tous les étages sur les mêmes exemples. Le contrôleur estime l’accord avec la dernière sortie et peut économiser du calcul. Le vote et [l’arbitre continu](arbitre_continu.py) combinent plusieurs prédictions déjà calculées. Mesurer le taux de sortie, le débit et la qualité séparément.
+
+- [Inférence INT4](inference_pages.py) et [serveur](api_inference.py) exposent les chemins natifs. Les routes de compatibilité client ne garantissent pas la portabilité des poids.
+- [Export Hugging Face](export_hf.py) et [modèle exporté](modeling_syncro.py) définissent la configuration publique et la fiche produite pour un export.
+- [GGUF](ollama_local/gguf_syncro.py) vérifie notamment le profil standard des étages, le texte seul, l’attention et l’absence de porte de contexte apprise. Les formats F32 et Q8_0 ciblent le runner adapté [ollama-syncro](ollama_local/serveur.py). Vérifier la compatibilité avant tout engagement de diffusion.
+
+### Découverte et calcul volontaire
+
+[Synchro Hub](studio_web/hub.js) utilise une issue publique marquée `synchro-hub-v1`. Le navigateur recherche les annonces sur demande. Le brouillon contient l’identifiant public, le nom, le résumé saisi et trois compteurs. Le coordinateur confirme sur GitHub. Les disponibilités réelles sont celles du relais privé `collab-relais` sur le port 7862. Le port du Studio donne accès à la gestion locale et doit rester privé.
+
+Le relais restreint les routes au catalogue authentifié, à la réservation et au cycle de remise. Le jeton de projet donne accès aux lots. La clé personnelle protège les actions sur une réservation. Les empreintes des fichiers vérifient l’intégrité des nouveaux kits. Elles ne prouvent ni l’identité ni la qualité. Les anciens kits peuvent être dépourvus de ces empreintes. Utiliser des participants de confiance. La file approuvée reste dans la session de l’onglet et les jobs dans le processus du Studio. Le navigateur doit rester ouvert pour renouveler la réservation active et envoyer les résultats. Les lots en attente peuvent expirer.
+
+### Fonctions proposées aux agents
+
+[Le protocole de fonctions](outils_chat.py) complète la route standard `/v1/chat/completions`. Le modèle propose un appel unique balisé, validé par schéma avant émission, y compris en flux. Le client choisit de l’exécuter et renvoie le résultat associé à son identifiant. Le Studio ne lance aucune commande pour cet appel. Le modèle doit maîtriser le format et disposer du contexte nécessaire aux schémas. Le moteur paginé garde son parcours de génération distinct.

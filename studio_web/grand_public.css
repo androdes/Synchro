@@ -1,0 +1,552 @@
+/* Mode Simple / Mode Expert */
+body.mode-simple #avance-modele,
+body.mode-simple #taille-experts,
+body.mode-simple #gradient-direct,
+body.mode-simple #controleur-panel,
+body.mode-simple #controleur-telemetrie,
+body.mode-simple #jury-telemetrie,
+body.mode-simple #jury-direct,
+body.mode-simple #jury-courbes,
+body.mode-simple #croissance-direct,
+body.mode-simple #kernel-pages,
+body.mode-simple #criteres-sortie,
+body.mode-simple .guide {
+  display: none !important;
+}
+
+/* Interrupteur global Mode Simple / Mode Expert, dans la barre supérieure */
+.gp-mode-btn {
+  margin-left: 0.75rem;
+  padding: 6px 14px;
+  border: 1px solid #354c63;
+  border-radius: 8px;
+  background: #182736;
+  color: #e6f4ff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+.gp-mode-btn:hover {
+  border-color: #68edd5;
+  background: #1f354a;
+}
+.gp-mode-btn[aria-pressed="true"] {
+  background: #68edd5;
+  color: #0b141d;
+  border-color: #68edd5;
+}
+
+/* Vue d'accueil */
+.gp-accueil {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  max-width: 1100px;
+}
+.gp-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.25rem 1.4rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+  color: #e6f4ff;
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.1s, background 0.15s;
+}
+.gp-carte:hover {
+  border-color: #68edd5;
+  background: #14212e;
+  transform: translateY(-2px);
+}
+.gp-carte h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #e6f4ff;
+}
+.gp-carte p {
+  margin: 0;
+  flex: 1;
+  color: #9ab0d4;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.gp-carte-aller {
+  color: #68edd5;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.gp-carte-primaire {
+  background: #12241f;
+  border-color: #2c5a4d;
+}
+.gp-carte-primaire:hover {
+  background: #16302a;
+}
+.gp-btn-carte {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #354c63;
+  border-radius: 0.5rem;
+  background: #182736;
+  color: #e6f4ff;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.gp-btn-carte:hover {
+  background: #1f354a;
+  border-color: #68edd5;
+}
+/* Encart de capacité matérielle sur l'accueil */
+.gp-capacite {
+  max-width: 1100px;
+  margin: 1rem 0 0;
+  padding: 1rem 1.3rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+}
+.gp-capacite p {
+  margin: 0 0 0.5rem;
+  color: #e6f4ff;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.gp-capacite p:last-child {
+  margin-bottom: 0;
+}
+.gp-capacite .hint {
+  color: #9ab0d4;
+  font-size: 0.85rem;
+}
+
+/* Bouton et panneau « Comprendre l'architecture Synchro » */
+.gp-archi {
+  max-width: 1100px;
+  margin: 0.4rem 0 0;
+}
+.gp-btn-archi {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 1.2rem;
+  border: 1px solid #68edd5;
+  border-radius: 10px;
+  background: #12241f;
+  color: #68edd5;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.gp-btn-archi:hover {
+  background: #16302a;
+}
+.gp-archi-fleche {
+  display: inline-block;
+  transition: transform 0.3s ease;
+}
+.gp-btn-archi[aria-expanded="true"] .gp-archi-fleche {
+  transform: rotate(90deg);
+}
+.gp-panneau {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 0.4s ease, visibility 0.4s;
+}
+.gp-panneau-int {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0;
+  transition: padding-top 0.4s ease;
+}
+.gp-panneau.gp-ouvert {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.gp-panneau.gp-ouvert .gp-panneau-int {
+  padding-top: 1rem;
+}
+.gp-archi-bloc {
+  padding: 1rem 1.2rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+}
+.gp-archi-bloc h3 {
+  margin: 0 0 0.7rem;
+  font-size: 0.95rem;
+  color: #e6f4ff;
+}
+.gp-archi-legende {
+  margin: 0.7rem 0 0;
+  color: #9ab0d4;
+  font-size: 0.85rem;
+}
+.gp-archi-suite,
+.gp-archi-reunion {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.gp-archi-pagination {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.gp-archi-collab {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.gp-archi-machines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.5rem;
+}
+.gp-fleche {
+  align-self: center;
+  color: #68edd5;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.gp-fleche-basse {
+  align-self: center;
+}
+.gp-fleche-bid {
+  color: #68edd5;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.gp-echanges {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 130px;
+}
+.gp-archi-note {
+  color: #9ab0d4;
+  font-size: 0.75rem;
+  text-align: center;
+}
+.gp-boite {
+  flex: 1;
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: #182736;
+  border: 1px solid #354c63;
+  color: #e6f4ff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+.gp-boite span {
+  color: #9ab0d4;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.gp-boite-socle {
+  border-color: #68edd5;
+}
+.gp-boite-final {
+  border-color: #68edd5;
+  background: #12241f;
+}
+.gp-boite-sillet {
+  flex: 0;
+  min-width: 0;
+  border-style: dashed;
+}
+.gp-boite-ram {
+  border-color: #354c63;
+}
+.gp-boite-gpu {
+  border-color: #68edd5;
+  background: #12241f;
+}
+.gp-btn-archi-cta {
+  align-self: flex-start;
+  padding: 0.7rem 1.5rem;
+  border: 1px solid #68edd5;
+  border-radius: 0.6rem;
+  background: #68edd5;
+  color: #0b141d;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.gp-btn-archi-cta:hover {
+  background: #52d4bc;
+  transform: translateY(-1px);
+}
+
+/* « À quoi sert la Fabrique ? » : explication en mots simples, deux modes */
+.gp-cest-quoi {
+  max-width: 1100px;
+  margin: 0 0 1rem;
+  padding: 1.1rem 1.3rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+}
+.gp-cest-quoi h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+  color: #e6f4ff;
+}
+.gp-cest-quoi > p {
+  margin: 0 0 0.8rem;
+  color: #9ab0d4;
+  font-size: 0.9rem;
+}
+.gp-cest-quoi .hint {
+  margin: 0.8rem 0 0;
+}
+.gp-atout {
+  flex: 1;
+  min-width: 220px;
+  padding: 0.8rem 1rem;
+  border-radius: 10px;
+  background: #182736;
+  border: 1px solid #354c63;
+}
+.gp-atout h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.9rem;
+  color: #68edd5;
+}
+.gp-atout p {
+  margin: 0;
+  color: #9ab0d4;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+/* Assistant guidé de la Fabrique (mode simple) */
+.gp-assistant {
+  max-width: 1100px;
+  margin: 0 0 1rem;
+  padding: 1.1rem 1.3rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+}
+.gp-assistant h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+  color: #e6f4ff;
+}
+.gp-passe {
+  margin: 0.8rem 0 0.45rem;
+  color: #9ab0d4;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.gp-cartes {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.gp-carte-mini {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid #354c63;
+  border-radius: 0.5rem;
+  background: #182736;
+  color: #e6f4ff;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.gp-carte-mini:hover {
+  background: #1f354a;
+  border-color: #68edd5;
+}
+.gp-carte-mini[aria-pressed="true"] {
+  background: #68edd5;
+  color: #0b141d;
+  border-color: #68edd5;
+  font-weight: 600;
+}
+.gp-btn-lancer {
+  padding: 0.7rem 1.6rem;
+  border: 1px solid #68edd5;
+  border-radius: 0.6rem;
+  background: #68edd5;
+  color: #0b141d;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.gp-btn-lancer:hover {
+  background: #52d4bc;
+  transform: translateY(-1px);
+}
+body.mode-expert #gp-fab-assistant {
+  display: none;
+}
+
+/* Encart corpus prêt depuis Hugging Face */
+.gp-hf-guide {
+  max-width: 1100px;
+  margin: 1rem 0;
+  padding: 1.1rem 1.3rem;
+  border-radius: 12px;
+  background: #111c26;
+  border: 1px solid #283848;
+}
+.gp-hf-guide h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  color: #e6f4ff;
+}
+.gp-hf-guide p {
+  margin: 0 0 0.7rem;
+  color: #9ab0d4;
+  font-size: 0.88rem;
+}
+.gp-hf-ligne {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 0.7rem;
+}
+.gp-hf-champ {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #9ab0d4;
+}
+.gp-hf-champ input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #354c63;
+  border-radius: 0.5rem;
+  background: #0d151d;
+  color: #e6f4ff;
+  font-size: 0.88rem;
+}
+.gp-hf-etat {
+  margin: 0.6rem 0 0;
+}
+
+/* Panneaux techniques masqués en Mode Simple, hors #train déjà géré plus haut */
+body.mode-simple #fab-connexion,
+body.mode-simple #fabrique .gp-tech,
+body.mode-simple #fab-comparaison,
+body.mode-simple #chat .chat-panel details,
+body.mode-simple #chat section.settings details.gp-tech,
+body.mode-simple #sonde-banc,
+body.mode-simple #hf .gp-tech {
+  display: none !important;
+}
+
+/* Carte d'accord pour le classifieur qualité (Fabrique, deux modes) */
+.gp-qualite {
+  max-width: 1100px;
+  margin: 0 0 1rem;
+  padding: 1.1rem 1.3rem;
+  border-radius: 12px;
+  background: #12241f;
+  border: 1px solid #2c5a4d;
+}
+.gp-qualite h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+  color: #e6f4ff;
+}
+.gp-qualite p {
+  margin: 0 0 0.7rem;
+  color: #9ab0d4;
+  font-size: 0.9rem;
+}
+#gp-installer-qualite {
+  padding: 0.6rem 1.3rem;
+  border: 1px solid #68edd5;
+  border-radius: 0.6rem;
+  background: #68edd5;
+  color: #0b141d;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+#gp-installer-qualite:hover {
+  background: #52d4bc;
+}
+#gp-qualite-etat {
+  margin: 0.6rem 0 0;
+}
+
+/* Mode Simple : formulaire Fabrique et plan de lecture entièrement masqués */
+body.mode-simple #fab-form,
+body.mode-simple section.panel:has(#fab-plan) {
+  display: none !important;
+}
+
+/* Indicateur d'étapes du Mode Simple */
+.gp-passe-global {
+  display: none;
+}
+body.mode-simple .gp-passe-global {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 1100px;
+  margin: 0.6rem 0 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid #283848;
+  border-radius: 10px;
+  background: #111c26;
+  color: #9ab0d4;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+body.mode-simple .gp-passe-global span:not([aria-hidden]) {
+  color: #e6f4ff;
+}
+
+/* Étape Objectif allégée en Mode Simple */
+body.mode-simple #ambitions,
+body.mode-simple #arbitrage,
+body.mode-simple #train details:has(#ambitions),
+body.mode-simple #itineraire p,
+body.mode-simple #itineraire details {
+  display: none !important;
+}
+
+/* Textes d'aide allégés en Mode Simple : une ligne orientée action */
+.gp-court {
+  display: none;
+}
+body.mode-simple .gp-long {
+  display: none;
+}
+body.mode-simple .gp-court {
+  display: block;
+}
+.top #studio-language, .top .gp-mode-btn { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 1150px) { .top { flex-wrap: wrap; } }

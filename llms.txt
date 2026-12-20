@@ -1,0 +1,29 @@
+# Synchro
+
+> Moteur expérimental de Transformers denses et MoE par étages. Le code historique emploie aussi Syncro. Les chemins sont relatifs à la racine du dépôt.
+
+## Commencer ici
+
+- [AGENTS.md](AGENTS.md) : conventions et vérifications pour les agents.
+- [CAPABILITIES.md](CAPABILITIES.md) : inventaire généré des commandes, profils, routes, schémas, contrôles et modules.
+- [ARCHITECTURE.md](ARCHITECTURE.md) : flux des données, gradients et compatibilités.
+- [MODEL_CARD.md](MODEL_CARD.md) : preuves attendues pour un checkpoint précis.
+- [README.md](README.md) : installation et utilisation.
+
+## Sources de vérité
+
+- [CLI](app.py) : arguments et validation.
+- [Studio](studio.py) : API et lancement des travaux.
+- [Interface](studio_web/studio.js) : profils supplémentaires, simulation et réglages.
+- [Modèle](modele.py) : blocs, experts et sorties.
+- [Entraînement standard](entrainement.py) : modèle dense ou MoE.
+- [Entraînement paginé](hierarchie.py) : spécialistes INT4, stockage et reprise.
+- [Fabrique](fabrique.py) : préparation et sélection des données.
+- [Collaboration](collaboratif.py) et [exécution locale](execution_collab.py) — lots INT4, plages de collecte et bilans.
+- [Inférence](api_inference.py) : services locaux et compatibilité des clients.
+- [Générateur](tools/capabilities.py) : vérification hors ligne avec python3 tools/capabilities.py --check.
+
+## Genesis
+
+- [Architecture de référence](docs/genesis/architecture.md) : conception de la cible 7B.
+- [Protocole](docs/genesis/protocole.md) : données, phases et critères de comparaison.

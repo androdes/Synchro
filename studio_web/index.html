@@ -1,0 +1,1518 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Syncro Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/studio.css?v=modele-direct-5">
+  <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
+  <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
+  <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
+  <script defer src="/assets/guide.js?v=modele-direct-5"></script>
+  <script defer src="/assets/generaliste.js?v=1"></script>
+  <script defer src="/assets/corpus.js?v=multi1"></script>
+  <script defer src="/assets/collectif.js?v=vote-exact2"></script>
+  <script defer src="/assets/efficacite.js?v=multi1"></script>
+  <script defer src="/assets/studio.js?v=multi2"></script>
+  <link rel="stylesheet" href="/assets/fabrique.css?v=3">
+  <script defer src="/assets/fabrique.js?v=3"></script>
+  <link rel="stylesheet" href="/assets/grand_public.css?v=6">
+  <script defer src="/assets/grand_public.js?v=9"></script>
+  <link rel="stylesheet" href="/assets/collab.css?v=3">
+  <script defer src="/assets/hub.js"></script>
+  <script defer src="/assets/collab.js?v=4"></script>
+  <script defer src="/assets/en.js"></script>
+  <script defer src="/assets/language.js"></script>
+</head>
+<body class="mode-simple">
+  <script>if(!location.hash)location.replace('#accueil');</script>
+  <aside class="rail">
+    <a class="brand" href="#train" aria-label="Syncro Studio"><span class="logo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l3-8 5 16 3-8h4M5 17h2M17 7h2"/></svg></span><span>Syncro <small>Studio</small></span></a>
+    <nav aria-label="Modules">
+      <a href="#accueil"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg> Accueil</a><a href="#collab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM17 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 20v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1M15 15h2a3 3 0 0 1 3 3v2"/></svg> Collaborer</a><a href="#aide"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 1.7v.5M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg> Aide</a><a href="#train"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h3m4 0h9M10 4v4m6 2v4m-7 2v4"/></svg> Entraînement</a><a href="#run"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg> Télémétrie</a>
+      <a href="#fabrique"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h18l-7 9v6l-4 2v-8z"/></svg> Fabrique du corpus</a>
+      <a href="#chat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2M8 9h8m-8 4h5"/></svg> Banc d’essai</a><a href="#audit"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/></svg> Qualité</a>
+      <a href="#hf"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg> Publication</a>
+    </nav>
+    <div class="rail-bottom"><span class="dot"></span> <span id="rail-state">Station locale</span></div>
+  </aside>
+  <main>
+    <header class="top">
+      <span class="location"><strong class="badge" id="machine-contexte">Station locale</strong> <span>/</span> <b id="page-title">Entraînement</b></span>
+      <select id="studio-language" style="width:auto;flex:none" translate="no" aria-label="Language / Langue">
+        <option value="fr">FR</option><option value="en">EN</option>
+      </select>
+      <button type="button" id="gp-mode-toggle" class="gp-mode-btn" aria-pressed="false" title="Basculer entre Mode Simple et Mode Expert">Mode Expert</button>
+      <div class="model-picker" id="machine-modele">
+        <label for="models">Modèle actif</label>
+        <select id="models"></select>
+        <span class="badge" id="badge-int4" hidden>INT4</span>
+        <button type="button" id="preparer-int4" title="Préparer la reprise sans la lancer" hidden>Reprendre</button>
+        <button id="modele-fiche" type="button" disabled>Fiche</button>
+      </div>
+    </header>
+    <div id="gp-passe-global" class="gp-passe-global" aria-label="Parcours en trois étapes">
+      <span>Étape 1 : Créer ou charger un modèle</span><span aria-hidden="true">→</span>
+      <span>Étape 2 : Entraîner et filtrer les données</span><span aria-hidden="true">→</span>
+      <span>Étape 3 : Discuter &amp; Exporter</span>
+    </div>
+    <dialog id="int4-dialog">
+      <div class="panel-title"><h2>Checkpoint paginé · INT4</h2><button type="button" id="int4-fermer">Fermer</button></div>
+      <dl id="int4-details"></dl><p>La reprise restaure les réglages disponibles. Vérifie le corpus et les pas supplémentaires avant de lancer.</p>
+      <button type="button" id="int4-reprendre">Préparer la reprise</button>
+    </dialog>
+    <dialog id="hf-dialog" aria-labelledby="hf-titre">
+      <form id="hf-auth" autocomplete="off">
+        <div class="panel-title"><h2 id="hf-titre">Accès Hugging Face</h2><button type="button" id="hf-fermer">Fermer</button></div>
+        <strong id="hf-machine"></strong>
+        <div id="hf-statut" role="status"></div>
+        <label>Token de lecture<input id="hf-secret" type="password" placeholder="hf_…" autocomplete="off" spellcheck="false" required maxlength="259"></label>
+        <small>Studio conserve le token dans un fichier privé sur cette machine. Il sera utilisé au prochain lancement ou à la prochaine reprise. Supprime-le avant de céder la machine.</small>
+        <div class="actions"><button type="button" id="hf-oublier" hidden>Supprimer le token</button><button class="primary" id="hf-sauver">Enregistrer</button></div>
+      </form>
+    </dialog>
+    <dialog id="modele-dialog" aria-labelledby="modele-titre">
+      <form id="modele-identite">
+        <div class="panel-title"><h2 id="modele-titre">Fiche du modèle</h2><button id="modele-fermer" type="button">Fermer</button></div>
+        <dl id="modele-reperes"></dl>
+        <label>Nom court<input id="modele-alias" maxlength="32"></label>
+        <label>Note<textarea id="modele-note" maxlength="500" rows="3"></textarea></label>
+        <details><summary>Détails techniques</summary><dl id="modele-technique"></dl></details>
+        <details id="modele-recette-details"><summary>Réglages du dernier run</summary>
+          <p id="modele-recette-etat" class="hint"></p>
+          <dl id="modele-recette"></dl>
+          <button id="modele-reprendre-recette" type="button">Configurer la reprise</button>
+        </details>
+        <p id="modele-erreur" role="alert" hidden></p>
+        <div class="actions modele-actions">
+          <button id="modele-supprimer" class="danger subtle" type="button" hidden>Supprimer le modèle</button>
+          <button id="modele-enregistrer" class="primary" type="submit">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="workspace">
+      <div id="erreur" class="message danger" role="alert" hidden></div>
+
+      <section id="accueil" class="view" hidden>
+        <div class="intro"><div><h1>Bienvenue sur Synchro Studio</h1><p>Crée, entraîne et fais dialoguer tes propres modèles d’intelligence artificielle directement sur ton ordinateur — quelle que soit la mémoire de ta carte graphique.</p></div></div>
+        <div class="gp-archi">
+          <button type="button" id="gp-btn-archi" class="gp-btn-archi" aria-expanded="false" aria-controls="gp-panneau-archi">
+            <span>Comprendre l’architecture Synchro</span><span class="gp-archi-fleche" aria-hidden="true">▸</span>
+          </button>
+          <section id="gp-panneau-archi" class="gp-panneau" aria-label="Schémas de l’architecture Synchro">
+            <div class="gp-panneau-int">
+              <div class="gp-archi-bloc">
+                <h3>1 · Construction par étages (E0 → E6)</h3>
+                <div class="gp-archi-suite">
+                  <div class="gp-boite gp-boite-socle">Socle E0<span>1B de paramètres</span></div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite">+ Étage E1</div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite">+ Étage E2</div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite gp-boite-sillet">…</div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite gp-boite-final">Modèle évolutif<span>1B, 7B, 14B+ selon ta carte graphique</span></div>
+                </div>
+                <p class="gp-archi-legende">Ton modèle grandit par paliers sans tout recommencer à zéro.</p>
+              </div>
+              <div class="gp-archi-bloc">
+                <h3>2 · Pagination intelligente (RAM / Disque ↔ GPU)</h3>
+                <div class="gp-archi-pagination">
+                  <div class="gp-boite gp-boite-ram">Mémoire système (RAM)<span>Experts INT4 compressés · tous les étages</span></div>
+                  <div class="gp-echanges"><span class="gp-fleche-bid" aria-hidden="true">⇄</span><span class="gp-archi-note">seuls les experts actifs à chaque instant</span></div>
+                  <div class="gp-boite gp-boite-gpu">Carte graphique (GPU)<span>Les experts actifs du lot en cours</span></div>
+                </div>
+                <p class="gp-archi-legende">Adapte automatiquement le chargement à la mémoire disponible de ta carte graphique, quelle que soit sa capacité.</p>
+              </div>
+              <div class="gp-archi-bloc">
+                <h3>3 · Travail collaboratif &amp; Arbitre</h3>
+                <div class="gp-archi-collab">
+                  <div class="gp-archi-machines">
+                    <div class="gp-boite">Machine A<span>Entraîne l’étage E0</span></div>
+                    <div class="gp-boite">Machine B<span>Entraîne l’étage E1</span></div>
+                    <div class="gp-boite">Machine C<span>Filtrage des textes</span></div>
+                  </div>
+                  <span class="gp-fleche gp-fleche-basse" aria-hidden="true">↓</span>
+                  <div class="gp-archi-reunion">
+                    <div class="gp-boite gp-boite-final">Couture globale<span>réalignement des étages</span></div>
+                    <span class="gp-fleche" aria-hidden="true">→</span>
+                    <div class="gp-boite">Arbitre<span>combine les prédictions des étages</span></div>
+                    <span class="gp-fleche" aria-hidden="true">→</span>
+                    <div class="gp-boite gp-boite-final">Ton assistant de code<span>OpenCode · API locale</span></div>
+                  </div>
+                </div>
+                <p class="gp-archi-legende">Ensemble, préparez des exemples de code et entraînez les étages. Après la fusion, testez le modèle sur une fonction qu’il n’a jamais vue.</p>
+              </div>
+              <div class="gp-archi-bloc">
+                <h3>4 · Extension de contexte &amp; Inférence locale</h3>
+                <div class="gp-archi-suite">
+                  <div class="gp-boite">Contexte court<span>1k de tokens</span></div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite">Extension progressive<span>4k → 8k+</span></div>
+                  <span class="gp-fleche" aria-hidden="true">→</span>
+                  <div class="gp-boite gp-boite-final">Discussion locale paginée<span>RAM / NVMe</span></div>
+                </div>
+                <p class="gp-archi-legende">Entraîne vite sur des textes courts, puis élargis la mémoire de conversation de ton IA sans repartir de zéro. Tout modèle que tu construis peut aussi tourner directement sur ta machine grâce à la pagination en lecture.</p>
+              </div>
+              <p id="gp-capacite-panneau" class="gp-archi-legende"></p>
+              <button type="button" id="gp-archi-essai" class="gp-btn-archi-cta">Tester maintenant avec l’essai rapide →</button>
+            </div>
+          </section>
+        </div>
+        <section id="gp-capacite-machine" class="gp-capacite" hidden>
+          <p><strong id="gp-cap-taille"></strong></p>
+          <p id="gp-cap-materiel"></p>
+          <p id="gp-cap-confort" class="hint"></p>
+          <details><summary>Comment cette taille est-elle estimée ?</summary>
+            <p>Le Studio teste de 1 à 32 étages de 4 couches et cherche de 2 à 128 experts par couche. Il retient le plus grand modèle qui tient sur la carte ayant le plus de VRAM libre, avec la RAM et le disque du Studio disponibles maintenant.</p>
+            <p>La référence utilise une largeur de 1 024, des experts de largeur 1 472, un expert partagé de largeur 1 024 et un vocabulaire de 32 768 tokens. Deux experts sont sélectionnés par token. Le calcul se fait une séquence de 1 024 tokens à la fois, par tranches de 4 experts avec 512 Mio de cache GPU.</p>
+            <p>La rétropropagation globale paginée et le recalcul des activations économisent la VRAM au prix de calculs et de transferts supplémentaires. Le disque accueille deux générations de sauvegarde et la page temporaire éventuelle. Le calcul réserve 10 % du disque et de la VRAM, et 20 % de la RAM. Prévois le corpus en plus.</p>
+            <p>Cette estimation mémoire est indépendante de l’atelier. Un essai réel reste nécessaire pour confirmer le pic mémoire et le débit.</p>
+          </details>
+        </section>
+        <h2 style="max-width:1100px;margin:1.2rem 0 0.6rem;">Ce que tu peux faire avec Synchro</h2>
+        <div class="gp-accueil" style="margin-bottom:1.4rem;">
+          <a class="gp-carte" href="#train"><h2>Faire grandir ton modèle (1B, 7B, 14B+)</h2><p>Commence avec un modèle léger et ajoute des étages pour augmenter son intelligence sans tout recommencer.</p><span class="gp-carte-aller">Commencer l’entraînement →</span></a>
+          <a class="gp-carte" href="#train"><h2>Entraîner sans supercalculateur</h2><p>Grâce à la compression intelligente intégrée, fais tourner de grands modèles sur un PC personnel.</p><span class="gp-carte-aller">Commencer l’entraînement →</span></a>
+          <a class="gp-carte" href="#collab"><h2>Construire à plusieurs (Collaboratif)</h2><p>Répartis la préparation des textes et l’entraînement entre plusieurs ordinateurs ou amis.</p><span class="gp-carte-aller">Ouvrir Collaborer →</span></a>
+          <a class="gp-carte" id="gp-code" href="#chat"><h2>Crée ton assistant de code</h2><p>Entraîne ton modèle sur des exemples de ton projet. Demande-lui d’expliquer une fonction, de proposer des tests ou de relire un diff dans OpenCode.</p><span class="gp-carte-aller">Ouvrir le Banc d’essai →</span></a>
+        </div>
+        <div class="gp-accueil">
+          <a class="gp-carte gp-carte-primaire" href="#train" data-gp="essai">
+            <h2>Essai technique · 2 min</h2>
+            <p>Lance un test rapide de bout en bout pour valider ton installation et voir le modèle générer ses premiers mots.</p>
+            <span class="gp-carte-aller">Lancer l’essai →</span>
+          </a>
+          <a class="gp-carte" href="#train" data-gp="entrainer">
+            <h2>Créer un modèle sur mesure</h2>
+            <p>Suis le parcours guidé en cinq étapes : Objectif, Modèle, Données, Budget, Bilan.</p>
+            <span class="gp-carte-aller">Démarrer le parcours →</span>
+          </a>
+          <a class="gp-carte" id="gp-carte-discuter" href="#chat" data-gp="discuter">
+            <h2>Discuter avec un modèle</h2>
+            <p>Ouvre le Banc d’essai avec le modèle actif et pose-lui des questions, sans rien réentraîner.</p>
+            <span class="gp-carte-aller">Ouvrir le Banc d’essai →</span>
+          </a>
+        </div>
+        <p class="hint" style="max-width:1100px;margin:.7rem 0 0;">Nouveau sur Synchro ? Commence par l’essai technique (2 min) pour vérifier que ton matériel entraîne et génère ses premiers mots (un vrai modèle conversationnel demande beaucoup plus de données). Tu as déjà un dossier de checkpoint ? Copie-le dans <code>essais/</code> à la racine du dépôt et recharge la page : il apparaîtra dans « Modèle actif ».</p>
+        <div class="gp-hf-guide">
+          <h3>Démarrer avec un corpus prêt depuis Hugging Face</h3>
+          <p class="gp-long">Colle l’identifiant d’un dépôt public (par exemple <code>HuggingFaceFW/fineweb-edu</code>) ou choisis une suggestion. Studio écrit la recette et active la lecture en flux, sans syntaxe à apprendre.</p>
+          <p class="gp-court">Colle un dépôt public ou choisis une suggestion.</p>
+          <div class="gp-cartes">
+            <button type="button" class="gp-carte-mini" data-gp-hf="HuggingFaceFW/fineweb-edu:sample-10BT" aria-pressed="false">Web éducatif mondial</button>
+            <button type="button" class="gp-carte-mini" data-gp-hf="HuggingFaceFW/fineweb-2:fra_Latn" aria-pressed="false">Français</button>
+            <button type="button" class="gp-carte-mini" data-gp-hf="codeparrot/github-code-clean:Python-all" aria-pressed="false">Python</button>
+          </div>
+          <div class="gp-hf-ligne">
+            <label class="gp-hf-champ">Identifiant du dépôt<input type="text" class="gp-hf-entree" placeholder="dépôt ou dépôt:configuration" spellcheck="false"></label>
+            <button type="button" class="gp-btn-carte gp-hf-appliquer">Appliquer en streaming</button>
+          </div>
+          <p class="hint gp-hf-etat" role="status"></p>
+        </div>
+      </section>
+
+      <section id="collab" class="view" hidden>
+        <div class="intro"><div><h1>Collaborations</h1><p>Choisis un projet et réserve une partie du corpus ou un étage du modèle.</p></div>
+          <div class="actions"><button id="co-inviter">Rejoindre par invitation</button><button class="primary" id="co-creer">＋ Créer un projet</button></div>
+        </div>
+        <section class="panel stack">
+          <div class="panel-title"><h2>Synchro Hub</h2><span class="badge">GitHub Issues</span></div>
+          <p>Découvre les projets qui cherchent des volontaires. Demande à participer sur GitHub, puis échange ton invitation en privé.</p>
+          <div class="actions">
+            <label>Dépôt GitHub facultatif<input id="hub-repo" placeholder="owner/repo"></label>
+            <label>Contribution<select id="hub-filter"><option value="">Tous</option><option value="fabrique_corpus">Corpus</option><option value="etage_int4">Modèle</option><option value="evaluation">Évaluation</option></select></label>
+            <button type="button" class="primary" id="hub-search">Rechercher sur GitHub</button>
+          </div>
+          <p class="hint">Recherche parmi les 100 annonces publiques les plus récemment mises à jour. Vérifie le dépôt et son auteur avant de rejoindre un projet. Ne publie jamais ton jeton.</p>
+          <p role="status" id="hub-state"></p><div id="hub-list" class="stack"></div>
+        </section>
+        <p id="co-info" role="status" hidden></p>
+        <div class="workgrid" id="co-espace">
+          <div class="stack">
+            <section id="collab-coord" class="panel" hidden>
+              <div class="panel-title"><h2 id="co-titre">Créer un projet</h2><button id="co-fermer">Fermer</button></div>
+              <form id="collab-form-creer">
+                <div class="fields">
+                  <label>Nom du projet<input id="collab-nom" required maxlength="80"></label>
+                  <label>Description<input id="collab-description" maxlength="240"></label>
+                </div>
+                <p class="hint">Un nom suffit pour commencer. Tu peux répartir les textes dès maintenant et ajouter le modèle plus tard.</p>
+                <details><summary>Associer un modèle INT4 dès la création</summary>
+                  <label>Base du projet<input id="collab-base" list="co-bases" placeholder="Choisir un checkpoint ou saisir son chemin"></label>
+                </details>
+                <datalist id="co-bases"></datalist>
+                <div class="actions"><button class="primary" id="collab-creer" type="submit">Créer le projet</button></div>
+              </form>
+              <div id="collab-projet" hidden>
+                <details><summary>Préparer une annonce publique</summary>
+                  <p>Publie au moins un lot, indique ton dépôt GitHub et rédige un résumé public. Précise le matériel, le temps estimé, la licence et le moyen de contact privé.</p>
+                  <label>Dépôt GitHub<input id="hub-target" placeholder="owner/repo"></label>
+                  <label>Résumé public<textarea rows="3" maxlength="500" id="hub-summary"></textarea></label>
+                  <p class="hint">Vérifie le nom et le résumé. Aucun lien privé, chemin local ou secret. Confirme sur GitHub puis actualise ou ferme ton annonce quand les besoins changent.</p>
+                  <pre id="hub-preview" class="log"></pre>
+                  <a id="hub-publish" hidden target="_blank" rel="noopener noreferrer">Ouvrir le brouillon sur GitHub ↗</a>
+                </details>
+                <details><summary>Partager l’invitation</summary>
+                <p class="hint">Lance le relais sur la machine du coordinateur. Partage uniquement son port par tunnel privé. Ne partage jamais le port de gestion du Studio. Envoie le jeton en privé.</p>
+                <code>venv/bin/python app.py collab-relais --port 7862</code>
+                <dl class="checks">
+                  <dt>Projet</dt><dd id="collab-projet-id"></dd>
+                  <dt>Relais</dt><dd id="collab-url"></dd>
+                  <dt>Jeton</dt><dd><code id="collab-jeton"></code> <button type="button" id="collab-copier" class="button subtle">Copier URL + jeton</button></dd>
+                </dl>
+                </details>
+                <div id="co-attacher" class="co-note">
+                  <strong>Commencer par le corpus</strong>
+                  <p>Pour proposer des étages, ajoute un checkpoint INT4 stable. Il restera associé au projet.</p>
+                  <div class="actions"><input id="co-chemin" list="co-bases" placeholder="Dossier INT4" aria-label="Base INT4 à associer"><button id="co-lier">Associer le modèle</button></div>
+                </div>
+                <p id="co-modele" class="hint"></p>
+                <h3>Proposer du travail</h3>
+                <form id="collab-form-lot">
+                  <div class="fields">
+                    <label>Type de lot<select id="collab-type-lot">
+                      <option value="etage_int4">Entraînement d’étage (branche INT4)</option>
+                      <option value="fabrique_corpus">Collecte et filtrage de corpus (Fabrique)</option>
+                      <option value="evaluation">Évaluation et sondes qualité</option>
+                    </select></label>
+                  </div>
+                  <div id="collab-champs-etage">
+                    <div class="fields">
+                      <label>Étage disponible<select id="collab-etage"></select></label>
+                      <label>Pas<input id="collab-pas" type="number" min="1" value="1000"></label>
+                      <label>Batch<input id="collab-batch-lot" type="number" min="1" value="8"></label>
+                      <label>Graine de la base<input id="collab-seed" type="number" value="19"></label>
+                    </div>
+                    <label>Archive à joindre au lot (facultatif)<input id="collab-archive-source" placeholder="Chemin local du fichier .tar.gz"></label>
+                    <small>Place train.txt et validation.txt dans une seule archive. Si tu la joins, Synchro calcule son empreinte. Sinon, indique son SHA-256 et transmets exactement le même fichier à chaque participant.</small>
+                    <label>Empreinte SHA-256 du corpus<input id="collab-corpus-sha" placeholder="sha256 du mini-corpus assigné"></label>
+                  </div>
+                  <div id="collab-champs-fabrique" hidden>
+                    <label>Nom du corpus<input id="collab-fabrique-projet" placeholder="mon-corpus"></label>
+                    <label>Source Hugging Face ou recette<input id="collab-fabrique-recette" placeholder="HuggingFaceFW/fineweb-2:fra_Latn:text=1"></label>
+                    <small>Un nouveau corpus démarre avec le filtre Express. Si tu reprends un corpus, conserve son nom et sa recette.</small>
+                    <div class="fields">
+                      <label>Lignes à répartir<input id="co-lignes" type="number" min="1" value="10000"></label>
+                      <label>Nombre de lots<input id="co-nombre" type="number" min="1" max="500" value="4"></label>
+                    </div>
+                    <p id="co-apercu" class="co-note"></p>
+                    <details><summary>Source, décalage et seuil de qualité</summary>
+                      <div class="fields">
+                        <label>Source (à partir de 0)<input id="co-source" type="number" min="0" value="0"></label>
+                        <label>Lignes à ignorer<input id="co-debut" type="number" min="0" value="0"></label>
+                        <label>Seuil sur 100<input id="collab-fabrique-seuil" type="number" min="0" max="100" value="30"></label>
+                      </div>
+                      <label>Plages JSON facultatives<textarea id="collab-fabrique-plages" rows="2" placeholder='{"0":[0,1000],"1":[0,500]}'></textarea></label>
+                      <small>Le JSON remplace la répartition guidée par un seul lot. [100, 200] ignore 100 lignes puis traite les 100 suivantes.</small>
+                    </details>
+                  </div>
+                  <div id="collab-champs-eval" hidden>
+                    <div class="fields">
+                      <label>Profil d’audit<select id="collab-profil-audit"><option value="express">express</option><option value="complet">complet</option></select></label>
+                      <label>Graines<input id="collab-graines" value="123" placeholder="1, 2, 3"></label>
+                    </div>
+                    <div class="fields">
+                      <label>Étape ou branche<input id="collab-etape-branche" value="Base"></label>
+                      <label>Checkpoint à sonder<input id="collab-checkpoint" placeholder="Vide pour évaluer la base du projet"></label>
+                    </div>
+                  </div>
+                  <div class="actions"><button class="primary" id="collab-ajouter-lot" type="submit">Publier les lots</button></div>
+                </form>
+                <div id="collab-tableau"></div>
+                <div class="actions">
+                  <button id="collab-integrer" type="button">Intégrer les contributions</button>
+                  <label class="check"><input type="checkbox" id="collab-couture"> Lancer la passe de couture globale après l’assemblage</label>
+                </div>
+                <p id="collab-etat" role="status" class="hint"></p>
+              </div>
+            </section>
+            <section id="co-invitation" class="panel" hidden>
+              <div class="panel-title"><h2>Ouvrir une invitation</h2><button id="co-fermer-invitation">Fermer</button></div>
+              <form id="collab-form-rejoindre" autocomplete="off">
+                <label>Adresse du relais invité<input id="collab-serveur" placeholder="http://127.0.0.1:7862" required></label>
+                <label>Jeton de ce projet<input id="collab-jeton-saisi" type="password" autocomplete="new-password" required></label>
+                <button class="primary" id="collab-rejoindre" type="submit">Ajouter au catalogue</button>
+              </form>
+            </section>
+            <section class="panel">
+              <div class="panel-title"><h2>Projets accessibles</h2><button id="co-actualiser">Actualiser</button></div>
+              <p class="hint">Tes projets et les invitations de cet onglet. Seules les annonces que tu confirmes sur GitHub deviennent publiques.</p>
+              <div class="actions" id="co-filtres"><button data-filtre="tous" aria-pressed="true">Tous</button><button data-filtre="fabrique_corpus">Corpus</button><button data-filtre="etage_int4">Modèle</button><button data-filtre="evaluation">Évaluation</button></div>
+              <div id="co-catalogue"></div>
+            </section>
+            <section class="panel" id="co-lots" hidden>
+              <div class="panel-title"><h2 id="co-projet"></h2><button id="co-gerer">Gérer</button></div>
+              <p class="hint" id="co-description"></p>
+              <div id="co-offres"></div>
+            </section>
+          </div>
+          <aside class="stack">
+            <section class="panel" id="collab-contrib">
+              <div class="panel-title"><h2>Ma participation</h2></div>
+              <div class="fields">
+                <label>Pseudo<input id="collab-pseudo" autocomplete="off" maxlength="40" placeholder="Ton nom dans le projet"></label>
+                <label>Matériel local<input id="collab-materiel" placeholder="Facultatif"></label>
+              </div>
+              <p class="hint">Une réservation dure 6 h. Tu peux télécharger le kit plus tard ou libérer le lot. Seul le démarrage du calcul utilise ta machine.</p>
+              <div id="co-mes-lots"></div>
+              <details id="co-import"><summary>Importer un kit reçu par fichier</summary>
+              <p class="hint">Ou glissez un kit <code>.tar.gz</code> reçu par fichier :</p>
+              <div id="collab-zone-kit">Déposer le kit ici</div>
+              <input id="collab-fichier-kit" type="file" accept=".tar.gz" hidden>
+              </details>
+              <details id="co-volunteer"><summary>Donner du temps de calcul</summary>
+                <p>Réserve un lot, charge son kit et vérifie les paramètres avant de l’ajouter à la file. Seuls les kits approuvés seront calculés sur cette machine, un par un.</p>
+                <p class="hint">Garde cet onglet ouvert. Chaque résultat sera envoyé au coordinateur du lot. Une erreur suspend la file. L’arrêt laisse le lot en cours se terminer.</p>
+                <ol id="co-queue"></ol>
+                <button id="co-start" type="button" disabled>Calculer et envoyer la file</button>
+                <button id="co-stop" type="button" disabled>Arrêter après ce lot</button>
+                <p role="status" id="co-status"></p>
+              </details>
+              <div id="collab-lot-info" hidden></div>
+              <div id="collab-execution" hidden>
+                <div class="fields">
+                  <label hidden id="collab-archive-champ">Archive locale du corpus<input id="collab-archive-locale" placeholder="Chemin du .tar.gz reçu séparément"><small>Le SHA-256 sera vérifié avant de lancer le calcul.</small></label>
+                  <label hidden id="collab-juge-champ"><input type="checkbox" id="collab-juge">Autoriser le juge local si la recette le demande. Il recevra les extraits à noter.</label>
+                  <label>GPU local<select id="collab-gpu"><option value="cuda:0">cuda:0</option><option value="cuda:1">cuda:1</option><option value="cpu">cpu</option></select></label>
+                  <label>Batch local<input id="collab-batch-local" type="number" min="1"></label>
+                </div>
+                <div class="actions">
+                  <button type="button" id="co-add">Approuver et ajouter à la file</button>
+                  <button id="collab-demarrer" type="button">Démarrer ma contribution</button>
+                  <button disabled id="collab-envoyer" type="button">Envoyer l’archive de retour</button>
+                </div>
+              </div>
+              <p id="collab-execution-etat" role="status" class="hint"></p>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="train" class="view">
+        <div class="intro"><div><h1>Atelier d’entraînement</h1><p>Choisis tes objectifs, puis explore le modèle avant de lancer son entraînement.</p></div><a class="button subtle" href="#run">Suivre l’entraînement ↗</a></div>
+        <nav id="parcours" aria-label="Étapes de préparation"></nav>
+        <div id="corrections-pages" role="status" class="message danger" hidden></div>
+        <div class="workgrid">
+          <div class="stack">
+            <section class="panel">
+              <div class="panel-title"><h2 id="titre-etape" tabindex="-1">Quel est ton objectif ?</h2><span class="badge" id="numero-etape"></span></div>
+              <section data-etape="0">
+                <p class="hint" id="aide-objectifs">Sélectionne une ou plusieurs compétences. Clique à nouveau pour retirer un choix.</p>
+                <div id="objectifs" role="group" aria-describedby="aide-objectifs" aria-label="Compétences visées"></div>
+                <details class="pli"><summary>Préférences du comparateur</summary>
+                <div class="g-essai" id="ambitions">
+                  <button type="button" aria-pressed="false" data-ambition="taille">Le plus gros modèle possible</button>
+                  <button type="button" aria-pressed="false" data-ambition="vitesse">Apprendre vite</button>
+                  <button type="button" aria-pressed="false" data-ambition="long">Viser 1 million de tokens</button>
+                </div>
+                <p class="hint" id="arbitrage" role="status"></p>
+                </details><div id="itineraire"></div>
+              </section>
+              <div data-etape="1" hidden>
+              <section class="preset-picker" aria-labelledby="titre-presets">
+          <h2 id="titre-presets">Profils de départ</h2>
+          <div class="preset-controls">
+            <label>Rechercher<input id="preset-recherche" type="search" placeholder="Nom, taille ou objectif"></label>
+            <label>Profil<select id="preset-choix"></select></label>
+            <button type="button" class="button subtle" id="preset-appliquer" disabled>Appliquer</button>
+          </div>
+          <label class="check"><input type="checkbox" id="profils-tous"> Afficher tous les profils et expériences</label>
+          <div id="preset-fiche" hidden>
+            <p id="preset-objectif"></p>
+            <p id="preset-note" class="hint" hidden></p>
+          </div>
+          <p id="preset-etat" class="hint" role="status" hidden></p>
+        </section>
+</div>
+              <form id="formation">
+                <section data-etape="1" id="modele-direct" hidden>
+                <h3>Point de départ</h3>
+                <div class="fields">
+                  <label>Stratégie<select name="mode"><option value="nouveau">Nouveau modèle</option><option value="greffe">Nouveau modèle · greffer l’étage 0</option><option value="ajouter_etage">Ajouter un étage au modèle</option><option value="finetune">Fine-tuning · poids uniquement</option><option value="resume">Reprise · optimiseur et pas</option></select></label>
+                  <label>Base d’entraînement<select name="base" id="base"></select></label>
+                  <label>Périphérique du maître<select name="device" id="devices"><option value="cpu">CPU</option></select></label>
+                <label class="check"><input type="checkbox" checked id="auto-materiel"> Automatique · GPU de plus grande capacité, sinon CPU</label>
+                <label>Calcul auxiliaire<select id="gpu-aux"><option value="auto">Automatique</option><option value="cpu">CPU</option></select></label>
+                  <label>Workers distants<input name="workers" placeholder="http://127.0.0.1:8001, …"></label>
+                  <label>Mode d’exécution des étages<select name="etage_actif" id="etage-actif"><option value="-1">Tous les étages simultanés (standard)</option></select></label>
+                </div>
+                <p class="hint" id="gpu-role"></p>
+                <details class="pli"><summary>Que fait la deuxième carte ?</summary>
+                <p>La carte principale entraîne le modèle. La carte auxiliaire peut relire une sauvegarde pour les tests, la calibration et la génération. Elle peut aussi exécuter les encodeurs locaux de la Fabrique. Les deux mémoires restent séparées. Une carte de 12 Gio et une de 4 Gio ne permettent donc pas de charger 16 Gio sur une seule carte.</p>
+                <p>Auto choisit une autre carte avec au moins 1 Gio libre. Si elle manque de place, ces tâches peuvent revenir sur CPU. Le choix de la calibration périodique est fixé au lancement du run. L’apprentissage continu reste sur la carte principale. Le serveur juge externe (API OpenAI) gère lui-même son matériel.</p></details>
+                <p class="hint" id="cycle-etages-info" hidden>En mode cycle, le champ Pas s’applique à chaque étage. Studio reprend la sauvegarde précédente avant de passer au suivant.</p>
+                <p class="hint" id="greffe-info" hidden>La greffe reprend l’étage 0, la table de tokens et son tokenizer. Configure les étages supérieurs et la fenêtre de contexte du nouveau modèle.</p>
+                <p class="hint" id="ajout-etage-info" hidden>Studio copie et gèle les étages existants. Configure les couches et les experts du nouvel étage, qui apprend dans un nouveau run.</p>
+                <p class="hint" id="recette-reprise-info" role="status" hidden></p>
+                <div id="construction-pages" class="guide" hidden>
+                  <strong>Construire par étapes · INT4</strong>
+                  <p id="construction-explication"></p>
+                  <div id="parcours-3060" hidden>
+                    <strong>RTX 3060 · de 1 à 7 B</strong>
+                    <p id="paliers-3060"></p>
+                    <p id="conseil-3060"></p><p id="avis-3060" class="hint"></p>
+                    <button type="button" class="subtle" id="suite-3060">Préparer l’étage suivant</button>
+                    <button type="button" class="subtle" id="global-3060">Préparer une passe globale</button>
+                    <details><summary>Quand agrandir le modèle ?</summary>
+                      <p>Après les premiers paquets, relève les tokens/s, le pic de VRAM et le temps d’attente des données. Rejoue les mêmes amorces à plusieurs sauvegardes. Si la perte de validation baisse encore et que le récit progresse, continue cet étage avant d’en ajouter un.</p>
+                      <p>Chaque ajout reprend le dernier étage comme modèle de dimensions et initialise de nouveaux poids. Les anciens étages sont gelés, sauf le voisin pendant les 5 % finaux si la marge permet la consolidation. Une passe globale séparée corrige ensuite toute la chaîne. Le moteur choisit le placement selon la mémoire libre.</p>
+                      <p>Les boutons préparent le budget et les réglages de calcul. Le corpus, les poids et la graine viennent du checkpoint. Vérifie le bilan avant de lancer chaque phase. Les 7 B désignent la capacité totale, dont une fraction travaille par token.</p>
+                    </details>
+                  </div>
+                  <button type="button" class="subtle" id="creer-e0">Commencer avec E0 seulement</button>
+                  <button type="button" class="subtle" id="ajouter-int4">Ajouter un étage</button>
+                  <fieldset id="nouvel-int4" hidden><legend>Nouvel étage · poids neufs</legend>
+                    <div class="fields">
+                      <label>Couches<input id="aj-couches" type="number" min="1" max="128" value="2" required></label>
+                      <label>Experts<input id="aj-experts" type="number" min="1" max="128" value="8" required></label>
+                      <label>Top-K<input id="aj-top_k" type="number" min="1" max="128" value="2" required></label>
+                      <label>Largeur spécialiste<input id="aj-specialiste" type="number" min="0" max="65536" value="0" required></label>
+                      <label>Largeur partagée<input id="aj-partage" type="number" min="0" max="65536" value="0" required></label>
+                    </div>
+                    <p>Les couches ajoutent des transformations successives. Le nombre d’experts règle la capacité disponible. Le Top-K choisit combien travaillent par token. À zéro, les largeurs internes valent 3 et 2 fois la largeur du modèle. La largeur de communication entre étages reste identique.</p>
+                  </fieldset>
+                  <div class="fields" id="coordination-int4" hidden>
+                    <label>Fin de phase<select id="joint-int4">
+                      <option value="0">Gel strict · aucun voisin modifié</option>
+                      <option value="-1">Consolidation automatique · 5 %</option>
+                      <option value="manuel">Consolidation manuelle</option>
+                    </select></label>
+                    <label id="manuel-int4" hidden>Pas conjoints inclus<input id="pas-joint-int4" type="number" min="1" value="1" required></label>
+                  </div>
+                  <div id="schema-construction" class="fields"></div>
+                  <p id="impact-int4" aria-live="polite"></p>
+                  <button type="button" class="subtle" id="batch-paire" hidden></button>
+                  <details class="pli"><summary>Que devient mon modèle ?</summary>
+                    <p>Imagine une équipe de relecteurs. E0 propose une suite. E1 relit son travail, E2 peut le reprendre. Un étage gelé transmet ses résultats sans corriger ses poids. Quand tu ajoutes un étage, le vocabulaire, le tokenizer et les anciens étages sont conservés dans une nouvelle copie.</p>
+                    <p>La consolidation autorise les deux voisins à se corriger ensemble en fin de phase. Le gradient traverse leur frontière et leurs deux pertes comptent à parts égales. Les autres étages et la table de vocabulaire restent figés. Les réponses du voisin peuvent changer. Le pic mémoire augmente.</p>
+                    <p>Le mode automatique réserve 5 % des pas, au moins un, et renonce à la paire si la marge GPU de 15 % manque. En manuel, le moteur refuse une paire trop coûteuse. En contexte long, ce réglage s’applique à chaque palier.</p>
+                    <p>À partir de trois étages, règle le contrôleur dans Budget → Coordonner les étages. Il apprend à reconnaître les cas où un relecteur intermédiaire aurait fait le même choix que le dernier.</p>
+                  </details>
+                </div>
+                <div id="extension-pages" class="guide" hidden>
+                  <label class="check"><input type="checkbox" id="long-actif"> Étendre le contexte INT4 par paliers</label>
+                  <p id="long-base"></p>
+                  <div id="long-options" hidden>
+                    <div class="fields">
+                      <label>Contexte à atteindre<select id="long-cible"></select></label>
+                      <label>Segment sur le GPU<select id="long-segment"><option>128</option><option>256</option><option selected>512</option><option>1024</option><option>2048</option><option>4096</option></select></label>
+                      <label>Parcours par palier<input id="long-tours" type="number" min="1" max="10000" value="1"></label>
+                    </div>
+                    <p>Imagine un livre sur un petit bureau. RoPE numérote les pages. Le segment est la partie que tu travailles maintenant. La fenêtre garde le texte récent à portée de main. Le routeur de pages recherche quelques extraits plus anciens dans les archives en RAM.</p>
+                    <div id="long-schema" class="hint"></div>
+                    <details class="pli"><summary>Régler la mémoire et l’interpolation</summary>
+                      <div class="fields">
+                        <label>Batch<select id="long-auto"><option value="auto">Automatique · selon la mémoire libre</option><option value="manuel">Fixe · valeur du budget</option></select></label>
+                        <label>Interpolation RoPE<select id="long-rope"><option value="0.5">Progressive · racine du rapport</option><option value="1">Linéaire · rapport complet</option><option value="0">Conserver le facteur initial</option></select></label>
+                      </div>
+                      <p>L’interpolation rapproche les positions. Un facteur trop élevé peut rendre les mots voisins difficiles à distinguer. La racine est un compromis expérimental. Aucun facteur ne réduit à lui seul la VRAM.</p>
+                      <label class="check"><input type="checkbox" id="long-deport" checked> Déporter en RAM les activations gardées pour le gradient</label>
+                      <p>Les transferts ralentissent le calcul. Le réglage Gradient checkpointing permet aussi de recalculer la partie experts. Les anciennes pages sont détachées du gradient et archivées en INT4 sur le CPU. Un segment plus court réduit le pic, mais raccourcit la portée du gradient et multiplie les mises à jour.</p>
+                      <p>Les fenêtres, le nombre de pages distantes par étage et leur taille restent réglables dans « Contexte long » ci-dessous. Les têtes KV et les poids viennent du checkpoint.</p>
+                    </details>
+                    <label class="check"><input id="long-sonde" type="checkbox" checked> Tester le rappel après chaque palier</label>
+                    <label class="check"><input id="long-seuil" type="checkbox"> S’arrêter si le rappel est inférieur à 2/2</label>
+                    <p>La sonde change un chiffre au début de deux textes et compare les deux réponses possibles à la fin. Deux lectures supplémentaires par palier. Un 2/2 est un indice limité, pas une preuve de raisonnement sur tout le contexte.</p>
+                    <div id="long-plan" aria-live="polite"></div>
+                    <p>Un seul parcours sert à vérifier le fonctionnement. Augmente ce nombre pour exposer le modèle à davantage de textes. Chaque parcours lit un batch de séquences complètes. Un pas met à jour un segment. Les documents se suivent avec un séparateur. Privilégie des textes longs et cohérents. Une séquence de 1 M peut contenir des milliers de petits articles.</p>
+                    <p>Le parcours écrit dans un nouveau dossier avec deux générations tournantes. Il conserve les poids, les optimiseurs et le tokenizer. Chaque nouveau lancement redémarre la lecture du corpus et la mémoire des pages. Après interruption, choisis le dernier checkpoint et retravaille le palier interrompu.</p>
+                  </div>
+                </div>
+                <div id="dimensions"><h3>Architecture</h3>
+                <label>Réseau<select id="type-reseau"><option value="dense">Dense</option><option value="moe">MoE · experts</option></select></label>
+                <p class="hint" id="type-impact"></p><div id="architecture" class="fields"></div></div>
+                <div class="stack profil-etages">
+                  <label>Profil d’étages<select id="profil-etages"><option value="uniforme">Uniforme (standard)</option><option value="personnalise">Personnalisé · réglages par étage</option><option value="decroissant">Décroissant · 6 / 5 / 4 / 3 / 2 (20 couches)</option><option value="pyramidal">Pyramidal (étages supérieurs plus profonds)</option></select></label>
+                  <p class="hint" id="repartition-etages"></p>
+                  <div id="editeur-etages" class="fields" hidden></div>
+                </div>
+                <label>Où garder les poids du modèle ?
+                  <select name="stockage" id="stockage">
+                    <option value="standard">Standard · réglages habituels</option>
+                    <option value="ram">Experts INT4 en RAM · moins de lectures disque</option>
+                    <option value="disque">Experts INT4 sur disque · moins de RAM</option>
+                  </select>
+                </label>
+                <details class="pli" id="avance-modele"><summary>Options avancées · transferts, experts et contexte</summary>
+                <div id="reglages-pages" hidden class="guide">
+                  <strong>Pré-entraînement paginé · expérimental</strong>
+                  <div class="g-route" id="schema-pages"></div>
+                  <p>Les experts et leur mémoire d’apprentissage sont compressés à 4 bits. Le GPU déplie une tranche, calcule sa contribution, puis la met à jour avec Lion. L’arrondi aléatoire laisse passer de petites corrections, avec un risque de perte de précision.</p>
+                  <p>Un paquet rassemble plusieurs pas. Un arrêt propre attend la fin du paquet et la sauvegarde du dernier pas terminé.</p>
+                  <div id="cadence-ram" hidden>
+                    <label>Intervalle de sauvegarde (minutes)
+                      <input name="sauvegarde_minutes" type="number" min="1" max="1440" step="1" value="5" required aria-describedby="aide-cadence">
+                    </label>
+                    <p id="aide-cadence">Les poids restent en RAM. À la première fin de paquet après l’échéance, une copie est écrite en arrière-plan. Un intervalle long réduit les écritures, mais une panne peut faire perdre davantage de travail. La fin du run et l’arrêt propre déclenchent une sauvegarde si nécessaire.</p>
+                    <p class="hint">Si la copie manque de mémoire, le calcul attend l’écriture. Si les étages ne tiennent plus en RAM, le moteur passe sur disque pour le reste du run.</p>
+                  </div>
+                  <p id="cadence-disque">Sur disque, chaque paquet écrit tous les étages. Un paquet plus long réduit les écritures et retarde l’arrêt.</p>
+                  <div class="fields">
+                    <label>Volume de sauvegarde<select name="volume_pages" id="volume-pages"><option value="studio">Studio</option></select></label>
+                    <div><input type="hidden" name="reprise_pages" id="reprise-pages"><p id="reprise-repere"></p><button type="button" id="reprise-annuler" hidden>Repartir de zéro</button></div>
+                  </div>
+                  <p id="chemin-pages" class="hint"></p>
+                  <button type="button" class="subtle" id="relire-pages">Actualiser le catalogue</button>
+                  <p>Pour une reprise classique, garde la même architecture, le même lot, la même graine et le même corpus. Les pas demandés s’ajoutent au checkpoint.</p>
+                  <button type="button" class="subtle" data-redaction>Voir les spécialistes dans le bureau GPU</button><details class="pli"><summary>Transferts, taille des tranches et cache</summary>
+                    <div class="fields">
+                      <label>Experts par tranche<input type="number" name="tranche" min="1" max="32" value="4" required></label>
+                      <label>Cache GPU (Mio)<input type="number" name="cache_mio" min="0" max="8192" value="256" required></label>
+                    </div>
+                    <label class="check"><input type="checkbox" name="anticiper" checked>Précharger la tranche et l’étage suivants</label>
+                    <p>Une petite tranche limite le pic GPU. Un cache plus grand évite certains retours en RAM. À zéro, chaque tranche est relue. L’anticipation prépare les transferts connus pendant le calcul et demande davantage de mémoire.</p>
+                  </details>
+                  <p>Modèle texte local avec experts à chaque étage. Le moteur utilise AdamW pour les poids communs et Lion INT4 pour les experts. Le LR automatique est fixe à 0,00006. Les kernels compatibles restent disponibles. La projection des experts utilise des multiplications groupées PyTorch.</p>
+                  <p>Le banc d’essai lit directement les experts INT4. L’export et le SFT restent indisponibles. La reprise classique utilise un lot témoin. En lecture segmentée, le rappel se mesure en fin de palier.</p>
+                </div>
+                <details class="pli" id="taille-experts"><summary>Taille des experts · comparer à budget égal</summary>
+                  <p>La largeur du modèle est la taille du vecteur transmis entre couches. La largeur interne est le nombre de valeurs que chaque expert utilise pour le transformer avant de revenir à la taille de départ.</p>
+                  <div class="fields">
+                    <label>Largeur des spécialistes<input id="largeurs_experts" type="number" min="0" max="65536" value="0" required></label>
+                    <label>Largeur de l’expert partagé<input id="largeurs_partages" type="number" min="0" max="65536" value="0" required></label>
+                  </div>
+                  <p id="aide-largeurs" class="hint"></p>
+                  <button type="button" class="subtle" id="ouvrir-profils">Régler chaque étage séparément</button>
+                  <div id="comparateur-experts"></div>
+                  <p class="hint">À Top-K identique, des spécialistes plus petits réduisent le calcul par token. Plus de spécialistes répartissent les exemples entre davantage de poids. Le routage et les transferts peuvent limiter le gain de vitesse.</p>
+                </details>
+                <details class="guide stack" id="longueur">
+                  <summary>Contexte long et mémoire KV · expérimental</summary>
+                  <p class="hint">Les réglages standard conservent l’attention complète. Pour un modèle neuf, réduis les têtes KV afin de partager les clés et valeurs entre plusieurs têtes de requête (GQA). Ce choix est définitif pour les poids.</p>
+                  <div class="fields">
+                    <label>Têtes KV<input id="kv_heads" type="number" min="0" value="0" title="0 conserve toutes les têtes"></label>
+                    <label>Page (tokens)<input id="page" type="number" min="1" max="8192" value="256"></label>
+                    <label>Interpolation RoPE<input id="facteur" type="number" min="1" step="any" value="1"></label>
+                  </div>
+                  <p class="hint">Une valeur par étage, séparée par des virgules. La dernière se répète. Une fenêtre à 0 voit tout le passé. Les pages distantes ajoutent des passages anciens sélectionnés par similarité. La sélection peut manquer une information.</p>
+                  <div class="fields">
+                    <label>Fenêtres locales<input id="fenetres" placeholder="0"></label>
+                    <label>Pages distantes<input id="distantes" placeholder="0"></label>
+                    <label>Bases RoPE<input id="bases" placeholder="10000"></label>
+                  </div>
+                  <div class="checks">
+                    <label>Pages anciennes<select id="bits"><option value="0">Précision native</option><option value="8">INT8</option><option value="4">INT4</option></select></label>
+                    <label class="check"><input type="checkbox" id="cpu">Stocker ces pages en RAM</label>
+                  </div>
+                  <p class="hint">En génération, INT8 et INT4 réduisent le cache distant au prix d’une approximation. La RAM libère de la VRAM mais ralentit les lectures. Dès que la séquence dépasse sa fenêtre, un étage intermédiaire laisse le suivant répondre, même si le contrôleur est confiant.</p>
+                  <div class="checks">
+                    <button class="button subtle" type="button" id="profil-long">Proposer des fenêtres progressives</button>
+                    <button class="button subtle" type="button" id="palier-long">Palier suivant</button>
+                    <button class="button subtle" type="button" id="reset-long">Réinitialiser</button>
+                  </div>
+                  <p class="hint">Teste 2 k → 8 k → 32 k → 128 k → 512 k → 1 M. Le palier modifie le contexte et divise les positions par le facteur d’extension cumulé. La base règle les fréquences de rotation. Vérifie le rappel à différentes distances et la qualité sur textes courts avant de poursuivre. Un modèle miniature à poids aléatoires a parcouru 1 048 576 tokens synthétiques sur RTX 3060. La capacité de retrouver une information à cette distance reste à démontrer. L’entraînement demande plus de mémoire que la génération.</p>
+                  <p class="hint">Les fenêtres locales et le GQA personnalisé nécessitent le format Syncro. Les exports publics HF et GGUF actuels ne les décrivent pas. Le contrôleur apprend aussi la position relative à la fenêtre locale.</p>
+                  <button type="button" class="subtle" data-redaction>Explorer les fenêtres dans le livre</button><strong id="bilan-long" aria-live="polite"></strong>
+                </details>
+                </details>
+                <details class="pli" id="aide-modele"><summary>Explications et illustrations</summary>
+                  <div id="aide-dim" class="guide"></div>
+                <div id="atelier"><h3>Le trajet d’un token</h3>
+                  <p class="hint">Sélectionne un étage pour explorer ses couches. Les experts colorés illustrent un choix possible pour un morceau de texte.</p>
+                  <div id="trajet-token"></div><div id="lecture-token"></div>
+                  <details class="pli" id="redaction">
+                    <summary>Dans la rédaction · qui travaille et que peut-on relire ?</summary>
+                    <p class="hint">Choisis un étage ci-dessus. Ces exemples illustrent le mécanisme sans changer ton entraînement ni prédire les choix du routeur.</p>
+                    <div id="livre-equipe"></div>
+                    <button id="autre-route" type="button" class="subtle">Illustrer un autre routage</button>
+                    <h4>Le livre · avance dans le texte</h4>
+                    <label class="check"><input type="checkbox" id="livre-long">Imaginer un livre d’au moins 1 048 576 tokens</label>
+                    <label><span id="livre-lecture"></span><input id="livre-position" type="range" min="0" max="1000" value="1000"></label>
+                    <div id="livre-carte"></div><p class="hint" id="livre-lot"></p>
+                  </details>
+                  <div class="g-essai" id="essai-experts">
+                    <button type="button" data-variation="-1">− 1 expert par couche</button>
+                    <button type="button" data-variation="1">+ 1 expert par couche</button>
+                    <button type="button" data-variation="0">Voir les curseurs</button>
+                  </div>
+                </div>
+                  <div id="pedagogie"></div>
+                </details>
+                <details class="pli" id="guide-modele"><summary>Comparer des configurations · facultatif</summary>
+              <section id="ressources-guide">
+                <div id="etat-machine"></div>
+
+                <h3>Quel usage vises-tu à terme ?</h3>
+                <div id="usages"></div>
+                <p class="hint">Un token est un morceau de texte. Le nombre de mots varie selon la langue et le tokenizer. Choisir une cible prépare le parcours. Seul le prochain palier sera entraîné.</p>
+                <div class="fields">
+                  <label>Que privilégier dans les propositions ?<select id="priorite" aria-describedby="impact-priorite"><option value="1">Équilibre · taille et vitesse</option><option value="0">Rapide · lire plus de texte par seconde</option><option value="2">Capacité · loger plus de paramètres</option></select></label>
+                  <label>Durée visée en minutes (facultatif)<input type="number" id="minutes-guide" aria-describedby="impact-minutes" min="1" placeholder="Garder le nombre de pas"></label>
+                </div>
+                <div class="guide" id="conseil-ressources">
+                  <div id="impact-priorite"></div>
+                  <p id="impact-minutes"></p>
+                  <small>La durée est une estimation. Aucun arrêt automatique au bout du temps indiqué.</small>
+                </div>
+                <details class="pli"><summary>Ajuster la lecture et la mémoire du contexte long</summary><div id="compromis"></div>
+                </details><div id="route-guide"></div>
+                <div id="g-controles" hidden>
+                  <label class="check"><input id="g-condition" type="checkbox">Conditionner l’extension aux contrôles de qualité</label>
+                  <div id="g-validations" hidden>
+                    <p id="g-etat-test" class="hint"></p>
+                    <label class="check"><input id="g-court" type="checkbox">J’ai vérifié que la perte sur les mêmes textes courts reste acceptable.</label>
+                    <label class="check"><input id="g-fr" type="checkbox">J’ai vérifié le français et les compétences visées dans l’audit.</label>
+                    <a href="#audit">Consulter les évaluations →</a>
+                  </div>
+                </div>
+              </section>
+                <div id="taille-guide">
+                  <label>Taille minimale des propositions<select id="minimum-guide">
+                    <option value="1" selected>1 milliard de paramètres</option>
+                    <option value="2">2 milliards</option><option value="5">5 milliards</option>
+                    <option value="10">10 milliards</option><option value="35">35 milliards</option>
+                    <option value="0">Expérimentation · petits modèles pour valider le processus</option>
+                  </select></label>
+                  <small>Ce seuil filtre les propositions. Tu restes libre de régler les dimensions à la main.</small>
+                </div>
+                <div id="conseiller"></div>
+                  <div id="verrous"></div>
+                </details>
+                </section>
+                <section data-etape="2" hidden>
+                <div class="guide" id="recits-plan" hidden>
+                  <h3>Récits B · corpus local</h3>
+                  <p>Le même personnage veut parfois se faire entendre et parfois rester discret. Deux histoires presque identiques lui font choisir des gestes opposés. Le but est de relier une action à son intention.</p>
+                  <label>Part de scènes construites<select id="part-recits"><option value="0">0 % · témoin sans exercices</option><option value="2" selected>2 % · dose conseillée pour cet essai</option><option value="5">5 % · davantage de répétitions</option></select></label>
+                  <div id="recits-mix"></div>
+                  <p>Plus d’exercices remplace une partie du Web. Une proportion élevée risque de faire imiter les tournures des canevas. Une partie des livres peut avoir été lue avant B.</p>
+                  <details><summary>Comment vérifier les progrès ?</summary>
+                    <p>Chaque validation rejoue les textes de B et mesure 24 paires réservées. Si le but change, la suite préférée doit changer aussi. Le score de départ de B est de 4/24 sur ces scènes. Vérifie également les générations libres du banc d’essai.</p>
+                    <p>Les fichiers sont locaux, déjà tokenisés. Les fenêtres de 1 024 tokens sont intercalées par source. Un séparateur marque chaque fin de document. La reprise conserve la proportion choisie et la position dans les fichiers.</p>
+                  </details>
+                  <button type="button" class="subtle" id="recits-libre">Revenir au choix libre des données</button>
+                </div>
+                <div id="donnees-libres">
+                <div class="gp-hf-guide">
+                  <h3>Démarrer avec un corpus prêt depuis Hugging Face</h3>
+                  <p class="gp-long">Colle l’identifiant d’un dépôt public (par exemple <code>HuggingFaceFW/fineweb-edu</code>) ou choisis une suggestion. Studio écrit la recette et active la lecture en flux, sans syntaxe à apprendre.</p>
+          <p class="gp-court">Colle un dépôt public ou choisis une suggestion.</p>
+                  <div class="gp-cartes">
+                    <button type="button" class="gp-carte-mini" data-gp-hf="HuggingFaceFW/fineweb-edu:sample-10BT" aria-pressed="false">Web éducatif mondial</button>
+                    <button type="button" class="gp-carte-mini" data-gp-hf="HuggingFaceFW/fineweb-2:fra_Latn" aria-pressed="false">Français</button>
+                    <button type="button" class="gp-carte-mini" data-gp-hf="codeparrot/github-code-clean:Python-all" aria-pressed="false">Python</button>
+                  </div>
+                  <div class="gp-hf-ligne">
+                    <label class="gp-hf-champ">Identifiant du dépôt<input type="text" class="gp-hf-entree" placeholder="dépôt ou dépôt:configuration" spellcheck="false"></label>
+                    <button type="button" class="gp-btn-carte gp-hf-appliquer">Appliquer en streaming</button>
+                  </div>
+                  <p class="hint gp-hf-etat" role="status"></p>
+                </div>
+                <div id="conseil-corpus" class="guide"></div>
+                <button id="suggerer-source" type="button" class="subtle"></button>
+                <details class="pli"><summary>Reproduire un essai avec la même graine</summary><h3>Reproductibilité</h3>
+                <div class="guide">
+                  <label>Graine aléatoire<input name="seed" type="number" value="19" min="0" max="4294967295" step="1" required></label>
+                  <p>Conserve la même graine pour comparer les architectures. Elle pilote l’initialisation et le tirage des données. Une source mise à jour peut changer les textes.</p>
+                  <p>Dans Télémétrie, compare les empreintes des lots et du tokenizer au même pas.</p>
+                </div>
+                </details><h3>Choix des données</h3>
+                <label class="check"><input type="checkbox" id="corpus-on"> Atelier de pré-entraînement · remplir les fenêtres et doser les sources</label>
+                <div class="guide" id="corpus-options" hidden>
+                  <label class="check"><input type="checkbox" id="corpus-pack" checked> Regrouper plusieurs textes dans chaque fenêtre (sequence packing)</label>
+                  <p>Imagine une étagère. Au lieu de réserver toute la place à un petit livre, on range le suivant juste après. Le tokenizer mesure chaque texte, puis un marqueur EOS signale sa fin. L’attention peut encore voir le texte précédent. Les longs documents continuent dans la fenêtre suivante.</p>
+                  <div id="corpus-schema"></div>
+                  <small>Plus de tokens par pas peut augmenter la durée du pas et le pic de VRAM. Compare le débit en tokens par seconde. Le SFT et la vision gardent leur propre lecteur.</small>
+                  <div class="fields">
+                    <label>Répartir par<select id="corpus-unit"><option value="tokens">Tokens · volume appris</option><option value="documents">Documents · nombre de textes</option></select></label>
+                    <label>Langue estimée<select id="corpus-lang"><option value="toutes">Toutes, incertaines incluses</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="code">Code de type Python</option></select></label>
+                  </div>
+                  <label class="check"><input type="checkbox" id="corpus-recycle" checked> Recommencer chaque source dès qu’elle est épuisée</label>
+                  <small>Sur 100 tokens, une cible de 20 % vise 20 tokens en moyenne. Si le petit recueil se termine, le lecteur le rouvre pendant que les autres livres continuent. Cela stabilise les parts, mais favorise la mémorisation. Décoche pour attendre la fin de toutes les sources. La validation ne boucle jamais.</small>
+                  <p id="corpus-legacy-server" hidden>Ce Studio utilise encore l’ancien serveur. Redémarre-le après le run pour choisir le mode de relecture.</p>
+                  <label class="check"><input type="checkbox" id="corpus-dedup" checked> Écarter les doublons parmi les 2 048 derniers textes acceptés du passage</label>
+                  <details class="pli"><summary>Choisir les textes et détecter les variantes</summary>
+                    <div class="fields">
+                      <label>Indices pédagogiques<select id="corpus-pedagogie"><option value="non">Aucun tri par score</option><option value="domaine">Adapté au domaine · multilingue et code</option><option value="recit">Récits · enchaînement des événements</option><option value="explication">Explications · causes et exemples</option></select></label>
+                      <label>Score minimum sur 100<input id="corpus-seuil" type="number" min="0" max="100" value="45"></label>
+                    </div>
+                    <p>En mode adapté, le lecteur examine les lignes et symboles du code, les signes et chiffres des maths, les échanges de dialogue ou la diversité des caractères du texte. Le score reste heuristique. Désactive le filtre de bruit général pour conserver les formules. Pour les deux modes français, le score combine longueur, phrases, diversité des mots et connecteurs français. « Puis » ou « soudain » favorisent les récits, « car » ou « donc » les explications. Il ne vérifie ni la vérité ni la cohérence. Un seuil élevé peut écarter de bons textes courts. Vérifie les extraits avant de lancer.</p>
+                    <label class="check"><input type="checkbox" id="corpus-proches"> Écarter aussi les textes quasi identiques</label>
+                    <p>Sur les textes de 40 mots ou plus, le lecteur compare des groupes de cinq mots parmi les 12 000 premiers caractères. Il rejette une signature commune à au moins 80 % avec l’une des 512 dernières signatures. C’est une approximation. La comparaison coûte du temps CPU et recommence au recyclage de la source. Ces deux filtres supplémentaires épargnent la validation.</p>
+                  </details>
+                  <label class="check"><input type="checkbox" id="corpus-quality"> Écarter les textes courts, bruités ou très répétitifs</label>
+                  <small>La langue est devinée par mots fréquents. Les filtres peuvent éliminer des dialogues, des formules ou du code valables. Le dédoublonnage ignore casse et espaces. Sur Hugging Face, environ 10 % des textes sont réservés par empreinte pour une validation commune. En local, les paragraphes séparés par une ligne vide font office de documents.</small>
+                  <details class="pli"><summary>Composer par compétence et par étage · Hugging Face</summary>
+                    <p>Le mélange commun sert aux étages simultanés et aux cycles qui rejouent les mêmes lots. En séquentiel, chaque étage peut avoir sa recette. La consolidation reprend celle de la phase active. Une recette inédite repart du début. En cycle standard sans rejeu, chaque recette retrouve son curseur.</p>
+                    <div class="fields"><label>Recette à modifier<select id="corpus-stage"><option value="">Commune</option></select></label><label>Afficher une compétence<select id="corpus-filter"><option value="">Toutes</option></select></label></div>
+                    <details class="pli"><summary>Modèle généraliste · langues, code et connaissances</summary>
+                      <p>Les poids des domaines sont normalisés ensemble. Dans un domaine, les sources se partagent uniquement sa part. Par exemple, 18 % de Python dans 15 % de code donnent 2,7 % du total.</p>
+                      <div id="domaines-apercu"></div><div id="domaines-liste"></div>
+                      <button type="button" class="subtle" id="domaines-defaut">Préparer les proportions 1 B → 7 B</button>
+                      <button type="button" id="domaines-appliquer">Remplacer la recette sélectionnée</button>
+                      <p>Appliquer remplace aussi les sources hors catalogue de cette recette et règle le tri commun sur toutes les langues, par tokens, avec un score adapté de 40. Une modification de recette peut relancer la lecture au début. Les sources sont classées par objectif principal. Les cours et le code contiennent aussi de l’anglais.</p>
+                      <p>À la création, le tokenizer par octets apprend sur un échantillon de chaque source commune et par étage. Vise 32 768 entrées sur la 3060. Une cible de 65 536 augmente le coût des projections. En reprise, le vocabulaire reste celui du checkpoint.</p>
+                      <p>Le démarrage ouvre de nombreux flux. The Stack Smol XL est un échantillon fini. Les exemples de modifications montrent le message, le code avant et après. MBPP et XSLT sont optionnels à poids nul. Un petit corpus de tests sera vite relu. Surveille ses relectures et vérifie les licences des fichiers avant diffusion.</p>
+                    </details>
+                    <p>Exemple diversifié à ajuster. Un poids de 2 vise deux fois la part d’un poids de 1. Mets 0 pour retirer une source. Les poids sont normalisés ensemble, y compris les lignes masquées.</p>
+                    <button type="button" class="subtle" id="corpus-narratif">Appliquer le mélange narratif français</button>
+                    <p>Remplace la recette sélectionnée sans changer le modèle ni son budget. Pour tout le run, active la répartition en tokens et les relectures indépendantes. Les récits variés comptent pour 37 %, TinyStories pour 2,9 % et les contes du Burkina pour 0,1 %. Les deux petits recueils pèsent peu pour éviter de les relire trop souvent. Le reste associe 15 % de Gutenberg, 30 % de web français et 15 % de Wikipédia.</p>
+                    <button type="button" class="subtle" id="corpus-example">Préparer l’exemple diversifié</button>
+                    <div id="corpus-list"></div>
+                    <button type="button" id="corpus-apply">Appliquer ces poids</button>
+                    <button type="button" id="corpus-reset">Revenir au mélange commun</button>
+                    <small>Appliquer la recette commune sélectionne le flux HF train sans limite de lignes. Une recette modifiée recommence la lecture des sources. Les poids du modèle sont conservés en mode Reprise. Vérifie les licences et les extraits avant de lancer.</small>
+                    <label>Recette active pour cette sélection<textarea id="corpus-raw" rows="3" placeholder="organisation/dataset:configuration:colonne=1, …"></textarea></label>
+                    <button type="button" id="corpus-cards">Vérifier langues et licences déclarées</button>
+                    <div id="corpus-licenses"></div>
+                  </details>
+                </div>
+                <details class="pli"><summary>Composer le mélange de textes</summary><div id="melange-brut">
+                <div class="fields">
+                  <label>Orientation du corpus<select id="orientation-corpus">
+                    <option value="">Choisir une orientation</option>
+                    <option value="generaliste">Généraliste · multilingue et programmation</option>
+                    <option value="mixte">Français + Python + raisonnement</option>
+                    <option value="equilibre">Équilibré · FR, Python et EN</option>
+                    <option value="python">Dominante Python · 80 % code</option>
+                    <option value="texte">Texte · 80 % français, 20 % anglais</option>
+                    <option value="raisonnement">Raisonnement · texte FR et problèmes résolus</option>
+                    <option value="dialogue">Dialogue court · fine-tuning</option>
+                  </select></label>
+                  <button type="button" id="appliquer-orientation-corpus" disabled>Appliquer au corpus</button>
+                </div>
+                <p id="orientation-corpus-info" class="hint" role="status">Choisis un mélange pour ton corpus, indépendamment du preset d’architecture.</p>
+                </div>
+                </details><div id="preparation-supervisee">
+                <div class="fields">
+                  <label>Profil de corpus SFT<select id="corpus-sft-profil">
+                    <option value="fr-texte-raisonnement">Dialogue FR + raisonnement</option>
+                    <option value="fr-code-raisonnement">Dialogue FR + Python + raisonnement</option>
+                    <option value="fr-raisonnement">Raisonnement FR · calcul, ordre et horaires</option><option selected value="fr-code">FR + Code · généraliste</option>
+                    <option value="fr-texte">Dialogue FR · sans code</option>
+                    <option value="fr-court">Dialogue court + Python simple · petit modèle</option>
+                  </select></label>
+                </div>
+                <p id="corpus-sft-methode" class="hint">Les instructions FR et les exercices de code sont filtrés, dédoublonnés et répartis entre train et validation.</p>
+                <button id="preparer-sft" type="button">Préparer le corpus SFT</button>
+                <p id="corpus-sft-etat" role="status" hidden></p>
+                <details id="corpus-sft-selection" hidden>
+                  <summary>Voir la composition et les exemples retenus</summary>
+                  <p id="corpus-sft-selection-methode" class="hint"></p>
+                  <ul id="corpus-sft-composition"></ul>
+                  <div id="corpus-sft-apercu" class="stack"></div>
+                </details>
+                </div>
+                <div class="fields">
+                  <label>Source<select id="source"><option value="hf">Hugging Face</option><option value="fichiers">Fichiers locaux</option><option value="data">Dossier train/validation</option></select></label>
+                  <div class="source" data-source="hf"><button type="button" id="hf-acces">Token Hugging Face</button><label>Dataset ou mélange pondéré<textarea name="hf_dataset" rows="2" placeholder="organisation/corpus:config:text=0.6, …"></textarea></label>
+                    <div class="fields"><label>Configuration<input name="hf_config"></label><label>Partition<input name="hf_split" value="train"></label><label>Limite de lignes<input name="hf_rows" type="number" min="0" value="2000"></label>
+                      <label class="check"><input name="streaming" type="checkbox" checked> Streaming</label></div></div>
+                  <div class="source" data-source="fichiers" hidden><label>Fichier train<input name="train_file"></label><label>Fichier de validation<input name="val_file" placeholder="Facultatif"></label></div>
+                  <div class="source" data-source="data" hidden><label>Dossier local<input name="data" placeholder="Contient train.txt et validation.txt"></label></div>
+                  <label>Colonne texte<input name="text_field" value="text"></label>
+                </div>
+                <div data-source="hf" class="aide-pas">
+                  <label class="check" id="corpus-random-label" hidden><input type="checkbox" id="corpus-random" checked> Tirer 5 extraits parmi les 64 premiers retenus de la recette sélectionnée</label>
+                  <button type="button" id="hf-apercu">Voir les premiers textes Hugging Face</button>
+                  <p id="corpus-legacy-hint" class="hint">Lecture indépendante depuis le début du corpus, avant découpage et mélange des fenêtres. Une reprise continue à sa position enregistrée.</p>
+                  <p id="hf-apercu-etat" role="status" class="hint"></p>
+                  <div id="hf-extraits" class="stack"></div>
+                </div>
+                </div>
+                </section>
+                <section data-etape="3" hidden>
+                <div id="performance-guide"></div><div class="guide" id="faisabilite-pages" hidden></div>
+                <div id="budget-guide" class="guide"></div>
+                <div id="budget-flux" class="guide" hidden>
+                  <b>Estimer les pas du flux Hugging Face</b>
+                  <p id="origine-volume"></p>
+                  <div class="fields">
+                    <label>Objectif indicatif en tokens<input id="cible-tokens" type="number" min="1" step="1" placeholder="20 000 000"></label>
+                    <button id="appliquer-pas-tokens" type="button" disabled>Calculer les pas</button>
+                  </div>
+                  <p>Le run s’arrête au nombre de pas choisi. L’objectif indique le volume supplémentaire souhaité pour ce lancement.</p>
+                </div>
+                <button type="button" class="subtle" id="passage-recommande" hidden></button>
+                <h3>Optimisation</h3><div id="optimisation" class="fields"></div>
+                <details id="aide-pas-sft" class="aide-pas" hidden>
+                  <summary>Aide pour choisir les pas SFT</summary>
+                  <div class="stack">
+                    <div class="fields">
+                      <label>Passages sur le corpus<select id="pas-sft-passage">
+                        <option value="0.25">¼ de passage</option>
+                        <option value="0.5">½ passage</option>
+                        <option value="1" selected>1 passage · point de départ</option>
+                        <option value="2">2 passages</option>
+                      </select></label>
+                      <label id="pas-sft-manuel-label">Fenêtres d’entraînement estimées<input id="pas-sft-manuel" type="number" min="1" step="1" placeholder="Facultatif si le corpus est local"></label>
+                    </div>
+                    <div class="actions">
+                      <button type="button" class="subtle" id="pas-sft-analyser">Analyser le corpus local</button>
+                      <button type="button" class="subtle" id="pas-sft-appliquer" disabled>Appliquer les pas</button>
+                      <button type="button" class="subtle" id="pas-sft-corpus-plus-grand" hidden>Analyser un corpus préparé plus grand</button>
+                    </div>
+                    <div id="pas-sft-mesure" class="hint" role="status"></div>
+                    <p id="pas-sft-resultat"></p>
+                    <p id="pas-sft-decision" class="hint" role="status"></p>
+                    <p id="pas-sft-note" class="hint"></p>
+                  </div>
+                </details>
+                <div class="checks">
+                  <label class="check"><input name="lr_auto" id="lr-auto" type="checkbox" checked> LR automatique selon la config</label>
+                  <button type="button" class="button subtle" id="calibrer-lr">Auto-calibrer le LR</button>
+                </div>
+                <details class="pli stack" id="eff-options"><summary>Apprentissage ciblé, professeur et plusieurs machines <small id="eff-resume"></small></summary>
+                  <p>Pour le pré-entraînement texte global, y compris MoE INT4. Commence par un essai témoin avec le même corpus et les mêmes pas. Compare perte de validation, cohérence et temps total.</p>
+                  <label>Distillation · professeur fixe sur CPU<select id="eff-professeur"><option value="">Aucun professeur</option></select></label>
+                  <fieldset hidden id="eff-distill"><legend>Apprendre des alternatives du professeur</legend>
+                    <p>Sur quelques positions, l’élève apprend aussi les probabilités des mots proposés par le professeur. Exemple · après « elle entra sans », le professeur peut donner du poids à « bruit » et à « frapper ». Un mauvais professeur transmet ses erreurs. Un élève neuf adopte son vocabulaire. Une reprise exige le même tokenizer et un contexte compatible.</p>
+                    <div class="fields">
+                      <label>Part du professeur<input type="number" id="eff-influence" value="0.2" step="0.05" min="0.05" max="0.8"></label>
+                      <label>Positions par lot local<input type="number" id="eff-positions" value="64" min="1" max="512"></label>
+                      <label>Température<input id="eff-temperature" type="number" value="2" min="1" max="5" step="0.1"></label>
+                      <label>Un lot sur N<input id="eff-frequence" type="number" value="1" min="1" max="1000"></label>
+                    </div>
+                    <small>0,2 donne 20 % de poids à la distillation sur les pas concernés. Une température élevée répartit la probabilité sur davantage de mots. Réduire les positions économise la projection finale. Augmenter N évite des passages entiers du professeur.</small>
+                  </fieldset>
+                  <label>Étages à mettre à jour<select id="eff-ciblage"><option value="non">Tous les étages</option><option value="manuel">Geler les premiers étages</option><option value="auto">Automatique · surveiller les plateaux</option></select></label>
+                  <label id="eff-fixe" hidden>Nombre d’étages gelés depuis E0<input type="number" id="eff-gel" min="1" max="31" value="1"></label>
+                  <div id="eff-auto" hidden class="fields">
+                    <label>Validations stables de suite<input id="eff-patience" type="number" min="1" max="30" value="3"></label>
+                    <label>Variation maximale (%)<input type="number" id="eff-gain" min="0" max="20" step="0.1" value="0.5"></label>
+                  </div>
+                  <p id="eff-aide-gel" hidden>Les étages gelés continuent à lire le texte. Leurs poids, les experts et le vocabulaire partagé restent fixes. En automatique, le premier étage encore actif est gelé si sa perte varie peu. Si la perte finale se dégrade au-delà du seuil entre deux contrôles, tout est réactivé. Un plateau peut être trompeur, surtout avec une tête intermédiaire peu entraînée ou le petit lot témoin INT4. Le dernier étage reste actif.</p>
+                  <label>Répliques synchrones · nombre de processus<input id="eff-machines" type="number" min="1" max="32" value="1"></label>
+                  <fieldset id="eff-reseau" hidden><legend>Un processus par machine ou GPU</legend>
+                    <div class="fields">
+                      <label>Rang local, à partir de 0<input id="eff-rang" type="number" min="0" max="31" value="0"></label>
+                      <label>IPv4 privée du rang 0<input id="eff-adresse" value="127.0.0.1"></label>
+                      <label>Port de rendez-vous<input type="number" id="eff-port" value="29500" min="1024" max="65535"></label>
+                    </div>
+                    <p>Sur chaque machine, ouvre le même projet et démarre dans les cinq minutes avec un rang différent, les mêmes poids, données, graine et réglages. Chaque processus écrit dans son propre dossier. Garde des copies distinctes du checkpoint. Sur plusieurs hôtes, utilise un réseau privé isolé ou VPN de confiance. Gloo ouvre aussi des ports entre pairs et ne chiffre ni n’authentifie les échanges. 127.0.0.1 reste sur la machine locale.</p>
+                    <p>Chaque réplique lit et vérifie le lot global, calcule sa part et moyenne les gradients avant mise à jour. Elle doit pouvoir héberger le modèle avec le même placement que les autres. Le réseau peut ralentir le calcul, même en INT4, car les gradients sont en précision de calcul. Active le remplissage dans Données. Ce mode ne provisionne aucune machine.</p>
+                  </fieldset>
+                  <div id="eff-prevision" class="guide" role="status"></div>
+                </details>
+                <fieldset><legend>Jusqu’où remonte la correction ?</legend>
+                  <label>Rétropropagation<select id="profondeur" name="profondeur"></select></label>
+                  <div id="placement-int4" class="guide" hidden>
+                    <label>Où calculer la correction globale en INT4 ?
+                      <select id="placement-global" name="placement_global">
+                        <option value="auto">Automatique · selon la mémoire libre</option>
+                        <option value="resident">Global résident · tous les étages ensemble</option>
+                        <option value="pagine">Global paginé · un étage à la fois</option>
+                      </select>
+                    </label>
+                    <p id="placement-prevision" role="status"></p>
+                    <div id="placement-trajet"></div>
+                    <details><summary>Comment la dernière erreur atteint-elle E0 ?</summary>
+                      <p>Imagine un atelier avec un seul établi. À l’aller, chaque étage dépose son travail sur une étagère en RAM. Au retour, on remet chaque étage sur l’établi, avec son travail de départ, et on refait son calcul pour lui transmettre la correction venue du suivant.</p>
+                      <p>Le dernier étage calcule la perte. La correction traverse toutes les frontières jusqu’à E0. La table de vocabulaire commune attend la fin du retour pour être mise à jour. Les experts restent compressés dans les deux modes.</p>
+                      <p>Le mode résident évite ce second passage. Le mode paginé échange de la vitesse contre de la VRAM. Il faut encore loger le plus gros étage, le vocabulaire et les calculs temporaires. Privilégie les experts en RAM si possible. Sur disque, les pages changent à chaque pas.</p>
+                      <p>Pour agrandir le modèle, entraîne d’abord le nouvel étage. Reprends ensuite le checkpoint avec tous les étages simultanés et la correction globale. La croissance, le gel et le parcours segmenté gardent leur fonctionnement local.</p>
+                    </details>
+                  </div>
+                  <div id="schema-gradient" role="status"></div>
+                  <small>En automatique, la correction finale remonte tous les étages compatibles. Une phase isolée, un cycle, la croissance progressive, la lecture segmentée, la vision, les workers ou l’offload classique imposent le mode local. Si le pic dépasse ta VRAM, essaie un groupe hybride ou réduis le batch. En global INT4, le placement automatique vérifie les budgets au démarrage. Il ne réduit pas le batch et ne coupe pas le gradient.</small>
+                  <details class="pli"><summary>Frontières et pertes intermédiaires</summary>
+                    <label class="check"><input type="checkbox" name="rotation" id="rotation"> Décaler les groupes entre paquets</label>
+                    <p>Les voisins séparés par une frontière peuvent ainsi apprendre ensemble au paquet suivant. Les groupes aux extrémités peuvent être plus petits.</p>
+                    <label>Poids des prédictions intermédiaires<input name="auxiliaire" id="auxiliaire" type="number" min="0" max="1" step="0.05" value="0"></label>
+                    <p>À 0, seule la fin de chaque groupe est notée. À 1, toutes ses prédictions comptent autant. Un poids intermédiaire peut aider les sorties précoces mais ajoute des projections et modifie l’objectif. La régularisation des experts reste active.</p>
+                    <p>En INT4 résident ou hybride, les poids communs des étages reliés résident ensemble sur le GPU. Les experts restent chargés par tranches. En cas de manque de mémoire, réduis le groupe ou le batch.</p>
+                  </details>
+                  <div id="gradient-protocole" hidden><p id="gradient-note"></p><button type="button" id="gradient-libre">Quitter le protocole figé</button></div>
+                </fieldset>
+                <details class="pli"><summary>Mémoire, compilation, vision et autres options</summary><div id="options" class="checks"></div>
+                </details><details class="pli"><summary>Cycles et consolidation</summary><h3>Coordination des étages</h3>
+                <p id="hors-cycle" class="hint">La consolidation est réservée aux cycles séquentiels. Pour l’utiliser, choisis un cycle dans Modèle → Mode d’exécution des étages sur une base compatible.</p>
+                <div class="guide" id="reglage-consolidation" hidden>
+                  <div class="fields">
+                    <label>Consolidation<select id="mode-consolidation">
+                      <option value="auto">Automatique · 5 %</option>
+                      <option value="manuel">Nombre de pas manuel</option>
+                      <option value="non">Désactivée</option>
+                    </select></label>
+                    <label id="consolidation-manuelle" hidden>Pas par phase après E0<input type="number" name="consolidation" min="1" step="1" required disabled></label>
+                  </div>
+                  <p id="impact-consolidation" role="status"></p>
+                  <details><summary>Pourquoi entraîner deux étages ensemble ?</summary>
+                    <p>En automatique, 5 % du budget est arrondi au pas le plus proche, avec un minimum d’un pas. En fin de phase, l’étage actif ajuste aussi son voisin précédent, à la moitié du taux d’apprentissage. Ils peuvent mieux se coordonner, mais les prédictions du voisin peuvent changer. Compare les BPB par étage.</p>
+                    <p>Deux étages en mémoire augmentent le pic de VRAM et le temps par pas. En automatique, chaque paire est vérifiée au début de sa phase et ignorée si le pic estimé dépasse 85 % de la VRAM libre. Le mode manuel force la durée, même si la mémoire risque de manquer.</p>
+                  </details>
+                </div>
+                </details>
+
+                <details class="pli stack" id="laboratoire"><summary>Laboratoire · options expérimentales <small id="lab-actifs"></small></summary>
+                <p>Pour comparer deux méthodes, change un seul réglage et garde le même corpus, la même graine et le même budget.</p>
+                <div class="guide" id="reinjection">
+                <label class="check"><input type="checkbox" name="contexte_direct" checked> Réinjecter le contexte initial</label>
+                <p>Chaque étage après E0 reçoit aussi la représentation de départ. Décoche pour transmettre uniquement le travail de l’étage précédent. Une reprise conserve le choix du modèle.</p>
+                </div>
+                <div class="guide">
+                  <label class="check"><input type="checkbox" name="controleur_auto"> Entraîner automatiquement le contrôleur de sortie</label>
+                  <p id="impact-controleur" role="status"></p>
+                  <details><summary>Quel effet sur les réponses ?</summary>
+                    <p>Le contrôleur estime si l’étage courant et le dernier choisiraient le même token. Dès E1, un accord estimé à 95 % autorise une sortie. Ce score ne mesure pas la justesse de la réponse.</p>
+                    <p>Chaque calibration ajoute un court passage sur des données déjà lues. L’ajustement se fait sur CPU pendant la validation, sans modifier les poids du modèle. La télémétrie compare les prédictions à la profondeur complète. Un écart de BPB positif signale une dégradation sur l’échantillon.</p>
+                  </details>
+                </div>
+                <details class="pli" id="conseil-etages"><summary>Décision collective · vote et arbitre</summary>
+                  <p>Imagine un jury. Chaque étage transmet son analyse au suivant et garde sa liste de réponses possibles. Tu peux conserver la dernière réponse, faire voter le jury ou apprendre quel poids donner à chacun pour chaque token.</p>
+                  <label class="check"><input type="checkbox" id="jury-auto"> Activer les arbitres et leur suivi tous les 500 pas</label>
+                  <small id="jury-condition"></small>
+                  <label>Apprentissage des arbitres<select id="jury-methode">
+                    <option value="periodique">Calibration indépendante · périphérique auxiliaire</option>
+                    <option value="continu">En continu · même GPU ou CPU que le modèle</option>
+                  </select></label>
+                  <div class="guide" id="jury-en-ligne" hidden>
+                    <label>Positions tirées par pas<select id="jury-positions"><option>32</option><option>64</option><option selected>128</option><option>256</option><option>512</option></select></label>
+                    <p id="jury-exposition"></p>
+                    <p>Chaque étage laisse une copie de son analyse sur les positions choisies. Les deux arbitres apprennent la suite réelle ensemble, sans renvoyer de correction aux étages. On évite de refaire passer les textes dans le modèle pour ces mises à jour.</p>
+                    <small>Plus de positions augmente le calcul et la mémoire. Les poids et l’état AdamW des arbitres suivent chaque sauvegarde. Garde la même dimension à la reprise. En séquentiel dense, E0 seul ne fournit pas encore deux avis. La mémoire des conclusions reste désactivée pour conserver les analyses de l’entraînement.</small>
+                    <p>Tous les 500 pas et à la fin, un processus auxiliaire compare les arbitres sur le corpus de validation. Ces textes ne servent pas à ajuster leurs poids. Une partie sert à régler la sortie anticipée, le reste à mesurer les résultats.</p>
+                  </div>
+                  <label class="check"><input type="checkbox" id="jury-contexte"> Comparer aussi l’arbitre contextuel par attention croisée</label>
+                  <div class="guide" id="jury-explication" hidden>
+                    <p>Le premier arbitre évalue la confiance de chaque étage. Le second laisse chaque mot proposé interroger les analyses de tous les étages. Par exemple, « murmura » et « cria » peuvent recevoir des scores différents si le personnage veut éviter de réveiller quelqu’un.</p>
+                    <label>Dimension de l’attention<select id="jury-dimension"><option value="16">16 · léger</option><option value="32" selected>32 · standard</option><option value="64">64 · plus de capacité</option></select></label>
+                    <p id="jury-schema"></p>
+                    <small>Une dimension plus grande donne plus de place aux associations mais demande plus de calcul et peut mémoriser les exemples. Les deux arbitres apprennent et sont évalués sur les mêmes découpages. Aucun gradient ne modifie les étages. En INT4, les experts restent paginés et l’arbitre calcule en FP32.</small>
+                  </div>
+                  <div class="fields">
+                    <label>Hypothèses par étage<select id="jury-k"><option>8</option><option>16</option><option selected>32</option><option>64</option></select></label>
+                    <label class="check"><input type="checkbox" id="jury-memoire"> Transmettre aussi les conclusions aux étages suivants</label>
+                  </div>
+                  <p>La mémoire ajoute à chaque position un résumé des prédictions précédentes, à 5 % de la norme de l’analyse. Elle agit pendant la calibration et la génération. Elle peut amplifier une erreur précoce. Laisse-la décochée pour isoler l’effet du vote.</p>
+                  <p>Le vote garde les probabilités de tout le vocabulaire. K limite la liste examinée par l’arbitre et la mémoire des conclusions. Le contextuel peut modifier l’ordre des K candidats, en conservant leur masse totale. Ce réglage est indépendant du Top-K des experts.</p>
+                  <div class="guide"><b>Essaie le vote sur « La capitale de la France est… »</b>
+                    <small>Exemple fictif à deux réponses. Déplace un curseur pour modifier l’influence d’un étage.</small>
+                    <div id="jury-demo"></div><div id="jury-verdict" aria-live="polite"></div>
+                  </div>
+                  <p id="jury-cout"></p>
+                  <small>En calibration indépendante, le périphérique auxiliaire relit jusqu’à 8 192 positions des premiers lots, en blocs de 128 au maximum. Il faut au moins 512 cibles et 4 blocs. Environ 20 % des blocs servent à comparer les décisions. Le modèle a déjà vu ces données. Seul l’arbitre apprend, aucun gradient collectif ne retourne aux étages. Chaque mesure nécessite une sauvegarde et reste liée à ses poids. Les courbes conservent les résultats précédents.</small>
+                </details>
+                <details class="guide stack">
+                  <summary>Vitesse et capacité · options locales</summary>
+                  <div class="checks">
+                    <button type="button" class="button subtle" data-moteur="adamw">Vitesse</button>
+                    <button type="button" class="button subtle" data-moteur="hybride8">Équilibré</button>
+                    <button type="button" class="button subtle" data-moteur="hybride4">Capacité</button>
+                  </div>
+                  <div class="fields">
+                    <label>Optimiseur<select name="moteur">
+                      <option value="adamw">AdamW · standard</option><option value="lion8">Lion INT8</option><option value="lion4">Lion INT4</option>
+                      <option value="hybride8">Hybride · Lion INT8</option><option value="hybride4">Hybride · Lion INT4</option>
+                      <option value="hybride-adafactor">Hybride · Adafactor</option>
+                    </select></label>
+                    <label>Préfixe gelé<select name="prefixe_bits"><option value="0">Poids d’origine</option><option value="8">INT8</option><option value="4">INT4</option></select></label>
+                  </div>
+                  <div class="checks">
+                    <label class="check"><input id="groupe" type="checkbox">Regrouper les tokens par expert</label>
+                    <label class="check"><input name="liberer" type="checkbox">Libérer les gradients après mise à jour</label>
+                  </div>
+                  <p class="hint">Vitesse privilégie AdamW fusionné sur CUDA. Équilibré compresse les moments des experts. Capacité ajoute le recalcul des activations et INT4. Mesure les tokens/s et la perte à graine et corpus identiques. Le tri MoE peut ralentir les petits lots.</p>
+                  <p class="hint">Lion garde un seul moment (INT8 fusionné sur CUDA, INT4 plus approximatif). Essaie un LR manuel 3 à 10 fois inférieur au repère AdamW. En hybride, seuls les experts changent. Adafactor factorise leurs statistiques. Les autres matrices suivent AdamW et sa case 8 bits. Les routeurs, biais et normes restent sous AdamW standard avec ces moteurs. Conserve le même moteur à la reprise.</p>
+                  <p class="hint">En séquentiel, le préfixe compact occupe un cache supplémentaire en RAM et se décompresse couche par couche avec préchargement CUDA. Les poids originaux restent disponibles pour la consolidation. La libération des gradients réduit leur durée de vie après le pas. Les estimations de mémoire restent indicatives. Le microbenchmark local se lance avec <code>venv/bin/python banc_syncro.py</code>. Pour tester le rappel, ajoute <code>--base chemin_du_checkpoint --longueur 2048</code>.</p>
+                </details>
+                <details class="pli"><summary>Accélérer les calculs GPU</summary><section class="guide" id="pilotage">
+                  <div class="kernel-head"><h3>Accélération GPU</h3><span class="hint">CUDA · Triton</span></div>
+                  <label>Mode de calcul<select id="kernel-mode">
+                    <option value="standard">Standard · réglages actuels</option>
+                    <option value="optimise">Optimisé · kernels fixes</option>
+                    <option value="adaptatif">Adaptatif · mesurer puis choisir</option>
+                    <option value="experimental">Expérimental · réévaluer en cours de run</option>
+                  </select></label>
+                  <p class="hint" id="kernel-info" aria-live="polite"></p>
+                  <p class="hint" id="kernel-pages" hidden>En mode paginé, RoPE, routage, entropie et Lion INT4 peuvent utiliser Triton sur les formes compatibles. Les experts passent par PyTorch. Le cache KV intervient en génération. Consulte la télémétrie pour voir les appels effectivement exécutés.</p>
+                  <div id="kernel-ops" hidden>
+                    <div class="kernel-grid">
+                      <label><span><input type="checkbox" data-kernel="experts" checked>Experts groupés</span>Calcule plusieurs experts MoE dans une même opération BF16. Le gain varie selon la répartition des tokens.</label>
+                      <label><span><input type="checkbox" data-kernel="routage" checked>Routage MoE</span>Regroupe softmax, sélection et normalisation pour les Top-K de 1 à 4. Le départage des égalités suit PyTorch.</label>
+                      <label><span><input type="checkbox" data-kernel="lion4" checked>Lion INT4</span>Décompresse, met à jour puis recompresse le moment en une passe. Actif avec Lion INT4 ou Hybride INT4.</label>
+                      <label><span><input type="checkbox" data-kernel="rope" checked>Rotation RoPE</span>Fusionne projection QKV et rotation pour des têtes BF16 de dimension 64. Les autres tailles regroupent les rotations de Q et K. Au-delà de 8 192 positions, la rotation standard préserve la précision.</label>
+                      <label><span><input type="checkbox" data-kernel="entropie" checked>Entropie croisée</span>Réduit les temporaires FP32 pour les vocabulaires jusqu’à 32 768 tokens. La projection reste séparée.</label>
+                      <label><span><input type="checkbox" data-kernel="pages" checked>Cache KV distant</span>En génération sur GPU, lit les pages INT4 ou INT8 directement pendant le décodage. Le préremplissage regroupe leur décompression.</label>
+                    </div>
+                    <label class="check"><input type="checkbox" id="kernel-scheduler">Ajuster le préchargement automatiquement</label>
+                    <p class="hint">L’ordonnanceur active le préchargement et regroupe jusqu’à quatre lots déjà prêts par transfert et adapte les files RAM et CUDA à l’attente et à la mémoire libre. L’ordre des lots, le batch et les mises à jour restent inchangés.</p>
+                    <p class="hint">Étages locaux uniquement. Sur CPU, sur GPU antérieur à Ampere ou sans Triton, le calcul standard reste actif. La compilation globale est suspendue lorsque les kernels sont actifs. Les arrondis peuvent modifier la trajectoire d’apprentissage. Compare le débit et la validation à graine et corpus identiques.</p>
+                  </div>
+                </section>
+                </details></details></section>
+              </form>
+              <section data-etape="4" hidden>
+                <div id="bilan-guide"></div><p id="g-condition-etat" role="status"></p>
+                <div id="bilan-plan"></div>
+                <p class="guide" id="bilan-automatismes"></p>
+                <div class="actions"><a href="#audit" id="audit-plan" class="button subtle">Ouvrir l’audit de la base ↗</a></div>
+              </section>
+              <div class="actions parcours-actions">
+                <button id="precedent" class="subtle" hidden>Retour</button>
+                <button id="suivant" class="primary">Continuer</button>
+                <button id="lancer" class="primary" hidden>Lancer l’entraînement</button>
+              </div>
+            </section>
+              <details id="mouvement" class="pli">
+                <summary>Voir le moteur en mouvement · entraînement et génération</summary>
+                <div class="mv-controls">
+                  <button type="button" data-film="train" aria-pressed="true">Entraînement</button>
+                  <button type="button" data-film="gen" aria-pressed="false">Génération</button>
+                  <button type="button" id="mv-play">Lecture</button>
+                  <button type="button" id="mv-step">Étape suivante</button>
+                  <button type="button" id="mv-reset">Revoir</button>
+                  <select id="mv-speed" aria-label="Vitesse de l’animation"><option value=".5">× 0,5</option><option value="1" selected>× 1</option><option value="2">× 2</option><option value="4">× 4</option></select>
+                </div>
+                <p id="mv-note" class="hint"></p>
+                <div id="mv-stages" class="mv-controls"></div>
+                <div id="mv-story"></div>
+                <div id="mv-scene"></div>
+                <div id="mv-legend"></div>
+                <input id="mv-time" aria-label="Parcourir l’animation" type="range" min="0" max="1000" value="0">
+                <div id="mv-options" hidden>
+                  <label>Historique avant la réponse<select id="mv-history"><option value="0">Contexte configuré</option><option value="128">128 tokens</option><option value="8192">8 192 tokens</option><option value="1048576">1 048 576 tokens</option></select></label>
+                  <label id="mv-exit-label" class="check"><input type="checkbox" id="mv-exit">Illustrer une sortie anticipée si la fenêtre le permet</label>
+                </div>
+                <details class="mv-data"><summary>Chiffres et réglages de cette scène</summary><div id="mv-facts"></div></details>
+                <p class="hint">Simulation pédagogique sans calcul GPU. Les durées, le routage et les rappels sont illustratifs. Les tailles mémoire sont des estimations. Les commandes de lecture ne modifient pas le modèle.</p>
+              </details>
+          </div>
+          <aside class="estimate stack">
+            <section class="panel" id="plan-direct"><h2>Modèle prévu</h2><div id="jauges"></div><div id="aux-plan" class="hint"></div><div id="vue-plan"></div><div id="corpus-plan" hidden></div><div id="jury-plan" hidden></div></section>
+
+            <section class="panel" id="impact-guide" hidden></section>
+            <section class="panel profil-modele" aria-labelledby="profil-titre">
+              <div class="panel-title"><h2 id="profil-titre">Potentiel à vérifier</h2><button type="button" class="button subtle" id="profil-detail">Voir le détail</button></div>
+              <strong id="profil-resume"></strong>
+              <p class="hint" id="profil-lecture"></p>
+            </section>
+            <dialog id="profil-dialog" aria-labelledby="profil-dialog-titre">
+              <form method="dialog">
+                <div class="panel-title"><h2 id="profil-dialog-titre">Profil du modèle</h2><button type="submit" class="button subtle">Fermer</button></div>
+                <p id="profil-horizon"></p>
+                <dl id="profil-reperes"></dl>
+                <p class="hint">Les paramètres totaux indiquent la taille du modèle. Les paramètres actifs indiquent les poids sollicités par token, un repère de calcul pour le MoE. Les seuils de lecture sont indicatifs. Chinchilla fournit une référence pour le pré-entraînement dense. La qualité et la diversité du corpus, le routage et la validation déterminent ce que le modèle apprend effectivement.</p>
+              </form>
+            </dialog>
+            <section class="panel simulator" hidden>
+              <div class="panel-title"><h2>Simulateur</h2><span class="badge muted">Estimation</span></div>
+              <p class="hint" id="estimation-copies" hidden></p><dl class="stats" id="estimate-stats"></dl>
+              <div class="meter" aria-hidden="true"><div id="vram-meter"></div></div><div class="hint" id="vram-label"></div>
+              <ul id="warnings" class="warnings"></ul>
+              <details class="pli"><summary>Ajuster les hypothèses du simulateur</summary><div class="fields compact"><label>Remplissage supposé (%)<input id="fill" type="number" min="1" max="100" step="any" value="70"></label><label>Débit de référence (tok/s)<input id="reference" type="number" min="0" value="0"></label></div>
+              <label class="check"><input id="fill-auto" type="checkbox" checked> Utiliser la mesure d’un flux comparable si disponible</label>
+              <p class="hint" id="chinchilla-note" hidden>Pour atteindre le repère dense Chinchilla, tu peux garder la taille et ajuster les tokens, ou garder ton budget de tokens et ajuster la taille. Pour Syncro MoE, c’est un point de comparaison basé sur les paramètres totaux, sans indication de qualité.</p>
+              <p class="hint">Sans débit saisi, le 420M sert de référence à 5 000 et 10 000 tok/s. Entre les presets 160M et 420M, Studio extrapole le temps selon les paramètres actifs par token. Le temps réel inclut aussi le streaming, les validations et les sauvegardes.</p>
+            </details></section>
+            <section class="panel explain" hidden><h2 id="explain-title">La configuration expliquée</h2><p id="explain-body">Survole un réglage ou sélectionne-le au clavier pour voir son rôle et son impact.</p></section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="fabrique" class="view" hidden>
+        <div class="intro"><div><h1>Fabrique du corpus</h1><p>Prépare, filtre et équilibre automatiquement tes fichiers d’entraînement et de validation depuis Hugging Face.</p></div></div>
+        <section id="gp-fab-cest-quoi" class="gp-cest-quoi">
+          <h2>À quoi sert la Fabrique ?</h2>
+          <p>Elle prépare tes textes d’entraînement : sans elle, ton modèle n’aurait rien à apprendre.</p>
+          <div class="gp-cartes">
+            <div class="gp-atout"><h3>D’où viennent les textes ?</h3><p>Des dépôts publics Hugging Face, choisis par toi ou déjà proposés.</p></div>
+            <div class="gp-atout"><h3>Que fait Synchro ?</h3><p>Il lit chaque extrait et ne garde que ce qui aide à apprendre.</p></div>
+            <div class="gp-atout"><h3>Pour quoi faire ?</h3><p>Les fichiers obtenus alimentent l’entraînement, dans la vue Entraînement.</p></div>
+          </div>
+          <p class="hint">Le « Suivi de la fabrication » plus bas montre chaque étape : documents lus, retenus ou écartés.</p>
+        </section>
+        <section id="gp-qualite-guide" class="gp-qualite" hidden>
+          <h2>Tri intelligent disponible</h2>
+          <p>Télécharge le classifieur qualité local (~440 Mo depuis Hugging Face) pour filtrer les textes par pertinence pédagogique.</p>
+          <button type="button" id="gp-installer-qualite">Télécharger et activer le tri intelligent</button>
+          <p id="gp-qualite-etat" role="status" class="hint"></p>
+        </section>
+        <dialog id="gp-dialog-lancer" aria-labelledby="gp-lancer-titre">
+          <h2 id="gp-lancer-titre">Avant de lancer la fabrication</h2>
+          <p id="gp-recap-sources"></p>
+          <p id="gp-recap-volume"></p>
+          <p id="gp-recap-mode"></p>
+          <p id="gp-recap-seuil"></p>
+          <p>La collecte lit les dépôts Hugging Face de la recette et écrit les fichiers d’entraînement dans le dossier local de la Fabrique.</p>
+          <div class="actions">
+            <button type="button" id="gp-lancer-annuler" class="subtle">Annuler</button>
+            <button type="button" id="gp-lancer-ok" class="primary">Lancer la fabrication</button>
+          </div>
+        </dialog>
+        <dialog id="gp-dialog-qualite" aria-labelledby="gp-qualite-titre">
+          <h2 id="gp-qualite-titre">Confirmation du téléchargement</h2>
+          <p>Environ 440 Mo seront téléchargés depuis Hugging Face et installés dans le dossier local des moteurs (corpus_synchro/moteurs/qualite), puis le tri intelligent sera activé. Acceptes-tu ce téléchargement explicite ?</p>
+          <div class="actions">
+            <button type="button" id="gp-qualite-annuler" class="subtle">Annuler</button>
+            <button type="button" id="gp-qualite-ok" class="primary">Télécharger et activer</button>
+          </div>
+        </dialog>
+        <div id="gp-fab-assistant" class="gp-assistant">
+          <h2>Assistant · préparer ma collecte</h2>
+          <p class="gp-passe">Étape 1 · Choisir un domaine de textes</p>
+          <div class="gp-cartes">
+            <button type="button" class="gp-carte-mini" data-gp-recette="fr-code" aria-pressed="false">Français &amp; Code équilibré</button>
+            <button type="button" class="gp-carte-mini" data-gp-recette="maths" aria-pressed="false">Mathématiques &amp; Logique</button>
+            <button type="button" class="gp-carte-mini" data-gp-recette="test" aria-pressed="false">Petit corpus de test rapide</button>
+          </div>
+          <p class="gp-passe">Étape 2 · Choisir le volume</p>
+          <div class="gp-cartes">
+            <button type="button" class="gp-carte-mini" data-gp-taille="20" aria-pressed="false">Test express · 20 docs/source (pour vérifier que tout fonctionne en 30 secondes)</button>
+            <button type="button" class="gp-carte-mini" data-gp-taille="200" aria-pressed="false">Découverte · 200 docs/source (~quelques millions de tokens)</button>
+            <button type="button" class="gp-carte-mini" data-gp-taille="2000" aria-pressed="false">Échantillon · 2 000 docs/source (pour un premier petit modèle pilote)</button>
+          </div>
+          <p class="hint" style="margin:.6rem 0 0;">Pour construire un vrai modèle (centaines de millions ou milliards de tokens) ou régler chaque source sur mesure,
+            <button type="button" id="gp-fab-passer-expert" style="background:none;border:none;padding:0;font:inherit;font-weight:700;color:#68edd5;text-decoration:underline;cursor:pointer;">passe en Mode Expert</button>.</p>
+          <p class="gp-passe">Étape 3 · Lancer la préparation</p>
+          <button type="button" id="gp-fab-lancer" class="gp-btn-lancer">Lancer la fabrication</button>
+          <p id="gp-fab-etat" role="status" class="hint"></p>
+        </div>
+        <div class="workgrid">
+          <form id="fab-form" class="panel stack" autocomplete="off">
+            <h2>1 · Choisir les textes</h2>
+            <div class="fields">
+              <label>Projet<input id="nom" name="nom" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" maxlength="63" value="pilote"></label>
+              <label>Documents par source<input id="nombre" name="nombre" type="number" min="1" max="1000000" value="1000" required></label>
+            </div>
+            <label>Mélange<select name="origine"><option value="profil">Généraliste · profil 1 B → 7 B</option><option value="atelier">Recette HF commune de l’atelier</option><option value="libre">Sélection personnalisée</option></select></label>
+            <details class="pli"><summary>Consulter ou modifier les sources</summary>
+              <textarea name="recette" rows="6" required spellcheck="false"></textarea>
+              <small>Une entrée par source au format dépôt:configuration:champ=poids, séparée par une virgule. Split train. Le pilote examine autant de documents par source pour couvrir les petits domaines. Les poids guident l’ordre de sortie en octets, sans imposer les proportions en tokens.</small>
+            </details>
+            <p>Le jeton HF du Studio sert uniquement à la lecture des dépôts. Vérifie leurs licences. Pour un premier essai, choisis une source et laisse la valeur légère par défaut.</p>
+            <h2>2 · Choisir le moteur</h2>
+            <label>Mode de tri<select id="mode" name="mode">
+              <option value="professeur">Professeur · serveur juge externe sur chaque extrait</option>
+              <option value="express">Express · règles sur CPU</option>
+              <option value="intelligent" selected>Intelligent · tri local sans serveur externe</option>
+              <option value="auto">Auto-apprenant · élève CPU et professeur</option>
+            </select></label>
+            <div class="fab-avis" id="fab-explication"></div>
+            <label class="check" id="fab-court"><input type="checkbox" name="court">Réponse courte · une décision et une note</label>
+            <small id="fab-conseil-court">Le professeur lit le même extrait mais ne génère que quelques tokens. Tu perds la justification et les sous-notes. Compare les décisions avant de changer de format. Garde le format initial pour reprendre un projet.</small>
+            <label id="fab-proba" class="check" hidden><input name="probabilites" type="checkbox">Expérimental · une seule lettre et ses probabilités</label>
+            <small id="fab-aide-proba" hidden>Exige logprobs pour les deux choix A et X. La probabilité du choix A remplace le score pédagogique. Si ton serveur ne fournit pas ces valeurs, désactive cette option.</small>
+            <label>Réutiliser des annotations détaillées<select name="archive"><option value="">Aucune · démarrer avec les poids existants</option></select></label>
+            <small>L’archive peut amorcer l’élève local en mode Auto ou Intelligent. Conserve le même professeur. Les documents rejetés sans texte ne peuvent pas servir d’exemples négatifs. Le banc réserve 10 % des empreintes et travaille sur une copie de l’élève.</small>
+            <details class="pli" id="fab-apprendre"><summary>Régler l’élève CPU et les contrôles</summary>
+              <p>L’élève est une régression légère sur les mots, la structure et la diversité. Il apprend à estimer la sélection du professeur. Il ne vérifie pas les faits. Chaque domaine a ses propres poids, conservés dans les annotations.</p>
+              <label>Nom de l’élève partagé<input name="apprentissage" value="general" pattern="[a-zA-Z0-9_\-]{1,60}" required></label>
+              <p>Pour réutiliser un élève dans un autre projet, conserve son nom, l’identifiant du professeur et le format de réponse. Le mode Intelligent peut utiliser ces poids hors connexion.</p>
+              <div class="fields">
+                <label>Exemples par domaine avant relais<input type="number" name="amorcage" min="5" max="100000" required value="100"></label>
+                <label>Erreur moyenne tolérée / 100<input type="number" name="erreur" min="1" max="100" required value="15"></label>
+                <label>Marge autour du seuil<input type="number" name="marge" min="0" max="50" required value="12"></label>
+                <label>Contrôles du professeur (%)<input type="number" name="audit" min="0" max="100" required value="10"></label>
+              </div>
+              <label class="check"><input name="mutualiser" type="checkbox" checked>Utiliser l’élève commun avant d’avoir assez d’exemples par domaine</label>
+              <p>Les domaines rares peuvent bénéficier des autres langues et disciplines. Contrôle les faux rejets de chacun. Pour un apprentissage strictement séparé, décoche cette option.</p>
+              <p>À 60 avec une marge de 12, les prédictions de 48 à 72 sont revues par le serveur juge externe. Si l’erreur récente dépasse la tolérance, le professeur reprend la main. Le contrôle aléatoire déterministe permet de corriger les erreurs trop confiantes. La validation et les textes réservés au banc restent exclus de l’apprentissage.</p>
+            </details>
+            <details class="pli"><summary>Classificateur spécialisé et similarité sémantique</summary>
+              <p id="fab-gpu"></p><small>La carte auxiliaire accélère les deux modèles locaux ci-dessous quand ils tiennent en mémoire. Les règles et le petit élève restent sur CPU.</small><label class="check"><input name="classifieur" type="checkbox">Intelligent · utiliser un classificateur local spécialisé</label>
+              <label class="check"><input name="semantique" type="checkbox">Écarter les textes sémantiquement très proches</label>
+              <label>Similarité cosinus maximale<input type="number" name="similarite" min="0.7" max="1" step="0.01" value="0.96"></label>
+              <p>Ces deux options demandent des modèles Transformers locaux au format safetensors, avec leur tokenizer, dans corpus_synchro/moteurs/qualite (score de 0 à 5 ou classe positive 1 sur deux classes) et corpus_synchro/moteurs/embeddings (encodeur à moyenne des tokens). Aucun téléchargement automatique.</p>
+              <p>Le classificateur lit les 512 premiers tokens de chaque extrait. La similarité compare les débuts des documents aux 256 derniers textes retenus. Un seuil trop bas peut éliminer deux cours complémentaires. Le banc désactive cette comparaison pour tester les mêmes extraits.</p>
+            </details>
+            <details class="pli gp-tech" id="fab-connexion" open><summary>Serveur juge externe (API compatible OpenAI, facultatif)</summary>
+            <div class="fields">
+              <label>Adresse IPv4 du serveur<input name="hote" required value="127.0.0.1"></label>
+              <label>Port du serveur juge externe<input id="port" name="port" type="number" min="1024" max="65535" value="47831" required></label>
+              <label>Clé de ce serveur<input type="password" name="cle" autocomplete="off" placeholder="Non enregistrée"></label>
+            </div>
+            <label class="check" id="fab-lan" hidden><input name="autoriser_lan" type="checkbox">Autoriser l’envoi des extraits et de cette clé sur mon réseau privé de confiance</label>
+            <button type="button" class="subtle" id="fab-detect">Détecter les modèles</button>
+            <label>Identifiant exact du professeur<input id="modele" name="modele" list="fab-modeles" placeholder="Modèle chargé dans le serveur juge externe"></label><datalist id="fab-modeles"></datalist>
+            <p>127.0.0.1 désigne la machine qui exécute Synchro. Pour le second PC, active le partage local dans le serveur juge externe avec une clé et saisis son IP privée et son port. HTTP ne chiffre pas les échanges. Ne publie pas ce port sur Internet. Le jeton Hugging Face reste sur la machine Synchro. Ollama, LM Studio, vLLM ou llama.cpp conviennent si leur API est compatible OpenAI.</p>
+            <p>Avec 4 Go de VRAM, commence par un petit modèle quantifié, un extrait de 2 000 caractères et une réponse courte. Mesure son débit réel. Changer de serveur déplace les appels, sans additionner la mémoire des GPU.</p>
+            </details>
+            <details class="pli gp-tech"><summary>Banc d’essai · comparer avant de fabriquer</summary>
+              <label class="check"><input name="hors_ligne" type="checkbox">Rejouer les annotations sélectionnées hors ligne, sans appel au serveur juge externe</label>
+              <label>Nombre d’extraits réservés<input type="number" min="1" max="500" name="taille_banc" value="8" required></label>
+              <label class="check"><input name="comparer_court" type="checkbox" checked>Comparer la sortie courte à la sortie détaillée</label>
+              <p>En ligne, le banc consulte le serveur juge externe sur des extraits réservés, un par source à tour de rôle. Jusqu’à deux appels par extrait. Il ne construit aucun corpus et ne modifie pas les poids. Une réponse courte est toujours mesurée si elle sert au mode Auto.</p>
+              <button type="button" id="fab-banc">Lancer le banc sur ces sources</button>
+            </details>
+            <h2>3 · Sélectionner</h2>
+            <div class="fields">
+              <label>Score minimal sur 100<input name="seuil" type="number" required min="0" max="100" value="60"></label>
+              <label>Validation réservée (%)<input name="validation" type="number" required min="1" max="30" value="10"></label>
+            </div>
+            <label class="check"><input name="filtre" type="checkbox" checked>Écarter le bruit avant évaluation</label>
+            <details class="pli gp-tech"><summary>Découpage, notation et confidentialité</summary>
+              <div class="fields">
+                <label>Caractères par extrait<input name="segment" type="number" min="500" max="32000" required value="5000"></label>
+                <label>Extraits maximum par document<input name="plafond" type="number" min="1" max="64" required value="4"></label>
+              </div>
+              <p>Un caractère ne correspond pas à un token. Réduis la taille si le serveur juge externe dépasse le contexte. Un document trop long est mis à vérifier. Le préfiltre écarte les textes d’entraînement sous 25/100 selon leur domaine.</p>
+              <p>En mode détaillé, le professeur estime la pédagogie (poids 4), la cohérence (3), la structure (2) et la fiabilité si évaluable (2). La répétition retire jusqu’à 20 points. Tous les extraits doivent être acceptés et le plus faible doit atteindre ton seuil.</p>
+              <p>Une empreinte réserve la validation avant notation. Elle reste indépendante du seuil. Les rejets explicites, documents trop longs ou signalés sensibles sont exclus des deux fichiers. Ce tri ne garantit ni l’exactitude ni l’anonymisation.</p>
+              <p>Les textes conservés et les annotations restent en clair dans corpus_synchro/annotations. Le nom du projet permet de reprendre. Garde la même recette, le modèle et le découpage. Tu peux augmenter la quantité ou ajuster le seuil.</p>
+            </details>
+            <div class="actions"><button type="submit" id="fab-demarrer">Démarrer ou reprendre</button><button type="button" class="subtle" id="fab-export">Réexporter sans analyse</button></div>
+          </form>
+          <div class="stack">
+            <section class="panel stack"><h2>Plan de lecture</h2><div id="fab-plan"></div><small>La durée dépend du débit et de la longueur réelle des textes. Les sources épuisées peuvent livrer moins de documents.</small></section>
+            <section class="panel stack" id="fab-suivi"><div class="panel-title"><h2>Suivi de la fabrication</h2><strong id="fab-percent" class="fab-accent">—</strong></div>
+              <p id="fab-etat" role="status">Aucune collecte lancée.</p>
+              <progress id="fab-progres" style="width:100%" value="0" max="1"></progress>
+              <div id="fab-mesures"></div><button type="button" id="fab-stop" hidden>Pause après l’extrait</button>
+              <div id="fab-perf"></div><div id="fab-comparaison"></div>
+              <div id="fab-details" class="stack" hidden>
+                <h3>Dernière évaluation</h3><div id="fab-note"></div>
+                <details class="pli"><summary>Six derniers documents évalués</summary><div id="fab-recent" class="stack"></div></details>
+                <h3>Du texte examiné au corpus retenu</h3><div id="fab-volumes" class="stack"></div>
+                <details class="pli"><summary>Comment lire ces chiffres ?</summary>
+                  <p>Un appel traite un extrait. Un document peut en demander plusieurs. Un avis favorable ne suffit pas si le score minimal ou la partition de validation l’exclut. Le score du document est celui de son extrait le moins bien noté.</p>
+                  <p>Le taux de sélection rapporte les textes d’entraînement retenus aux candidats évalués par le moteur, hors validation et préfiltrage. Les volumes incluent les reprises. Le débit utilise uniquement cette session et comprend les attentes réseau.</p>
+                  <p>Les tokens représentent le contenu des extraits, hors instructions et réponses. Le tokenizer de référence peut différer de celui du futur modèle. Les nouvelles tentatives ne comptent pas deux fois le texte.</p>
+                </details>
+                <h3>Progression par domaine et par source</h3><div id="fab-sources"></div>
+              </div>
+              <div id="fab-exemples"></div><p id="fab-sortie" style="overflow-wrap:anywhere"></p><button id="fab-utiliser" hidden>Utiliser dans l’atelier</button>
+              <small>Chaque export crée une version distincte avec train.txt, validation.txt, les annotations et le bilan. L’import conserve le modèle et le budget. Vérifie le volume avant de lancer, car un petit pilote sera relu de nombreuses fois.</small>
+            </section>
+          </div>
+        </div>
+      </section>
+      <section id="run" class="view" hidden>
+        <div class="intro"><div><h1>Télémétrie</h1><p id="run-state">Aucun run lancé dans cette session.</p></div>
+          <div class="actions"><button id="pause">Pause avec sauvegarde</button><button id="stop" class="danger">Arrêt propre</button></div>
+        </div>
+        <div class="summary" id="run-metrics"></div>
+        <div id="gpu-suivi" class="fields"></div><div class="summary" id="run-direct" hidden></div>
+        <section id="recits-live" class="panel" hidden></section>
+        <section class="panel" id="eff-live" hidden></section>
+        <section id="corpus-live" class="panel" hidden></section><div id="sonde-live" class="panel"></div>
+        <div id="mesures-pages" class="summary" hidden></div>
+        <details class="panel" id="run-kernels" hidden><summary>Accélération GPU · <span id="kernel-statut"></span></summary>
+          <div id="kernel-mesures"></div>
+        </details>
+        <div class="actions">
+          <label>Source des courbes<select id="source-courbes">
+            <option value="auto">Automatique · run actif, sinon modèle actif</option>
+            <option value="modele">Modèle actif dans l’en-tête</option>
+            <option value="run">Dernier run suivi</option>
+          </select></label>
+          <button id="resume" disabled>Reprendre ce checkpoint</button><button id="refine" disabled>Fine-tuner ce checkpoint</button>
+        </div>
+        <p id="courbes-source-info" class="hint" role="status"></p>
+        <details class="panel" id="donnees-verification">
+          <summary id="titre-empreintes">Comparer les données</summary>
+          <label>Comparer avec un autre checkpoint<select id="reference-donnees"></select></label>
+          <p id="verdict-donnees" role="status"></p>
+          <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
+          <div id="extraits-validation" class="stack" role="status"></div>
+          <details><summary>Empreintes complètes</summary><div id="hash-donnees"></div></details>
+          <p class="hint">Les empreintes SHA-256 portent sur les entrées et les cibles tokenisées, dans l’ordre et par lot. Elles ne couvrent ni les images ni le format brut des documents.</p>
+        </details>
+        <p id="suivi-consolidation" class="hint" hidden></p>
+        <section class="panel" id="jury-direct" hidden></section>
+        <section class="panel" id="jury-courbes" hidden></section>
+        <section class="panel stack" id="croissance-direct" hidden>
+          <h2>Faut-il ajouter un étage ?</h2>
+          <div id="croissance-bilan" aria-live="polite"></div>
+          <details class="pli"><summary>Régler et comprendre le conseil MoE INT4</summary>
+            <div class="fields">
+              <label>Intervalle en tokens<select id="croissance-intervalle"><option value="0">Auto · 250 M pour E0, puis 10 M</option><option value="1">1 M</option><option value="10">10 M</option><option value="250">250 M</option></select></label>
+              <label>Intervalles consécutifs<select id="croissance-patience"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+              <label>Marge de stabilité<select id="croissance-marge"><option value="0.2">0,2 %</option><option selected value="0.5">0,5 %</option><option value="1">1 %</option><option value="2">2 %</option></select></label>
+              <label>Part tolérée d’experts peu sollicités<select id="croissance-limite"><option value="10">10 %</option><option selected value="20">20 %</option><option value="30">30 %</option></select></label>
+            </div>
+            <p>Le même lot témoin sert de repère. Une perte plus basse indique une meilleure prédiction. Le conseil compare les relevés proches des jalons, au rythme des validations. Un changement de témoin ou d’architecture redémarre la comparaison.</p>
+            <p>Un expert peu sollicité reçoit moins de la moitié de la charge moyenne dans la dernière couche du dernier étage. Cette mesure sur un seul lot indique un déséquilibre possible. Elle ne mesure ni la spécialisation des experts ni la cohérence du récit.</p>
+            <p>Avant d’agrandir, compare plusieurs checkpoints sur les mêmes amorces inédites et vérifie aussi le corpus et le taux d’apprentissage. Ces réglages locaux modifient seulement le conseil. L’ajout reste manuel.</p>
+          </details>
+        </section>
+        <section class="panel" id="gradient-direct" hidden></section>
+        <section class="panel" id="jury-telemetrie" hidden></section>
+        <section class="panel" id="controleur-telemetrie" hidden>
+          <div class="panel-title"><h2>Contrôleur de sortie</h2><span class="hint" id="controleur-pas"></span></div>
+          <div class="summary" id="controleur-mesures"></div>
+          <p class="hint" id="controleur-detail"></p>
+        </section>
+        <div class="workgrid telemetry">
+          <section class="panel"><div class="panel-title"><h2>Validation BPB</h2><span class="hint">Plus bas = meilleure prédiction</span></div>
+            <div class="fields">
+              <label>Axe horizontal<select id="chart-axe"><option value="global">Pas globaux</option><option value="phase">Pas dans chaque étage</option></select></label>
+              <label id="chart-cycle-label" hidden>Cycle comparé<select id="chart-cycle"><option value="">Dernier cycle</option></select></label>
+            </div>
+            <p id="chart-phase-info" class="hint" hidden>Chaque courbe part du début de sa phase. Pour les anciens relevés, le premier point disponible sert d’origine.</p>
+            <div id="legende" class="legend"></div><svg id="chart" viewBox="0 0 720 280" role="img" aria-label="BPB par étage"></svg><div id="chart-detail" class="hint" aria-live="polite"></div>
+          </section>
+          <section class="panel"><h2>Équilibre MoE</h2><label class="inline" id="routage-etage-label" hidden>Étage observé<select id="routage-etage"></select></label><p class="hint">Répartition mesurée dans le dernier bloc MoE de l’étage choisi.</p><div id="experts"></div></section>
+        </div>
+        <section class="panel"><h2>Workers distants</h2><div id="worker-state" class="workers"></div></section>
+        <section class="panel">
+          <h2>Progression Chinchilla</h2>
+          <p id="chinchilla-run-info" class="hint"></p>
+          <div id="chinchilla-run-etages" class="summary"></div>
+          <svg id="chinchilla-run-graph" viewBox="0 0 720 160" role="img" aria-label="Évolution du repère par étage"></svg>
+        </section>
+        <section class="panel"><h2>Journal du run</h2><pre id="journal" class="log"></pre></section>
+      </section>
+
+      <section id="chat" class="view" hidden>
+        <div class="intro"><div><h1>Banc d’essai</h1><p>Teste le modèle actif avec une conversation ou une amorce de code.</p></div><button id="chat-reset">Nouveau fil</button></div>
+        <div class="workgrid">
+          <section class="panel chat-panel"><div id="sonde-banc" class="panel"></div><details class="pli"><summary>Tester le fil de la phrase et comparer les étages</summary>
+              <p>Chaque scène existe en deux versions. Si la clé passe du tiroir au panier, la suite préférée doit changer aussi. On compare la probabilité des suites entières, ponctuation comprise. Une marge positive favorise la suite attendue. Les deux versions doivent réussir. On répète le test après une digression. Les arbitres calibrés sans réinjection sont inclus quand ils sont disponibles.</p>
+              <label>Scènes à afficher<select id="sondes-choix"><option value="toutes">Les deux séries</option><option value="recits">Récits · 24 paires réservées</option><option value="initial">Historique · 24 paires</option></select></label>
+              <button type="button" id="corpus-probe">Évaluer le modèle actif sur CPU</button><div id="corpus-result" role="status"></div>
+            </details>
+            <details class="pli"><summary>Comparer A, B et C à l’aveugle</summary>
+              <p>Après les trois reprises complètes, choisis une expérience dans le catalogue. Le Studio vérifie les empreintes des lots et mélange les réponses. Chaque modèle utilise son dernier étage sur CPU, avec les mêmes réglages.</p>
+              <label>Amorce commune<textarea id="abc-texte" rows="3">Lina avait promis à Jules de ne pas réveiller leur petite sœur. La clé glissa de sa main et tomba sur le carrelage. Aussitôt, Lina</textarea></label>
+              <label>Graine<select id="abc-seed"><option>19</option><option>83</option><option>157</option></select></label>
+              <p>250 tokens au maximum · température 0,8 · Top-P 0,9 · pénalité de répétition 1,1. Essaie plusieurs amorces et graines avant de conclure.</p>
+              <button id="abc-generer" type="button">Générer trois suites</button>
+              <div id="abc-resultat" role="status"></div>
+            </details><div id="conversation" role="log" aria-live="polite"></div>
+            <p id="chat-etat" role="status"></p><form id="chat-form"><label>Message ou amorce<textarea id="prompt" rows="4" required placeholder="Explique ce que fait une liste Python…"></textarea></label><button class="primary" id="envoyer">Générer</button></form>
+          </section>
+          <section class="panel settings"><h2>Génération</h2>
+            <label>Mode<select id="chat-mode"><option value="assistant">Assistant · Human / Assistant</option><option value="brut">Complétion brute</option></select></label>
+            <p class="hint">Pour une base préentraînée, commence par une phrase à compléter en mode Brut. Assistant conserve les échanges et ajoute les rôles Human et Assistant, utiles pour un modèle entraîné au dialogue.</p>
+            <label>Température<input id="temperature" type="number" value="0.65" min=".05" max="3" step=".05"><small>Plus basse pour une réponse stable, plus haute pour varier.</small></label>
+            <label>Graine de génération<input type="number" min="0" max="2147483647" step="1" id="graine-generation" placeholder="Aléatoire à chaque réponse"><small id="graine-explication">Vide pour varier les suites. Recopie la graine affichée sous une réponse pour rejouer le tirage avec le même modèle, la même amorce et les mêmes réglages. La graine d’entraînement reste inchangée.</small></label>
+            <label>Top-P<input id="top-p" type="number" value=".9" min=".05" max="1" step=".05"><small>Limite l’échantillonnage aux tokens qui couvrent cette masse de probabilité.</small></label>
+            <details class="pli stack gp-tech"><summary>Laboratoire · sortie et arbitrage <small id="sortie-active"></small></summary>
+            <p>La sortie complète utilise la prédiction du dernier étage. Compare ici la vitesse et la qualité des autres méthodes.</p>
+            <label>Décision de sortie<select id="politique-sortie"><option value="auto">Automatique · selon le checkpoint</option><option value="complet" selected>Tous les étages</option><option value="appris">Contrôleur appris</option><option value="manuel">Seuils manuels</option><option value="vote">Vote pondéré</option><option value="arbitre">Arbitre statistique · tous les étages</option><option value="contextuel">Arbitre contextuel · attention croisée</option><option value="adaptatif">Arbitre · sortie adaptative</option></select></label>
+            <div class="guide" id="jury-chat" hidden>
+              <div id="jury-vote">
+                <label>Poids dans l’ordre E0, E1…<input id="jury-poids" placeholder="Vide = poids égaux, ou 3 2 1"></label>
+                <small>Avec 3 2 1, E0 compte pour la moitié, E1 pour un tiers et E2 pour un sixième. Les poids sont normalisés.</small>
+              </div>
+              <label id="jury-limite">Gain minimal pour continuer · <span id="jury-valeur"></span><input id="jury-seuil" type="range" min="-5" max="10" value="0" step=".5"></label>
+              <div id="jury-disponible" role="status"></div>
+              <details class="pli"><summary>Hypothèses et calibration sur ce modèle</summary>
+                <label>Candidats par étage<select id="jury-k-chat"><option>8</option><option>16</option><option selected>32</option><option>64</option></select></label>
+                <label class="check"><input type="checkbox" id="jury-memoire-chat"> Mémoire des conclusions · expérimentale</label>
+                <small>Le vote utilise ces réglages immédiatement. L’arbitre reprend ceux de sa calibration. Avec la mémoire, chaque étage relit un résumé des hypothèses des précédents avant de travailler.</small>
+                <label class="check"><input type="checkbox" id="jury-contexte-chat"> Calibrer aussi l’arbitre contextuel</label>
+                <label>Dimension de l’attention<select id="jury-dimension-chat"><option value="16">16 · léger</option><option value="32" selected>32 · standard</option><option value="64">64 · plus de capacité</option></select></label>
+                <small>Garde 32 pour commencer. Avec cette option, une seule calibration prépare les deux modes. Sur un ancien checkpoint, fournis un texte puis sélectionne chaque arbitre avec la même graine. Le mode adaptatif utilise le vote statistique.</small>
+                <label>Calcul de la calibration<select id="jury-appareil"><option value="auto">Automatique</option><option value="cpu">CPU</option></select></label>
+                <small>Automatique utilise le réglage de calcul auxiliaire de l’atelier, puis le CPU si la mémoire manque. Choisis un GPU dédié pour l’utiliser explicitement. La calibration manuelle remplace les arbitres utilisés en génération. Les poids intégrés au checkpoint restent disponibles à la reprise.</small>
+                <label>Texte représentatif à prédire<textarea id="jury-texte" rows="4" maxlength="100000" placeholder="Colle un passage suivi, de préférence inédit…"></textarea></label>
+                <small>Entre 512 et 8 192 cibles. La calibration ajuste uniquement les arbitres sur les premiers blocs et mesure le résultat sur les derniers. Une calibration réussie remplace la précédente pour ce checkpoint. Le texte ne figure pas dans le fichier de l’arbitre.</small>
+                <button type="button" id="jury-calibrer">Calibrer et comparer</button>
+              </details>
+            </div>
+            <p class="hint" id="impact-sortie"></p><small id="jury-minimum" hidden></small>
+            <div id="controleur-panel" hidden>
+              <p class="hint">Dès E1, le contrôleur peut sortir si l’accord estimé avec le dernier étage atteint 95 %. Le contrôleur peut être entraîné sur demande à partir de trois étages, en fin de cycle pour les phases séquentielles.</p>
+              <p class="hint" id="controleur-bilan" role="status"></p>
+              <div id="calibration-manuelle" hidden>
+              <label>Recalibrage manuel facultatif<textarea id="controleur-texte" rows="4" maxlength="100000" placeholder="Colle un extrait représentatif des réponses attendues…"></textarea></label>
+              <small>512 à 8 192 tokens. Les derniers blocs servent à la validation. Le texte est envoyé à la machine active et ne figure pas dans le contrôleur.</small>
+              <button type="button" id="controleur-entrainer">Entraîner le contrôleur</button>
+              <p class="hint">Cette calibration devient prioritaire pour cette version du checkpoint. Les poids du modèle restent inchangés.</p></div>
+            </div>
+            <label id="seuil-manuel">Seuil de sortie anticipée<input id="seuil-sortie" type="number" min="0" max="1" step=".01" value="0"><small>0 utilise tous les étages. Essaie 0,90 pour autoriser une sortie dès E1 si tous les critères sont remplis.</small></label>
+            <div id="criteres-sortie" hidden>
+              <label class="check"><input id="stabilite-sortie" type="checkbox" checked> Même token favori qu’à l’étage précédent</label>
+              <label>Entropie maximale (bits)<input id="entropie-sortie" type="number" min="0" step="any" value="1" placeholder="Sans limite"><small>Plus le plafond est bas, plus la prédiction doit être concentrée. Vide pour ignorer ce critère. Mesure avant température et Top-P.</small></label>
+            </div>
+            </details>
+            <label>Pénalité de répétition<input id="penalty" type="number" value="1.05" min="1" max="3" step=".05"><small>Au-dessus de 1, décourage les tokens déjà générés.</small></label>
+            <label>Longueur maximale (tokens)<input id="max-tokens" type="number" value="128" min="1" max="1024"><small>Plafond de génération. Le modèle peut s’arrêter avant.</small></label>
+            <label id="champ-image" hidden>Image facultative<input id="chat-image" type="file" accept="image/*"></label>
+            <details id="chat-performance" class="pli gp-tech">
+              <summary>Performance et mémoire <small id="chat-plan"></small></summary>
+              <p id="chat-repere" class="hint"></p>
+              <label class="check"><input type="checkbox" id="chat-auto" checked>Gérer automatiquement la mémoire</label>
+              <p>Imagine le GPU comme un bureau rapide mais étroit. Studio estime la place nécessaire aux poids et aux fiches de lecture KV, puis garde une marge pour le calcul. Studio privilégie la carte auxiliaire. Pendant un entraînement, il évite la carte principale. Si la place manque, il utilise le CPU. Si la VRAM manque en cours de génération automatique, Studio réessaie sur le CPU. Décoche la case pour régler toi-même le matériel.</p>
+              <label>Périphérique<select id="chat-device"><option value="auto">Automatique</option><option value="cpu">CPU · mémoire système</option></select></label>
+              <small>En manuel, choisis le CPU pour laisser la carte libre, ou un GPU pour accélérer le calcul. Le CPU peut être plus lent et doit disposer de suffisamment de RAM.</small>
+              <p id="chat-budget" role="status"></p>
+              <div id="chat-standard"><p>Les poids du modèle sont chargés ensemble sur le périphérique choisi. Le cache KV garde les informations déjà lues pour éviter de recalculer le texte à chaque token. Il grossit avec la conversation.</p></div>
+              <div id="chat-pages" hidden>
+                <p>Les poids communs restent sur le bureau. Les spécialistes restent compressés dans les fichiers et le système garde les pages utiles en RAM. Seuls les spécialistes demandés par le routeur sont dépliés.</p>
+                <label>Experts dépliés ensemble<input type="number" id="int4-groupe" required min="1" max="32" step="1" value="4"><small>Comme des dossiers ouverts côte à côte, un groupe plus grand peut aller plus vite mais prend plus de place. Essaie 1 si la mémoire manque. Le Top-K reste identique.</small></label>
+                <label>Cache des experts sur le GPU (Mio)<input type="number" id="int4-cache" required min="0" max="8192" step="1" value="256"><small>Ce placard garde des spécialistes compressés pendant la réponse. À zéro, chaque nouvelle consultation demande un transfert. Ce budget est distinct de la mémoire KV du texte.</small></label>
+                <label class="check"><input type="checkbox" id="int4-anticiper" checked>Précharger le spécialiste suivant</label>
+                <small>Le GPU reçoit le prochain dossier pendant le calcul. Deux tampons en RAM facilitent ce transfert. Le cache GPU et le préchargement sont inactifs sur CPU.</small>
+                <p id="int4-estimation"></p>
+                <p>Fenêtres, pages KV et RoPE suivent le checkpoint. Tu peux choisir des seuils de sortie manuels. Le contrôleur appris est indisponible sur ce format.</p>
+              </div>
+            </details>
+          </section>
+        </div>
+        <p id="api-int4-note" class="hint" hidden>Ce checkpoint INT4 paginé fonctionne dans le banc d’essai. Pour accéder à la configuration OpenCode, sélectionne un checkpoint standard.</p>
+        <details class="panel" id="chat-api">
+          <summary>Connecter un assistant de code · API locale</summary>
+          <p>Sélectionne un modèle standard, choisis Compatible OpenAI et copie le JSON dans la configuration de ton projet OpenCode. Si tu as déjà une configuration, ajoute les champs utiles sans écraser les autres réglages.</p>
+          <p class="hint">Les outils utilisent le protocole OpenAI. Le mode Ollama reste textuel. Claude Code et les checkpoints INT4 paginés ne sont pas pris en charge ici.</p>
+          <p>OpenAI et Continue <code id="api-openai-url"></code><br>
+             Ollama natif <code id="api-ollama-url"></code> ou <code>http://127.0.0.1:11434</code> avec <code>app.py serve --port 11434</code>.</p>
+          <label class="check"><input type="checkbox" id="api-tools">Autoriser les demandes de fonctions dans OpenCode</label>
+          <p class="hint">Expérimental. Le modèle propose une fonction et des arguments JSON. Le client décide de son exécution. Active la confirmation dans ton agent et limite les permissions. Un modèle sans entraînement adapté peut échouer.</p>
+          <label>Configuration OpenCode<select id="api-protocole"><option value="openai">Compatible OpenAI</option><option value="ollama">Ollama</option></select></label>
+          <p>Clé locale pour clients OpenAI <code>syncro-local</code></p>
+          <p id="api-invite" class="hint" hidden>Sélectionne un modèle pour générer la configuration.</p><pre id="api-exemple" class="log"></pre>
+          <button type="button" id="api-copier">Copier le JSON</button>
+        </details>
+      </section>
+
+      <section id="audit" class="view" hidden>
+        <div class="intro">
+          <div><h1>Qualité</h1><p>Compare les checkpoints sur la même suite de tâches et suis leur progression.</p></div>
+          <div class="actions"><button id="auditer-express">Audit Express</button><button id="auditer-complet" class="primary">Audit Complet</button></div>
+        </div>
+        <section class="panel stack">
+          <div class="audit-controles">
+            <label>Protocole comparé<select id="audit-profil"><option value="complet">Complet · 105 réponses</option><option value="express">Express · 14 réponses</option></select></label>
+            <label>Tarif CPU facultatif ($/h)<input id="audit-tarif" type="number" step="any" min="0" placeholder="Pour estimer le coût par tâche"></label>
+          </div>
+          <p class="hint">L’audit utilise le modèle actif et s’exécute sur CPU. Les résultats Express et Complet ont des classements distincts.</p>
+          <div id="audit-state" role="status"></div>
+          <div id="audit-domaines" class="actions" role="group" aria-label="Domaines de benchmark"></div>
+        </section>
+        <section class="panel stack audit-panel">
+          <div class="panel-title"><h2>Classement</h2><label class="inline">Trier par<select id="audit-tri"><option value="score">Score</option><option value="secondes_tache">Temps par tâche</option><option value="tokens_seconde">Débit</option><option value="vram">VRAM estimée</option><option value="cout_tache">Coût estimé</option></select></label></div>
+          <div id="audit-classement"></div>
+          <p id="audit-methodologie" class="hint"></p>
+        </section>
+        <section class="panel stack audit-panel">
+          <div class="panel-title"><h2>Carte de progression</h2><label class="inline">Axe horizontal<select id="audit-axe"><option value="date">Date du run</option><option value="tokens">Tokens enregistrés</option></select></label></div>
+          <div class="legend"><span>● Base</span><span class="audit-sft">◆ Fine-tuné</span><span>★ Meilleur score estimé compatible 12 Gio</span></div>
+          <svg id="audit-carte" viewBox="0 0 760 280" role="group" aria-label="Scores des modèles sur l’axe choisi"></svg>
+          <p id="audit-carte-note" class="hint"></p>
+        </section>
+        <section class="panel stack audit-panel" id="audit-detail" hidden>
+          <h2 id="audit-detail-titre">Résultats détaillés</h2>
+          <div class="summary" id="audit-scores"></div>
+          <div id="audit-exemples" class="stack"></div>
+        </section>
+      </section>
+
+      <section id="hf" class="view" hidden>
+        <div class="intro"><div><h1>Publication Hugging Face</h1><p>Prévisualise la Model Card et prépare le package d’inférence local.</p></div><button id="exporter">Exporter le package BF16</button></div>
+        <section class="panel">
+          <div class="panel-title"><h2>Modèle GGUF téléchargeable</h2><button class="primary" id="exporter-gguf">Exporter le GGUF</button></div>
+          <label class="gp-tech">Précision du fichier<select id="gguf-quant"><option value="Q8_0">Q8_0 · compact</option><option value="F32">F32 · référence</option></select></label>
+          <p class="gp-tech">Q8_0 écrit directement les matrices compatibles en 8 bits. Les biais et les normes restent en pleine précision. Un modèle paginé INT4 est décompressé par tranches. L’export ne récupère pas la précision perdue.</p>
+          <details class="pli gp-tech"><summary>Compatibilité Ollama Syncro et Hugging Face</summary>
+          <p>Il faut un modèle texte à étages uniformes, attention standard, sans porte de contexte apprise, avec tokenizer ByteLevel. Le moteur utilise la dernière sortie sans arbitre externe. Les experts partagés peuvent atteindre deux fois la largeur du modèle.</p>
+          <p>Le paquet contient le GGUF, le Modelfile et la fiche pour le Hub. Il nécessite l’Ollama adapté inclus dans le dépôt (ollama-syncro), et non l’Ollama officiel standard. Aucun fichier n’est envoyé automatiquement.</p></details>
+          <div id="gguf-state" role="status"></div>
+          <div id="gguf-fichiers" class="checks gp-tech"></div>
+        </section>
+        <section class="panel"><div class="fields"><label>Identifiant du dépôt HF<input id="repo-id" placeholder="utilisateur/syncro-1.37b"></label><label>Format de l’aperçu<select id="hf-format"><option value="gguf">GGUF · Ollama Syncro</option><option value="bf16">Safetensors · BF16</option></select></label></div>
+          <div id="hf-state" role="status"></div><h2>Model Card bilingue</h2><pre id="card" class="log"></pre>
+        </section>
+      </section>
+
+      <section id="aide" class="view" hidden>
+        <div class="intro"><div><h1>Aide et capacités</h1><p>Ce que Synchro sait faire au-delà des onglets, avec les commandes et ports exacts.</p></div></div>
+        <div class="gp-accueil">
+          <div class="gp-carte"><h2>Dialoguer depuis ton code</h2><p>Le Studio sert une API compatible OpenAI (clé <code>syncro-local</code>) et une API Ollama. Sinon : <code>python app.py serve --port 8000</code>, ou <code>python app.py ollama-local --port 11435</code> avec le GGUF exporté.</p></div>
+          <div class="gp-carte"><h2>Assembler des branches INT4</h2><p><code>python app.py fusionner-int4 --base DOSSIER --branches D1 D2 --out NOUVEAU</code>, puis <code>python app.py entrainer --base-construction NOUVEAU --couture-int4 --stockage ram</code> pour la couture globale.</p></div>
+          <div class="gp-carte"><h2>Travailler avec des images</h2><p>Option « Vision » à l’entraînement (<code>--vision</code>) et champ image du Banc d’essai pour les checkpoints munis du projecteur SigLIP.</p></div>
+          <div class="gp-carte"><h2>Protocole Genesis (référence 7B)</h2><p>Le protocole reproductible du premier 7B vit dans <code>docs/genesis/protocole.md</code> ; <code>evaluer_genesis.py</code> rejoue les mesures de référence.</p></div>
+          <div class="gp-carte"><h2>Partager un corpus entre machines</h2><p><code>python delegation.py relais</code>, <code>parallele</code> ou <code>fusion</code> : kits SQLite à plages verrouillées, puis fusion transactionnelle et réexport du corpus unifié.</p></div>
+          <div class="gp-carte"><h2>Bancs de mesure internes</h2><p><code>banc_kernels.py</code>, <code>banc_syncro.py</code> et <code>banc_hierarchie.py</code> mesurent noyaux, checkpoint et hiérarchie hors interface.</p></div>
+          <div class="gp-carte"><h2>Préparer un corpus SFT paramétré</h2><p><code>python app.py preparer-sft --fr 3000 --code 1500 --repetitions 25</code> génère instructions françaises et exercices de code pour le fine-tuning.</p></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</body>
+</html>

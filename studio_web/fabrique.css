@@ -1,0 +1,17 @@
+#fabrique .workgrid{grid-template-columns:minmax(320px,.9fr) minmax(0,1.35fr);align-items:start}
+#fabrique .workgrid>.stack{display:flex;flex-direction:column;min-width:0}
+#fabrique #fab-suivi{order:-1}
+#fabrique .fab-cartes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:9px}
+#fabrique .fab-cartes article{display:grid;align-content:start;gap:6px;border:1px solid #304155;background:#101b28;padding:13px;border-radius:11px;min-width:0}
+#fabrique .fab-cartes strong{font-size:1.13rem;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#fabrique .fab-cartes article:first-child strong,#fabrique .fab-accent{color:#74e4d1}
+#fabrique progress{accent-color:#70e1cd;height:11px;width:100%;display:block}
+#fabrique .fab-ligne{display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap;margin:9px 0 4px}
+#fabrique .fab-avis{background:#112b32;border-left:3px solid #70e1cd;padding:13px;border-radius:7px;overflow-wrap:anywhere}
+#fabrique .fab-avis p{margin:8px 0}
+#fabrique summary{cursor:pointer;overflow-wrap:anywhere}
+#fabrique #fab-etat{margin:0;overflow-wrap:anywhere}
+#fabrique #fab-mesures,#fabrique #fab-plan{display:grid;gap:12px}
+#fabrique #fab-plan .fab-cartes{grid-template-columns:repeat(2,minmax(0,1fr))}
+#fabrique .fab-avis small{color:#aec8d7}
+@media(max-width:1120px){#fabrique .workgrid{grid-template-columns:minmax(0,1fr)}}

@@ -1,0 +1,104 @@
+<div align="center">
+
+# Synchro
+
+**Build a language model on your own computer. Watch it learn. Grow it one stage at a time.**
+
+[Get started](#get-started) · [First experiment](#your-first-experiment) · [Hardware](#what-can-my-computer-handle) · [Documentation](#go-deeper) · [Français](README.fr.md)
+
+</div>
+
+![Synchro Studio showing a local GPU memory estimate and the choices to train, collaborate or try a model](docs/studio-en.png)
+
+What happens if you give a language model one more layer of thinking? In Synchro, you can stop at an early stage, read its prediction, and see whether the next stage actually improves it.
+
+**Synchro Studio** runs in your browser. You choose the text, design the model, train it, and try the result in the same workspace. Start with a tiny experiment on one computer or share the work with friends.
+
+## What can you build?
+
+- **Your own coding assistant.** Train on examples from your project, then ask for a test case or a review of a pasted diff in [OpenCode](#use-your-model-in-opencode).
+- **A storyteller.** Train on stories you have permission to use. Give two checkpoints the same opening line and see which one keeps track of the characters.
+- **A model that grows with you.** Start with one stage, freeze it, and train the next. Run a joint training pass later to help the stages work together.
+- **A mixture of experts on a single GPU.** Keep compressed experts in RAM or on disk. Synchro moves small groups onto the GPU as it needs them.
+- **A shared project.** Create a project before you have a model. Invite contributors to reserve parts of the dataset or train separate stages from a shared INT4 checkpoint.
+
+## Get started
+
+On Linux, install **Python 3.11 or newer** and Bash. Download this repository using **Code → Download ZIP** and extract it, or clone it with Git. Open a terminal in the project folder and run
+
+```bash
+bash install.sh
+```
+
+The installer creates a virtual environment, installs PyTorch and the project dependencies, then starts Studio. The first install downloads packages and can take several minutes.
+
+**[Open Studio in English](http://127.0.0.1:7861/?lang=en#accueil)** · [Ouvrir en français](http://127.0.0.1:7861/?lang=fr#accueil)
+
+Use the **EN / FR** selector to switch languages. Next time, start Studio from the project folder with
+
+```bash
+venv/bin/python app.py studio
+```
+
+## Your first experiment
+
+1. On **Home**, choose **Quick test**. Studio prepares a small training run and opens the review screen.
+2. Check the data source and the memory estimate. If the source is on Hugging Face, keep your internet connection available. Select **Start training**.
+3. Open **Telemetry**. Watch how many tokens the model reads each second and whether its predictions improve on held-out text.
+4. Once a checkpoint is saved, select it under **Active model**. Open **Playground**, choose **Raw completion**, and try a sentence from the language of your dataset.
+
+> Lina promised not to wake her brother. When she got home late, she opened the door and
+
+A tiny test checks that training, saving and generation work. Expect rough text. For a more revealing experiment, keep the same prompt and sampling settings as you train. Does the model remember the promise? Change *brother* to *dog* and see what changes.
+
+## What can my computer handle?
+
+Start on **Home**. The first estimate explores how large a paged mixture-of-experts model could fit on your machine. The second shows what your current training plan needs. The two numbers answer different questions.
+
+| If you want to… | Start here |
+| --- | --- |
+| Check your setup | Try a small model on CPU or an NVIDIA GPU. |
+| Fit more parameters | Try paged INT4 experts. Shared weights, activations and working buffers still need room on the GPU. |
+| Find a practical training speed | Run a few steps and check tokens per second. Moving experts from disk can dominate training time. |
+| Use a second computer | Open **Collaborate** and share a private invitation or transfer a work kit. |
+
+A bigger model can take much longer to train. Leave disk space for your dataset and checkpoints, and measure throughput before committing to a long run.
+
+## Use your model in OpenCode
+
+1. Select a standard checkpoint in **Playground**. Open **Connect a coding assistant** and choose **OpenAI compatible**.
+2. Copy the generated JSON into your [OpenCode provider configuration](https://opencode.ai/docs/providers/). Merge it with any existing settings. Keep Studio running.
+3. Pick the Synchro model in OpenCode and paste a function. Try *“Which edge case would break this function? Write a failing test.”*
+
+Text is the default. To try function calls, enable the OpenCode tool option before copying the configuration. The standard Chat Completions endpoint checks one function name and its JSON arguments per turn. Your agent runs the tool. Require confirmation and restrict file and shell access. Tool use depends on model training and context size. Paged INT4 models use the built-in Playground. [Claude Code](https://code.claude.com/docs/en/llm-gateway) does not officially support third-party models.
+
+## Build a model together
+
+Open **Collaborate → Synchro Hub** to find public GitHub issues seeking volunteers. Search by repository or filter by corpus work, INT4 stages or evaluation. Listings are snapshots. Check the author and ask to join before exchanging a private invitation.
+
+1. **Coordinate.** Create a project and split work into tasks. You can start with text collection before attaching a model. Review the public draft and post it yourself in a repository with Issues enabled. Keep credentials, paths and private data out of the title and summary. Update or close the issue when the work changes.
+2. **Connect privately.** Start `venv/bin/python app.py collab-relais --port 7862` on the coordinator. Forward only that relay through a private tunnel. **Never expose Studio on port 7861.** A volunteer with SSH access can run `ssh -N -L 7862:127.0.0.1:7862 user@host` and enter `http://127.0.0.1:7862` and the privately shared project token in their own Studio.
+3. **Volunteer.** Reserve a task, inspect the kit and approve it. Start the queue explicitly and keep the tab open. Tasks run one at a time and send their results back. Stop after the current task or resume a paused queue. Release unused reservations before closing the tab.
+4. **Review and integrate.** Check results against a held-out set and keep an independent copy of the base. Try a small round with trusted contributors first. Checksums detect corruption. They cannot establish who created a kit or whether a contribution improves a model.
+
+Only share artifacts you have permission to redistribute. Evaluation kits can include the entire checkpoint directory. Use a clean copy. For large transfers, agree on file exchange first. The browser buffers kits and network returns are limited to 1.6 GB.
+
+## Bring your own data
+
+Use **Corpus Builder** to prepare and filter text, or choose a Hugging Face dataset. Keep some documents aside for evaluation. Studio runs locally. Dataset downloads and any external model service you configure use the network.
+
+Already have a Synchro checkpoint? Place its folder under `essais/` and reload Studio. For compatible models, **Publish** offers export options including GGUF for the custom `ollama-syncro` runtime. Check compatibility before exporting. A GGUF file alone does not guarantee support in stock Ollama.
+
+## Go deeper
+
+Switch to **Expert mode** to explore dense and sparse models, routing, context length, fine-tuning, and how gradients travel between stages. Synchro is experimental. The technical references below are currently in French.
+
+| Guide | What you’ll find |
+| --- | --- |
+| [Technical guide](README.fr.md) | CLI examples, optional dependencies and collaboration |
+| [Architecture](ARCHITECTURE.md) | How stages communicate and how training works |
+| [Feature catalog](CAPABILITIES.md) | Studio controls, HTTP endpoints and CLI flags generated from the source |
+| [Genesis experiment](docs/genesis/protocole.md) | A reproducible plan for exploring a 7B model |
+| [Model card](MODEL_CARD.md) | A template for recording what you trained and measured |
+
+Found an issue? Include the steps to reproduce it, the selected training mode, your hardware and a short error excerpt. Remove tokens, private paths and dataset samples before sharing.

@@ -1,0 +1,12 @@
+tokenizers>=0.20.0
+datasets>=3.0.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
+numpy>=1.26.0
+pydantic>=2.9.0
+requests>=2.32.0
+transformers>=4.45.0
+safetensors>=0.4.5
+matplotlib>=3.9.0
+huggingface_hub>=0.25.0
+jsonschema>=4.20,<5

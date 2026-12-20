@@ -1,0 +1,3575 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const form = $('formation');
+const fmt = new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
+const n = v => v == null || !Number.isFinite(Number(v)) ? '—' : fmt.format(v);
+const gio = b => b == null ? '—' : n(b / 1073741824) + ' Gio';
+const temps = s => s == null || !Number.isFinite(s) ? '—' : s >= 3600 ? n(s/3600)+' h' : s >= 60 ? n(s/60)+' min' : n(s)+' s';
+const esc = v => String(v ?? '').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+let catalog = [], presets = {}, telemetrie = null, conversation = [];
+let modeleSignature = '', graphiqueSignature = '', ficheSequence = 0, ficheTimer;
+let presetActif = null;
+let contexteHote = {distant:false};
+const masques = new Set();
+const palettes = ['#9ae3c1','#89b9ff','#e1b4ff','#f2ca89','#ff9e94','#b4d77e'];
+
+async function api(url, data) {
+  const reponse = await fetch('/api/'+url, data === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  });
+  const result = await reponse.json();
+  if (!reponse.ok) {
+    throw new Error(Array.isArray(result.detail) ? result.detail.map(d=>d.loc.at(-1)+' · '+d.msg).join(' / ') : result.detail || reponse.statusText);
+  }
+  return result;
+}
+function message(e) {
+  $('erreur').hidden = !e;
+  $('erreur').textContent = e ? (e.message || e) : '';
+}
+function action(id, fn) {
+  $(id).onclick = async () => {
+    const bouton = $(id);
+    bouton.disabled = true;
+    message('');
+    try { await fn(); } catch(e) { message(e); }
+    finally {
+      bouton.disabled = bouton.hasAttribute('data-bloque-int4');
+      if(bouton.disabled)bouton.dataset.bloqueInt4='false';
+    }
+  };
+}
+function htmlSiChange(el, txt) { if (el.dataset.contenu !== txt) {el.innerHTML=txt;el.dataset.contenu=txt;} }
+function texteSiChange(el, txt) { if (el.textContent !== txt) el.textContent = txt; }
+function tiles(values) {return values.map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></article>').join('');}
+function modeleActif(){ if(pageActive())throw new Error(limiteINT4); if (!$('models').value) throw new Error('Choisis un checkpoint dans l’en-tête.'); return $('models').value; }
+const champs = {
+  layers:['Couches',8,1,128,1,'Chaque couche ajoute un bloc d’attention et de transformation. Plus de profondeur augmente le calcul et les activations à mémoriser.'],
+  width:['Largeur',256,8,4096,8,'Dimension interne des représentations. Le coût des projections et des experts augmente approximativement avec le carré de la largeur.'],
+  etages:['Étages',2,1,32,1,'Le réglage de rétropropagation détermine quels étages apprennent ensemble. Les workers distants utilisent des pertes locales.'],
+  experts:['Experts MoE',8,0,128,1,'Nombre de MLP spécialisés disponibles par couche. Les poids augmentent avec ce nombre. Zéro sélectionne un bloc dense.'],
+  top_k:['Top-K commun',2,1,128,1,'Nombre d’experts routés par token en profil uniforme. Les profils par étage affichent un champ Top-K dans chaque fiche.'],
+  vocab:['Vocabulaire',8192,128,262144,128,'Nombre de tokens du BPE. La matrice des embeddings sert aussi à la prédiction du prochain token.'],
+  contexte:['Contexte (tokens)',512,8,1048576,8,'Fenêtre de tokens du modèle. Un contexte plus long augmente les activations et le coût de l’attention.'],
+  batch:['Taille du batch',4,1,1024,1,'Séquences calculées ensemble. Un lot plus grand augmente le débit potentiel et le pic VRAM.'],
+  lr:['Taux d’apprentissage',.0003,.000001,1,.000001,'Amplitude des mises à jour AdamW. En fine-tuning, un petit pas protège les capacités héritées.'],
+  pas:['Pas',2000,1,10000000,1,'Nombre de mises à jour demandées pour cette phase. Le budget tokens varie avec le remplissage des lots.'],
+  report:['Validation tous les N pas',50,1,10000,1,'Fréquence de mesure et de sauvegarde. Une validation fréquente ralentit le débit global.'],
+  refresh:['Taille des paquets',10,1,10000,1,'Nombre de lots traités par paquet. Un paquet long amortit le réseau, mais augmente les activations intermédiaires et le délai d’arrêt.'],
+  cout_h:['Coût actif ($/h)',0,0,100,.001,'Tarif horaire de calcul, disque actif inclus. Le coût affiché exclut le trafic et les heures à l’arrêt.']
+};
+const options = {
+  porte_contexte:['Contexte adaptatif',false,'Chaque étage après E0 apprend à doser le contexte initial. Valeur de départ 0,5. Étages locaux uniquement.'],
+  partage:['Expert partagé',true,'Un MLP supplémentaire traite tous les tokens. Il ajoute des paramètres communs à côté des experts spécialisés.'],
+  adam8bit:['AdamW 8 bits',false,'Stocke les moments de l’optimiseur en 8 bits sur CUDA. Réduit la mémoire d’entraînement. Incompatible avec l’offload local.'],
+  checkpointing:['Gradient checkpointing',true,'Recalcule une partie des activations au backward. Économise la VRAM en échange de calcul supplémentaire.'],
+  compile:['Compiler le modèle (torch.compile)',false,'Fusionne des opérations CUDA de l’attention et des experts. +20 à +40 % est un objectif à mesurer. La compilation du premier lot peut prendre 1 à 2 minutes ou davantage selon les formes, le GPU et le cache.'],
+  prefetch:['Précharger les lots',true,'Prépare trois paquets en RAM, dans la limite de 48 lots et du budget mémoire disponible. Deux transferts CUDA peuvent prendre de l’avance.'],
+  offload:['Offload RAM',false,'Ne garde sur le GPU que l’étage actif et les composants communs. Les transferts CPU/GPU ralentissent les paquets.'],
+  vision:['Vision SigLIP',false,'Convertit une image en 196 patchs. Un projecteur entraînable les transforme en embeddings pour les positions [IMG].'],
+  geler_llm:['Geler le LLM',false,'Entraîne uniquement le projecteur en alignement vision. Le texte pré-entraîné conserve ses poids.'],
+  extension:['Étendre RoPE',false,'En reprise ou en fine-tuning, autorise une fenêtre supérieure à celle du checkpoint. La qualité à longue distance reste à évaluer.']
+};
+function expliquer(t, description){ $('explain-title').textContent=t; $('explain-body').textContent=description; }
+function aide(el,t,d){
+  el.addEventListener('mouseenter',()=>expliquer(t,d));
+  el.addEventListener('focusin',()=>expliquer(t,d));
+}
+for (const [i,[nom,[lib,val,min,max,step,doc]]] of Object.entries(champs).entries()) {
+  const lab=document.createElement('label');
+  lab.className='controls';
+  lab.innerHTML='<span>'+esc(lib)+(i<8?' <output>'+n(val)+'</output>':'')+'</span><input aria-label="'+esc(lib)+'" name="'+nom+'" type="'+(i<8&&nom!=='contexte'?'range':'number')+'" value="'+val+'" min="'+min+'" max="'+max+'" step="'+(nom==='lr'?'any':step)+'">';
+  if(nom==='contexte'){
+    const exact=lab.querySelector('input');
+    const curseur=document.createElement('input');
+    curseur.type='range';curseur.min=3;curseur.max=20;curseur.step=1;
+    curseur.id='contexte-palier';curseur.setAttribute('aria-label','Palier de contexte en tokens');
+    lab.htmlFor=curseur.id;
+    lab.querySelector('output').replaceWith(exact);
+    lab.append(curseur);
+    curseur.oninput=e=>{
+      e.stopPropagation();
+      exact.value=2**Number(curseur.value);
+      exact.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+  }
+  $(i<7?'architecture':'optimisation').append(lab);
+  aide(lab,lib,doc);
+}
+for (const [nom,[lib,actif,doc]] of Object.entries(options)){
+  const lab=document.createElement('label');lab.className='check';lab.innerHTML='<input name="'+nom+'" type="checkbox" '+(actif?'checked':'')+'>'+esc(lib);
+  if(nom==='compile'||nom==='prefetch')lab.title=doc;
+  $(nom==='porte_contexte'?'reinjection':'options').append(lab);aide(lab,lib,doc);
+}
+const valeursAttention={kv_heads:0,bases:[],fenetres:[],distantes:[],page:256,facteur:1,bits:0,cpu:false,groupe:false};
+function reglerAttention(c={}){
+  for(const [k,v] of Object.entries(valeursAttention)){
+    const x=c?.[k]??v;
+    if(typeof v==='boolean')$(k).checked=x;
+    else $(k).value=Array.isArray(v)?x.join(', '):x;
+  }
+}
+function lireAttention(){
+  const c={};
+  for(const [k,v] of Object.entries(valeursAttention)){
+    const x=$(k).value.trim();
+    const valeur=Array.isArray(v)?(x?x.split(/[, ]+/).map(Number):[]):typeof v==='boolean'?$(k).checked:Number(x);
+    if(JSON.stringify(valeur)!==JSON.stringify(v))c[k]=valeur;
+  }
+  return c;
+}
+$('profil-long').onclick=()=>{
+  const nb=+form.elements.etages.value;
+  $('fenetres').value=Array.from({length:nb},(_,i)=>Math.min(32768,2048*2**i)).join(', ');
+  $('distantes').value=Array.from({length:nb},(_,i)=>i>=Math.floor(nb/2)?4:0).join(', ');
+  estimer();
+};
+$('palier-long').onclick=()=>{
+  const c=config(), palier=[2048,8192,32768,131072,524288,1048576].find(x=>x>c.contexte);
+  if(!palier)return;
+  if(c.mode!=='nouveau'){
+    form.elements.extension.checked=true;
+    appliquerBase();
+    $('facteur').value=Number($('facteur').value)*palier/c.contexte;
+  }
+  form.elements.contexte.value=palier;
+  estimer();
+};
+$('reset-long').onclick=()=>{
+  const kv_heads=+$('kv_heads').value,groupe=$('groupe').checked;
+  reglerAttention({kv_heads:$('kv_heads').disabled?kv_heads:0,groupe});estimer();
+};
+document.querySelectorAll('[data-moteur]').forEach(btn=>btn.onclick=()=>{
+  const m=btn.dataset.moteur, capacite=m==='hybride4', f=form.elements;
+  f.moteur.value=m;f.liberer.checked=true;f.checkpointing.checked=capacite;
+  f.adam8bit.checked=m!=='adamw'&&!f.offload.checked&&f.device.value.startsWith('cuda');
+  f.prefixe_bits.value=capacite?'4':'0';$('groupe').checked=true;estimer();
+});
+const explicationsKernels={
+  standard:'Garde les opérations habituelles et les options de compilation choisies. Utilise ce mode comme référence.',
+  optimise:'Utilise les kernels cochés sur les formes compatibles, sans les chronométrer. Le premier lot peut prendre plus de temps pendant la compilation.',
+  adaptatif:'Au premier passage, compare les temps de calcul par forme et par étage. Les choix sont conservés sur cette machine. Lion INT4 teste plusieurs tailles de blocs sur des copies temporaires.',
+  experimental:'Refait les mesures au démarrage puis réévalue un choix tous les 64 paquets. Les mesures peuvent provoquer de courtes pauses et consommer davantage de VRAM.'
+};
+const casesKernels=[...document.querySelectorAll('[data-kernel]')];
+function reglerKernels(k){
+  $('kernel-mode').value=k?.mode||'standard';
+  $('kernel-scheduler').checked=!!k?.ordonnanceur;
+  casesKernels.forEach(e=>e.checked=k?.operations?.includes(e.dataset.kernel)??true);
+}
+const jury=creerJury();
+const atelierCorpus=creerAtelierCorpus();
+let experienceGradient=null,recitsActifs=false;
+$('recits-libre').onclick=()=>{recitsActifs=false;form.dispatchEvent(new Event('input',{bubbles:true}));};
+function mixRecits(p){return 'Thomslionel/french_stories:default:text=55, rayml/french_gutenberg:default:content=15, HuggingFaceFW/fineweb-2:fra_Latn:text='+(20-p)+', wikimedia/wikipedia:20231101.fr:text=10';}
+
+$('profondeur').innerHTML='<option value="-1">Automatique · global si compatible</option><option value="1">Local · un étage</option><option value="0">Global · tous les étages</option>'+Array.from({length:31},(_,i)=>'<option value="'+(i+2)+'">Hybride · groupes de '+(i+2)+'</option>').join('');
+$('gradient-libre').onclick=()=>{experienceGradient=null;$('gradient-protocole').hidden=true;form.dispatchEvent(new Event('input',{bubbles:true}));};
+function config(){
+  const o = {gpu_aux:choixAux()};
+  for (const e of form.elements) if(e.name) o[e.name] = e.type==='checkbox'?e.checked:e.type==='number'||e.type==='range'?Number(e.value):e.value;
+  for (const elem of document.querySelectorAll('.source[hidden] [name]')) {
+    o[elem.name] = elem.type==='checkbox' ? false : elem.type==='number' ? 0 : '';
+  }
+  // Le moteur paginé reprend par volume et dossier.
+  if(o.mode==='resume'&&o.reprise_pages&&o.stockage!=='standard'){
+    o.mode='nouveau';o.base='';
+  }
+  o.kernels={mode:$('kernel-mode').value,operations:casesKernels.filter(e=>e.checked).map(e=>e.dataset.kernel),
+    ordonnanceur:$('kernel-mode').value!=='standard'&&$('kernel-scheduler').checked};
+  o.attention_config=lireAttention();
+  o.prefixe_bits=Number(o.prefixe_bits);
+  o.profondeur=Number(o.profondeur??1);
+  if(recitsActifs)o.recits=+$("part-recits").value;
+  if(experienceGradient)o.experience=experienceGradient;
+  if(o.moteur.startsWith('lion'))o.adam8bit=false;
+  o.streaming = Boolean(o.streaming);
+  o.cycle_sft_passages = o.etage_actif==='cycle-sft'
+    ? Number($('pas-sft-passage').value) : null;
+  o.cycle_memes_lots = o.mode==='resume'&&o.etage_actif==='cycle-rejeu';
+  o.cycle_etages = o.cycle_memes_lots||(o.mode==='resume'&&o.etage_actif==='cycle');
+  const cycle=o.cycle_etages||o.cycle_sft_passages!==null;
+  const mode=$('mode-consolidation').value;
+  $('reglage-consolidation').hidden=!cycle;
+  $('hors-cycle').hidden=cycle;
+  $('consolidation-manuelle').hidden=form.elements.consolidation.disabled=!cycle||mode!=='manuel';
+  if(!cycle||mode==='auto')o.consolidation=null;
+  else if(mode==='non')o.consolidation=0;
+  o.etage_actif = o.cycle_etages||o.cycle_sft_passages!==null?-1:Number(o.etage_actif ?? -1);
+  const fixe=catalog.find(m=>m.id===o.base)?.config;
+  if(fixe&&['resume','finetune','ajouter_etage','greffe'].includes(o.mode)){
+    o.vocab=fixe.vocab;
+    if(!o.extension&&o.mode!=='greffe')o.contexte=fixe.contexte;
+  }
+  const source=o.mode==='greffe'?catalog.find(m=>m.id===o.base):null;
+  if(source)for(const k of ['width','vocab','top_k','partage'])o[k]=source.config[k];
+  for(const k of dimensionsMoE)o[k]=[+$(k).value];
+  if($('profil-etages').value!=='uniforme'){
+    for(const cle of ['couches_etages','experts_etages','top_k_etages',...dimensionsMoE])
+      o[cle]=[...$('editeur-etages').querySelectorAll('[data-profil="'+cle+'"]')].map(e=>Number(e.value));
+    if(o.couches_etages.length){
+      o.layers=o.couches_etages.reduce((s,n)=>s+n,0);
+      o.experts=Math.max(...o.experts_etages);
+    }
+  }
+  for(const k of dimensionsMoE)if(!o[k].some(Boolean))delete o[k];
+  for(const k of ['pas','batch'])if(form.elements[k].dataset.origine!==undefined)o[k]=+form.elements[k].dataset.origine;
+  configurerConstruction(o);
+  planifierLong(o);
+  const origine=o.reprise_pages?espacesPages[o.volume_pages]?.reprises[o.reprise_pages]?.config:o.mode!=='nouveau'?fixe:null;
+  if(origine)o.contexte_direct=origine.contexte_direct??true;
+  if(!o.contexte_direct)o.porte_contexte=false;
+  if(o.profondeur===-1){
+    const local=o.workers.trim()||o.offload||o.vision||o.geler_llm||o.etage_actif!==-1||cycle||
+      o.construction_int4||o.parcours_int4||['greffe','ajouter_etage'].includes(o.mode);
+    o.profondeur=local?1:0;
+  }
+  if(!globalInt4(o))o.placement_global='auto';
+  if(o.profondeur===1)o.auxiliaire=0;
+  if(o.profondeur<2||o.profondeur>=o.etages)o.rotation=false;
+  if($("jury-auto").checked&&o.etages>=2&&!o.vision&&!o.workers.trim())o.collectif=jury.options();
+  if($('corpus-on').checked){
+    o.atelier_corpus=atelierCorpus.lire(o);
+    if(o.hf_dataset)o.streaming=true;
+  }
+  if(o.recits!=null)o.hf_dataset=mixRecits(o.recits);
+  efficacite.lire(o);
+  return o;
+}
+function source(valeur) {
+  $('source').value=valeur;
+  document.querySelectorAll('[data-source]').forEach(e=>e.hidden=e.dataset.source!==valeur);
+}
+let cleApercu='';
+function optionsApercu(c){
+  if(c.atelier_corpus)c={...c,hf_dataset:c.atelier_corpus.etages[$('corpus-stage').value]||c.hf_dataset,tirage:$('corpus-random').checked};
+  return Object.fromEntries(['atelier_corpus','tirage','hf_dataset','hf_config','hf_split','text_field','hf_rows','streaming','seed'].map(k=>[k,c[k]]));
+}
+function verifierApercu(c){
+  const cle=JSON.stringify(optionsApercu(c));
+  if(cle===cleApercu)return;
+  cleApercu=cle;
+  $('hf-extraits').replaceChildren();
+  $('hf-apercu-etat').textContent='';
+}
+action('hf-apercu',async()=>{
+  const c=config(), options=optionsApercu(c);
+  if(!c.hf_dataset.trim())throw new Error('Choisis une source Hugging Face.');
+  if(!form.elements.seed.reportValidity())return;
+  verifierApercu(c);
+  const cle=cleApercu, etat=$('hf-apercu-etat');
+  $('hf-extraits').replaceChildren();
+  etat.textContent='Lecture sur la machine active…';
+  try{
+    const r=await api('hf/apercu',options);
+    if(cle!==cleApercu)return;
+    etat.textContent='Graine '+r.seed+' · '+r.extraits.length+' documents · '+
+      (c.atelier_corpus?'Échantillon avant tokenisation · '+r.retenus+' retenus · rejets '+(Object.entries(r.rejets).map(([k,v])=>k+' '+v).join(', ')||'aucun'):r.flux?'Flux d’entraînement, après mise à part d’un document sur dix par source pour la validation.':'Avant séparation entraînement / validation.');
+    for(const [i,e] of r.extraits.entries()){
+      const bloc=document.createElement('details');
+      bloc.open=i===0;
+      const titre=document.createElement('summary'), texte=document.createElement('p'), hash=document.createElement('small');
+      titre.textContent=(i+1)+' · '+e.source+' · '+n(e.taille)+' caractères'+(e.score!=null?' · score '+e.score+'/100':'')+(e.langue?' · '+e.langue+' '+(e.motif||''):'');
+      texte.textContent=e.texte+(e.taille>480?'…':'');
+      hash.textContent='SHA-256 du document · '+e.sha256;
+      bloc.append(titre,texte,hash);
+      $('hf-extraits').append(bloc);
+    }
+  }catch(e){if(cle===cleApercu)etat.textContent=e.message;}
+});
+const dimensionsMoE=['largeurs_experts','largeurs_partages'];
+const tailleMoE=(c,k,i)=>c?.[k]?.[i]??c?.[k]?.[0]??0;
+function profilsEtages(c){
+  const base=Math.floor(c.layers/c.etages), reste=c.layers%c.etages;
+  return Array.from({length:c.etages},(_,i)=>({
+    largeurs_experts:tailleMoE(c,'largeurs_experts',i),largeurs_partages:tailleMoE(c,'largeurs_partages',i),
+    couches:c.couches_etages?.[i]??(base+Number(i<reste)),
+    experts:c.experts_etages?.[i]??c.experts,
+    top_k:c.top_k_etages?.[i]??c.top_k
+  }));
+}
+
+function creerPyramide(c){
+  const part=(c.layers-c.etages)/(c.etages*(c.etages+1)/2);
+  const couches=Array.from({length:c.etages},(_,i)=>1+Math.floor((i+1)*part));
+  let reste=c.layers-couches.reduce((s,n)=>s+n,0);
+  for(let i=c.etages-1;i>=0&&reste>0;i--,reste--)couches[i]++;
+  const experts=couches.map((_,i)=>c.experts?
+    Math.max(Math.min(c.experts,c.top_k),Math.round(c.experts*Math.min(1,2**(i-c.etages+2)))):0);
+  return {couches_etages:couches,experts_etages:experts};
+}
+
+function afficherEditeurEtages(profil, ferme=false, prefixe=[]){
+  const select=$('profil-etages'), editeur=$('editeur-etages');
+  if(prefixe.length)select.value='pyramidal';
+  select.disabled=ferme||Boolean(prefixe.length);
+  const c={layers:+form.elements.layers.value,etages:+form.elements.etages.value,
+    experts:+form.elements.experts.value,top_k:+form.elements.top_k.value};
+  const personnalisable=select.value!=='uniforme';
+  editeur.hidden=!personnalisable;
+  form.elements.layers.disabled=ferme||personnalisable;
+  form.elements.experts.disabled=ferme||personnalisable;
+  form.elements.top_k.disabled=ferme||personnalisable||form.elements.mode.value==='greffe'||form.elements.mode.value==='ajouter_etage';
+  if(!personnalisable){
+    editeur.replaceChildren();
+    delete editeur.dataset.contenu;
+    return;
+  }
+  const initial={...c,layers:Math.max(c.layers,c.etages)};
+  if(select.value==='decroissant'){
+    initial.layers=20;initial.etages=5;
+    form.elements.layers.value=20;form.elements.etages.value=5;
+    initial.couches_etages=[6,5,4,3,2];
+    select.value='personnalise';
+  }
+  const valeurs=profilsEtages(select.value==='pyramidal'&&!profil?{...initial,...creerPyramide(initial)}:initial);
+  for(const [i,valeur] of valeurs.entries()){
+    for(const k of dimensionsMoE)valeur[k]=profil?.[k]?.[i]??(profil?.[k]?.length===1?profil[k][0]:+$(k).value);
+    valeur.couches=profil?.couches_etages?.[i]??valeur.couches;
+    valeur.experts=profil?.experts_etages?.[i]??valeur.experts;
+    valeur.top_k=profil?.top_k_etages?.[i]??Math.min(valeur.top_k,valeur.experts||valeur.top_k);
+  }
+  for(const [i,valeur] of prefixe.entries())valeurs[i]=valeur;
+  delete editeur.dataset.contenu;
+  htmlSiChange(editeur,valeurs.map(({couches,experts,top_k},i)=>{
+    const verrou=ferme||i<prefixe.length;
+    return '<fieldset><legend>Étage '+i+(i<prefixe.length?' · conservé':'')+'</legend>'+
+      '<label>Couches<input type="number" min="1" max="128" required value="'+couches+
+      '" data-profil="couches_etages" '+(verrou?'disabled':'')+'></label>'+
+      '<label>Experts<input type="number" min="0" max="128" required value="'+experts+
+      '" data-profil="experts_etages" '+(verrou?'disabled':'')+'></label>'+
+      '<label>Top-K<input type="number" min="1" max="128" required value="'+top_k+
+      '" data-profil="top_k_etages" '+(verrou?'disabled':'')+'></label>'+
+      dimensionsMoE.map((k,j)=>'<label>'+(j?'Largeur partagée':'Largeur spécialiste')+'<input type="number" min="0" max="65536" required value="'+valeurs[i][k]+'" data-profil="'+k+'" '+(verrou?'disabled':'')+'></label>').join('')+'</fieldset>';
+  }).join(''));
+}
+
+function quitterPages(){
+  if(!$('reprise-pages').value)return;
+  $('reprise-pages').value='';
+  $('long-actif').checked=false;
+  if($('base').selectedOptions[0]?.dataset.int4)$('base').value='';
+  $('stockage').value='standard';
+  $('etage-actif').value='-1';
+  $('reprise-annuler').hidden=true;
+}
+function regler(values){
+  if(values.mode){
+    efficacite.restaurer(values.efficacite);
+    form.elements.contexte_direct.checked=values.contexte_direct??true;
+    recitsActifs=values.recits!=null;
+    $('part-recits').value=values.recits??2;
+    experienceGradient=values.experience||null;
+    $('profondeur').value=values.profondeur??-1;
+    $('placement-global').value=values.placement_global??'auto';
+    $('auxiliaire').value=values.auxiliaire??0;
+    $('rotation').checked=!!values.rotation;
+  }
+  if(values.mode||"collectif" in values)jury.restaurer(values.collectif);
+  if(values.mode||"atelier_corpus" in values)atelierCorpus.restaurer(values.atelier_corpus);
+  if(values.mode&&!values.reprise_pages)quitterPages();
+  for(const k of dimensionsMoE)if(k in values||values.mode)$(k).value=values[k]?.[0]??0;
+  if(values.mode){
+    reglerAttention(values.attention_config);
+    reglerKernels(values.kernels);
+    form.elements.moteur.value=values.moteur||'adamw';
+    form.elements.prefixe_bits.value=values.prefixe_bits||0;
+    form.elements.liberer.checked=!!values.liberer;
+    $('kv_heads').dataset.base='';
+  }
+  if('consolidation' in values||'mode' in values){
+    const pas=values.consolidation;
+    $('mode-consolidation').value=pas>0?'manuel':pas===0&&(values.etage_actif==='cycle'||values.etage_actif==='cycle-rejeu'||values.etage_actif==='cycle-sft')?'non':'auto';
+    form.elements.controleur_auto.checked=values.controleur_auto??false;
+  }
+  for(const [k,v] of Object.entries(values)){
+    const e=form.elements[k]; if (!e) continue;
+    if(k==='etage_actif'||(k==='consolidation'&&!v))continue;
+    if(e.type==='checkbox') e.checked=Boolean(v);else e.value=v;
+  }
+  if(['layers','etages','experts','couches_etages','experts_etages','top_k_etages'].some(k=>k in values)){
+    $('profil-etages').value=values.couches_etages||values.experts_etages||values.top_k_etages||dimensionsMoE.some(k=>values[k]?.length>1)?'personnalise':'uniforme';
+    afficherEditeurEtages(values.couches_etages||values.experts_etages||values.top_k_etages||dimensionsMoE.some(k=>values[k]?.length>1)?values:null);
+  }
+  if ('cycle_sft_passages' in values)$('pas-sft-passage').value=values.cycle_sft_passages;
+  if (values.hf_dataset) source('hf');
+  else if (values.train_file&&!values.data) source('fichiers');
+  else if ('data' in values) source('data');
+  else if ('hf_dataset' in values) source(values.hf_dataset?'hf':'fichiers');
+  appliquerBase();
+  if ('etage_actif' in values){
+    const choix=$('etage-actif');
+    if([...choix.options].some(o=>o.value===String(values.etage_actif)))choix.value=values.etage_actif;
+  }
+  estimer();
+}
+function filtrerBases(){
+  for(const opt of $('base').options)if(opt.dataset.int4)opt.disabled=!['resume','ajouter_etage'].includes(form.elements.mode.value);
+}
+function appliquerBase(){
+  filtrerBases();
+  const mode=form.elements.mode.value;
+  const int4=mode==='resume'&&$('reprise-pages').value&&$('stockage').value!=='standard';
+  const b=int4?null:catalog.find(r=>r.id===form.elements.base.value);
+  const reprise=(mode==='resume'||mode==='finetune')&&b, greffe=mode==='greffe'&&b;
+  const ajout=mode==='ajouter_etage'&&b;
+  const cle=mode!=='nouveau'&&b?b.id:'';
+  if($('kv_heads').dataset.base!==cle){
+    if(cle)reglerAttention(b.config.attention_config);
+    $('kv_heads').dataset.base=cle;
+  }
+  $('kv_heads').disabled=!!cle||!!int4;
+  $('recette-reprise-info').hidden=mode!=='resume'||!b;
+  $('greffe-info').hidden=mode!=='greffe';
+  $('ajout-etage-info').hidden=mode!=='ajouter_etage';
+  form.elements.extension.disabled=mode==='greffe'||mode==='ajouter_etage';
+  if(form.elements.extension.disabled)form.elements.extension.checked=false;
+  const porte=form.elements.porte_contexte;
+  porte.disabled=Boolean(ajout||(reprise&&b.config.porte_contexte));
+  if(porte.disabled)porte.checked=Boolean(b.config.porte_contexte);
+  const extension=form.elements.extension.checked;
+  for(const [k,n] of Object.entries({layers:'layers',width:'width',etages:'etages',experts:'experts',top_k:'top_k',partage:'partage',vocab:'vocab',contexte:'contexte'})){
+    const e=form.elements[k];
+    e.disabled=Boolean(reprise && (k!=='contexte'||!extension)||
+      greffe&&['width','top_k','partage','vocab'].includes(k)||
+      ajout&&['width','top_k','partage','vocab','contexte','etages'].includes(k));
+    if(e.disabled) { if(e.type==='checkbox')e.checked=b.config[n];else e.value=b.config[n]; }
+  }
+  if(reprise && extension && +form.elements.contexte.value <= b.config.contexte)
+    form.elements.contexte.value=Math.min(1048576,b.config.contexte*2);
+  form.elements.base.disabled=form.elements.mode.value==='nouveau';
+  const editeur=$('editeur-etages');
+  if(reprise)for(const k of dimensionsMoE)$(k).value=tailleMoE(b.config,k,0);
+  if(ajout){
+    const prefixe=profilsEtages(b.config), precedent=editeur.dataset.baseAjout===b.id?config():null;
+    if(prefixe.length<32){
+      form.elements.etages.value=prefixe.length+1;
+      const dernier=prefixe.at(-1);
+      afficherEditeurEtages(precedent||{
+        couches_etages:[...prefixe.map(p=>p.couches),dernier.couches],
+        experts_etages:[...prefixe.map(p=>p.experts),dernier.experts],
+        top_k_etages:[...prefixe.map(p=>p.top_k),dernier.top_k]
+      },false,prefixe);
+    }else{
+      $('profil-etages').value='pyramidal';
+      afficherEditeurEtages(b.config,true);
+    }
+    editeur.dataset.baseAjout=b.id;
+  }else if(greffe){
+    const c=config();
+    form.elements.contexte.value=Math.max(c.contexte,b.config.contexte);
+    afficherEditeurEtages(c,false,[profilsEtages(b.config)[0]]);
+  }else if(reprise){
+    $('profil-etages').value=b.config.couches_etages||b.config.experts_etages||b.config.top_k_etages||dimensionsMoE.some(k=>b.config[k]?.length>1)?'personnalise':'uniforme';
+    afficherEditeurEtages(b.config,true);
+  }else if(int4){
+    const arch=espacesPages[$('volume-pages').value]?.reprises[$('reprise-pages').value]?.config;
+    afficherEditeurEtages(arch,true);
+  }else if($('profil-etages').disabled||!$('editeur-etages').children.length){
+    afficherEditeurEtages(null);
+  }else{
+    form.elements.layers.disabled=form.elements.experts.disabled=form.elements.top_k.disabled=$('profil-etages').value!=='uniforme';
+  }
+  if(int4){
+    for(const k of ['layers','width','etages','experts','top_k','partage','vocab','contexte','porte_contexte'])form.elements[k].disabled=true;
+    $('profil-etages').disabled=true;
+    for(const e of editeur.querySelectorAll('input'))e.disabled=true;
+  }
+  if(!ajout)delete editeur.dataset.baseAjout;
+  actualiserEtagesActifs();
+}
+
+function actualiserEtagesActifs(){
+  const choix=$('etage-actif'), precedent=choix.value;
+  const nombre=Number(form.elements.etages.value);
+  const pagine=$('stockage').value!=='standard';
+  const options=[new Option(pagine?'Tous les étages · par paquet':'Tous les étages simultanés (standard)',-1)];
+  if(pagine&&$('reprise-pages').value&&nombre<32&&+form.elements.layers.value<128)
+    options.push(new Option('Ajouter E'+nombre+' · geler la base','ajout-int4'));
+  const greffe=form.elements.mode.value==='greffe';
+  const base=catalog.find(m=>m.id===form.elements.base.value);
+  choix.disabled=form.elements.mode.value==='ajouter_etage';
+  if(choix.disabled&&base&&base.config.etages<32){
+    choix.replaceChildren(new Option('Séquentiel · nouvel étage E'+(nombre-1),nombre-1));
+    choix.value=String(nombre-1);
+    return;
+  }
+  if(form.elements.mode.value==='resume'&&nombre>1&&base&&base.type!=='Fine-tuné'&&!base.config.vision&&base.checkpoint!=='manifest.json'){
+    options.push(new Option('Cycle automatique E0 → E'+(nombre-1),'cycle'));
+    options.push(new Option('Cycle automatique E0 → E'+(nombre-1)+' · mêmes lots','cycle-rejeu'));
+  }
+  if(nombre>1&&base&&!base.config.vision&&base.checkpoint!=='manifest.json'&&
+     (form.elements.mode.value==='finetune'||form.elements.mode.value==='resume'&&base.type==='Fine-tuné')){
+    options.push(new Option('Cycle SFT automatique E0 → E'+(nombre-1)+' · mêmes lots','cycle-sft'));
+  }
+  for(let i=0;i<nombre;i++){
+    const option=new Option('Séquentiel · Étage '+i,i);
+    option.disabled=greffe&&i>1||pagine&&!$('reprise-pages').value&&i>0;
+    options.push(option);
+  }
+  choix.replaceChildren(...options);
+  choix.value=options.some(o=>o.value===precedent&&!o.disabled)?precedent:'-1';
+}
+function parametresTexte(c){
+  const d=c.width;
+  const profils=profilsEtages(c).map(({couches,experts:e,top_k,largeurs_experts,largeurs_partages})=>{
+    const h=e&&largeurs_experts||3*d,q=largeurs_partages||2*d,wExpert=(2*d+1)*h+d;
+    const partage=e&&c.partage?(2*d+1)*q+d:0;
+    const tetes=d>=256&&d%64===0?d/64:4;
+    const gain=2*(d+1)*(d/tetes)*(tetes-(c.attention_config?.kv_heads||tetes));
+    const commun=4*d*d+8*d-gain+(e?(d+1)*e:0)+partage;
+    return {couches,experts:e,top_k,h,q,wExpert,partage,poids:couches*(commun+wExpert*(e||1))+2*d,
+      actifs:couches*(commun+wExpert*(e?Math.min(e,top_k):1))};
+  });
+  const portes=c.porte_contexte?Math.max(0,c.etages-1):0;
+  return {profils,total:portes+c.vocab*d+profils.reduce((s,p)=>s+p.poids,0),
+    actifs:portes+c.vocab*d+2*d+profils.reduce((s,p)=>s+p.actifs,0)};
+}
+const champsArchitecture = ['etages','width','partage','vocab','contexte'];
+function memeArchitecture(a,b){
+  return Boolean(b&&champsArchitecture.every(k=>a[k]===b[k])&&
+    JSON.stringify(profilsEtages(a))===JSON.stringify(profilsEtages(b)));
+}
+
+function comparaisonPretrain(c, actifs){
+  if(c.mode!=='nouveau' || c.vision || !presets.syncro160_pre || !presets.syncro420_pre)return null;
+  const actifs420=parametresTexte(presets.syncro420_pre).actifs;
+  if(memeArchitecture(c,presets.syncro160_pre))
+    return {reference:actifs420/actifs,autre:actifs420/actifs,nom:'Syncro-420M-FR'};
+  if(memeArchitecture(c,presets.syncro420_pre))
+    return {reference:1,autre:parametresTexte(presets.syncro160_pre).actifs/actifs,nom:'Syncro-160M-FR'};
+  return null;
+}
+
+function debitPrevisionnel(facteur=1){
+  const saisie=Number($('reference').value);
+  if(saisie>0)return {min:saisie,max:saisie,origine:'débit saisi'};
+  const mesure=assistantGuide?.mesure(config());
+  if(mesure?.debit)return {min:mesure.debit,max:mesure.debit,origine:'sonde synthétique · hors validation'};
+  const vitesse=telemetrie?.run?.actif ? telemetrie.run.vitesse : null;
+  if(vitesse>0)return {min:vitesse,max:vitesse,origine:'mesure du run suivi'};
+  const origine=facteur===1?'scénarios de débit · non mesurés':'projection depuis le 420M · non mesurée';
+  return {min:5000*facteur,max:10000*facteur,origine};
+}
+
+function dureePrevisionnelle(secondes){
+  return secondes>=86400 ? n(secondes/86400)+' j' : temps(secondes);
+}
+
+function fourchette(min,max,formater){
+  return min===max ? formater(min) : formater(min)+' à '+formater(max);
+}
+
+let espacesPages={};
+function actualiserEspaces(){return chargerModeles();}
+function afficherVolumes(){
+  const volume=$('volume-pages'),avant=volume.value;
+  htmlSiChange(volume,Object.keys(espacesPages).map(k=>'<option value="'+esc(k)+'">'+(k==='studio'?'Studio':'Dossier personnel')+'</option>').join(''));
+  if(espacesPages[avant])volume.value=avant;
+  remplirReprises();
+}
+function remplirReprises(){
+  const espace=espacesPages[$('volume-pages').value];
+  const el=$('reprise-pages'),avant=el.value;
+  const reprise=espace?.reprises[avant];
+  $('reprise-annuler').hidden=!avant;
+  texteSiChange($('reprise-repere'),avant?avant+' · '+(reprise?'pas '+n(reprise.step):'checkpoint indisponible'):'Poids neufs · pour reprendre, choisis Reprise puis une base [INT4].');
+  texteSiChange($('chemin-pages'),espace?espace.chemin+' · '+gio(espace.libre)+' libres':'Volume à vérifier');
+  estimer();
+}
+$('relire-pages').onclick=()=>actualiserEspaces().catch(message);
+function annulerPages(){
+  if($('reprise-pages').value){
+    $('reprise-pages').value='';$('base').value='';
+    form.elements.mode.value='nouveau';appliquerBase();
+  }
+  remplirReprises();
+}
+$('reprise-annuler').onclick=annulerPages;
+$('volume-pages').onchange=annulerPages;
+$('reprise-pages').onchange=()=>{
+  const choix=espacesPages[$('volume-pages').value]?.reprises[$('reprise-pages').value];
+  for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
+  if(!choix)return;
+  preparerParcours(choix);
+  const dernier=profilsEtages(choix.config).at(-1);
+  for(const [k,v] of Object.entries({couches:dernier.couches,experts:dernier.experts,top_k:dernier.top_k,specialiste:dernier.largeurs_experts,partage:dernier.largeurs_partages}))$('aj-'+k).value=v;
+  $('joint-int4').value='0';
+  const idBase=espacesPages[$('volume-pages').value].chemin.replace(/\/$/,'')+'/'+$('reprise-pages').value;
+  const source=choix.source||{},valeurs={...choix.config,collectif:choix.collectif,atelier_corpus:source.atelier_corpus,extension:false,geler_llm:false,mode:'resume',base:idBase,reprise_pages:$('reprise-pages').value,offload:false,compile:false,vision:false,workers:'',etage_actif:-1,kernels:config().kernels};
+  for(const k of ['train_file','val_file','hf_dataset','hf_config','hf_split','text_field','hf_rows','data'])
+    if(typeof source[k]==='string')valeurs[k]=source[k]==='None'?'':source[k];
+  if(valeurs.hf_dataset||valeurs.train_file)valeurs.data='';
+  valeurs.streaming=source.streaming==='True';
+  regler(valeurs);
+};
+$('stockage').onchange=()=>{actualiserEtagesActifs();if($('stockage').value==='standard')annulerPages();else if($('stockage').value!=='standard')actualiserEspaces().catch(message);};
+function correctionsPages(c){
+  const erreurs=[],f=form.elements;
+  if(c.profondeur!==1&&(c.workers.trim()||c.offload||c.vision||c.etage_actif!==-1||c.cycle_etages||c.construction_int4||c.parcours_int4))
+    erreurs.push(['Gradient partagé · choisis tous les étages simultanés en texte local, sans offload classique, croissance ni parcours segmenté.', $('profondeur')]);
+  if(c.stockage==='standard')return erreurs;
+  if($('etage-actif').value==='ajout-int4'&&!c.construction_int4?.ajout)erreurs.push(['Resélectionne le checkpoint INT4 de départ.',$('base')]);
+  if(c.construction_int4){
+    const p=c.construction_int4;
+    if(!contexteHote.construction_int4)erreurs.push(['Redémarre le serveur Studio pour activer la construction progressive INT4.',$('etage-actif')]);
+    if(c.layers>128||c.etages>32)erreurs.push(['Réduis les couches ajoutées. Limite de 128 couches et 32 étages.',$('aj-couches')]);
+    if(p.ajout&&p.ajout.top_k>p.ajout.experts)erreurs.push(['Le Top-K dépasse le nombre d’experts du nouvel étage.',$('aj-top_k')]);
+    if(p.joint>Math.min(...(c.paliers?.map(x=>x.pas)||[c.pas])))erreurs.push(['Réduis la consolidation au nombre de pas du plus petit palier.',$('pas-joint-int4')]);
+  }
+  if(c.parcours_int4){
+    const p=c.parcours_int4;
+    if(!contexteHote.progression_int4)erreurs.push(['Redémarre le serveur Studio pour activer le parcours INT4.',$('long-actif')]);
+    if(p.fenetres.some(x=>!Number.isInteger(x)||x<=0)||p.distantes.some(x=>!Number.isInteger(x)||x<0))
+      erreurs.push(['Contexte long · indique une fenêtre positive et un nombre de pages positif ou nul par étage.',$('fenetres')]);
+    if(p.lots.some(x=>x>espacesPages[c.volume_pages].reprises[c.reprise_pages].config.batch))
+      erreurs.push(['Budget · réduis le batch au maximum de la base ou choisis Automatique.',$('long-auto')]);
+  }else if(espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.progression)
+    erreurs.push(['Ce checkpoint utilise la lecture segmentée. Active le parcours INT4.',$('long-actif')]);
+  if(c.reprise_pages&&!espacesPages[c.volume_pages]?.reprises[c.reprise_pages])erreurs.push(['Checkpoint INT4 indisponible. Choisis une autre reprise dans le catalogue.', $('models')]);
+  if('distant' in contexteHote&&contexteHote.objectifs_multiples&&!contexteHote.pages_profils)
+    erreurs.push(['Le serveur Studio ouvert utilise une ancienne version. Garde tes dimensions et redémarre le serveur pour utiliser les profils personnalisés et la cadence de sauvegarde en RAM.']);
+  if(c.mode!=='nouveau')erreurs.push(['Architecture · choisis Nouveau modèle. Pour continuer un modèle INT4, choisis ensuite un INT4 en haut et clique sur Reprendre.',f.mode]);
+  if(c.workers.trim())erreurs.push(['Architecture · vide le champ Workers distants.',f.workers]);
+  if(c.etage_actif!==-1||c.cycle_etages||c.cycle_sft_passages!=null)
+    erreurs.push(['Architecture · sélectionne Tous les étages simultanés (standard). Le moteur paginé gère lui-même la rotation.',f.etage_actif]);
+  for(const k of ['compile','offload','geler_llm','vision'])if(c[k])
+    erreurs.push(['Performance · décoche « '+options[k][0]+' ».'+(k==='offload'?' Le stockage INT4 gère déjà les transferts.':''),f[k]]);
+  if(c.experts_etages){
+    profilsEtages(c).forEach((p,i)=>{
+      if(p.experts<1||p.top_k>p.experts)erreurs.push(['Architecture · étage '+i+' · règle Experts sur au moins '+p.top_k+' pour conserver ce Top-K.',$('editeur-etages').children[i]?.querySelector('[data-profil=experts_etages]')]);
+    });
+  }else if(c.experts<1||c.top_k>c.experts)erreurs.push(['Architecture · règle Experts MoE sur au moins '+c.top_k+' pour conserver ce Top-K.',f.experts]);
+  return erreurs;
+}
+function afficherCorrectionsPages(c){
+  const bloc=$('corrections-pages'),liste=correctionsPages(c);
+  bloc.hidden=!liste.length;
+  if(!liste.length)return;
+  htmlSiChange(bloc,'<b>Avant de lancer</b>'+liste.map(([texte,champ],i)=>
+    '<p>'+esc(texte)+(champ?' <button class="subtle" type="button" data-correction="'+i+'">Voir le réglage</button>':'')+'</p>').join(''));
+  bloc.onclick=e=>{
+    const champ=liste[e.target.dataset.correction]?.[1];
+    if(!champ)return;
+    allerEtape(Number(champ.closest('[data-etape]').dataset.etape),false);
+    for(let d=champ.closest('details');d;d=d.parentElement.closest('details'))d.open=true;
+    champ.scrollIntoView({block:'center'});
+    champ.focus({preventScroll:true});
+  };
+}
+function jauges(c,m,gpu,disque,besoin){
+  const ram=telemetrie?.ressources?.ram?.libre;
+  const ligne=(nom,v,libre)=>{
+    const pct=libre?Math.min(100,100*v/libre):0;
+    return '<div class="ligne-jauge"><span>'+nom+'</span><b>'+gio(v)+' / '+gio(libre)+'</b></div><div class="meter"><div class="'+(pct>85?'limite':'')+'" style="width:'+pct+'%"></div></div>';
+  };
+  const pagine=c.stockage!=='standard';
+  $('cadence-ram').hidden=form.elements.sauvegarde_minutes.disabled=c.stockage!=='ram';
+  $('cadence-disque').hidden=c.stockage!=='disque';
+  const pic=pagine&&espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.pic;
+  const cible=cibleAux(c.device),aux=telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===cible);
+  texteSiChange($('gpu-role'),(contexteHote?.gpu_aux?'':'Redémarre le Studio pour activer le calcul auxiliaire. ')+'Entraînement · '+c.device+'  /  Assistance · '+(aux?aux.nom:'CPU')+(choixAux()===c.device&&c.device!=='cpu'?' · choisis une carte distincte':''));
+  texteSiChange($('aux-plan'),aux?'Calcul auxiliaire · '+aux.nom+' · '+gio(aux.libre)+' libres, hors budget d’entraînement':'Calcul auxiliaire · CPU');
+  htmlSiChange($('jauges'),(gpu?ligne(pagine?'VRAM · budget à 90 %':'VRAM',m.vram,gpu.libre*(pagine ? .90 : 1)):'')+
+    ligne(pagine?'RAM estimée':'RAM · relais et poids déchargés',m.relaisRam+m.residentCpu,ram)+ligne('Disque',besoin,disque)+
+    '<p class="hint">Prévision / espace libre · hors corpus et système.'+(pic?' Pic GPU mesuré au checkpoint sélectionné · '+gio(pic):'')+'</p>');
+  $('reglages-pages').hidden=$('kernel-pages').hidden=$('faisabilite-pages').hidden=!pagine;
+  for(const k of ['experts','pages'])document.querySelector('[data-kernel="'+k+'"]').disabled=pagine;
+  form.elements.moteur.closest('details').hidden=pagine;
+  $('impact-controleur').closest('.pli').hidden=false;
+  if(pagine)$('hors-cycle').hidden=true;
+  if(pagine)htmlSiChange($('schema-pages'),'<span>'+gio(besoin)+' disque</span><i>→</i><span>'+gio(m.residentCpu+m.relaisRam)+' RAM</span><i>→</i><span class="actuel">'+n(c.tranche)+' experts / tranche</span>');
+}
+function configurerConstruction(c){
+  if(c.stockage==='standard')return;
+  const choix=$('etage-actif').value, ajout=choix==='ajout-int4';
+  if(!ajout&&!(c.etage_actif>=0))return;
+  const base=espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.config;
+  if(ajout&&!base)return;
+  const actif=ajout?base.etages:c.etage_actif;
+  const joint=actif>0?($('joint-int4').value==='manuel'?+$('pas-joint-int4').value:+$('joint-int4').value):0;
+  c.construction_int4={actif,joint};
+  c.etage_actif=-1;
+  if(!base)return;
+  const batch=c.batch,a=c.attention_config;
+  Object.assign(c,base,{batch,attention_config:$('long-actif').checked?a:base.attention_config||{}});
+  if(!ajout)return;
+  const p=profilsEtages(base),v={};
+  for(const k of ['couches','experts','top_k','specialiste','partage'])v[k]=+$('aj-'+k).value;
+  c.construction_int4.ajout=v;
+  c.layers+=v.couches;c.etages++;
+  c.experts=Math.max(c.experts,v.experts);
+  for(const [cle,champ,nouveau] of [['couches_etages','couches','couches'],['experts_etages','experts','experts'],
+    ['top_k_etages','top_k','top_k'],['largeurs_experts','largeurs_experts','specialiste'],['largeurs_partages','largeurs_partages','partage']])
+    c[cle]=[...p.map(x=>x[champ]),v[nouveau]];
+}
+$('creer-e0').onclick=()=>{
+  const c=config(),p=profilsEtages(c)[0];
+  if(c.etages>1){
+    form.elements.layers.value=p.couches;form.elements.experts.value=p.experts;form.elements.top_k.value=p.top_k;
+    for(const k of dimensionsMoE)$(k).value=p[k];
+  }
+  form.elements.etages.value=1;
+  $('profil-etages').value='uniforme';afficherEditeurEtages(null);
+  actualiserEtagesActifs();$('etage-actif').value='0';estimer();
+};
+$('ajouter-int4').onclick=()=>{
+  actualiserEtagesActifs();if([...$('etage-actif').options].some(o=>o.value==='ajout-int4'))$('etage-actif').value='ajout-int4';estimer();
+};
+function intervalleCroissance(etages){
+  return +$('croissance-intervalle').value||(etages===1?250:10);
+}
+function avisCroissance(m){
+  const taille=intervalleCroissance(m.etages), patience=+$('croissance-patience').value;
+  const marge=+$('croissance-marge').value, limite=+$('croissance-limite').value;
+  const points=m.series[taille].slice(-patience-1);
+  const gains=points.slice(1).map((p,i)=>100*(points[i].perte-p.perte)/Math.max(1e-12,points[i].perte));
+  const recent=m.dernier, faibles=100*recent.faibles/m.experts;
+  let avis;
+  if(gains.length<patience)avis='Continuer à mesurer · '+gains.length+' / '+patience+' intervalles disponibles.';
+  else if(gains.at(-1)<-marge||recent.perte>points.at(-1).perte*(1+marge/100))
+    avis='Perte en hausse · vérifier les données et le taux d’apprentissage avant tout ajout.';
+  else if(gains.at(-1)>marge||recent.perte<points.at(-1).perte*(1-marge/100))
+    avis='La prédiction progresse encore · continuer à cette taille.';
+  else if(!gains.every(g=>Math.abs(g)<=marge))avis='Évolution encore irrégulière · attendre un plateau confirmé.';
+  else if(m.routes<20*m.experts)avis='Trop peu de sélections pour juger le routage · élargir le lot témoin avant de conclure.';
+  else if(faibles>limite)avis='Plateau et routage déséquilibré · examiner les experts et le corpus avant d’agrandir.';
+  else if(m.etages>=7)avis='Plateau au palier 7 · comparer les checkpoints avant de prolonger le parcours.';
+  else avis='Plateau possible · tester E'+m.etages+' si les récits stagnent aussi. Comparer à une poursuite à taille égale sur le même budget.';
+  return {avis,points,gains,taille};
+}
+function afficherCroissance(m){
+  $('croissance-direct').hidden=!m;
+  if(!m)return;
+  const {avis,points,gains,taille}=avisCroissance(m), d=m.dernier;
+  const ligne=points.map((p,i)=>'<span title="'+n(p.tokens)+' tokens">'+p.perte.toFixed(4)+(i?' ('+n(gains[i-1])+' %)':'')+'</span>').join(' → ');
+  htmlSiChange($('croissance-bilan'),'<strong>'+esc(avis)+'</strong><p>Dernier témoin · E'+(m.etages-1)+' · pas '+n(d.pas)+' · '+n(d.tokens)+' tokens lus · perte '+d.perte.toFixed(4)+' · '+d.faibles+' / '+m.experts+' experts peu sollicités sur '+n(m.routes)+' sélections.</p><p>Jalons de '+taille+' M · perte et gain relatif (positif si la perte baisse)</p>'+ligne);
+}
+for(const el of $('croissance-direct').querySelectorAll('select')){
+  const cle='syncro.'+el.id;
+  const choix=localStorage.getItem(cle);
+  if([...el.options].some(o=>o.value===choix))el.value=choix;
+  el.onchange=()=>{localStorage.setItem(cle,el.value);afficherCourbes(telemetrie?.run);estimer();};
+}
+
+function compatible3060(c){
+  const p=presets?.moe_3060_7b;
+  return !!(p&&c&&c.etages>=1&&c.etages<=7&&c.stockage!=='standard'&&
+    [16384,32768,65536].includes(c.vocab)&&['width','contexte','partage','tranche'].every(k=>c[k]===p[k])&&
+    profilsEtages(c).every(e=>e.couches===p.layers&&e.experts===p.experts&&e.top_k===p.top_k&&
+      dimensionsMoE.every(k=>e[k]===p[k][0])));
+}
+function preparerPhase3060(ajout){
+  const base=espacesPages[$('volume-pages').value]?.reprises[$('reprise-pages').value]?.config;
+  if(!compatible3060(base)||$('long-actif').checked||(ajout&&base.etages>=7))return;
+  const p=presets.moe_3060_7b;
+  if(ajout){
+    const dernier=profilsEtages(base).at(-1);
+    for(const [cle,val] of Object.entries({couches:dernier.couches,experts:dernier.experts,top_k:dernier.top_k,
+      specialiste:dernier.largeurs_experts,partage:dernier.largeurs_partages}))$('aj-'+cle).value=val;
+    $('joint-int4').value='-1';
+  }
+  $('profondeur').value='-1';
+  $('placement-global').value='auto';
+  // L’ajout gère déjà le gel. Garder le flux et le curseur du checkpoint.
+  efficacite.restaurer(!ajout&&base.etages>=2?{ciblage:'auto',patience:3,gain:.005}:null);
+  reglerKernels(p.kernels);
+  regler({stockage:p.stockage,etage_actif:ajout?'ajout-int4':-1,checkpointing:true,
+    cache_mio:p.cache_mio,anticiper:true,prefetch:true,refresh:p.refresh,report:p.report,
+    sauvegarde_minutes:p.sauvegarde_minutes,lr_auto:true,batch:p.batch,pas:Math.ceil((ajout?100e6:10e6)/(p.batch*p.contexte)),
+    auxiliaire:0,rotation:false,collectif:null,controleur_auto:false});
+}
+$('suite-3060').onclick=()=>preparerPhase3060(true);
+$('global-3060').onclick=()=>preparerPhase3060(false);
+function afficherParcours3060(c){
+  const base=espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.config;
+  const visible=!c.parcours_int4&&compatible3060(c)&&(!c.reprise_pages||compatible3060(base));
+  $('parcours-3060').hidden=!visible;
+  if(!visible)return;
+  const p=presets.moe_3060_7b;
+  const mesures=espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.croissance;
+  texteSiChange($('avis-3060'),base?(mesures?avisCroissance(mesures).avis:'Aucun relevé comparable sur cette sauvegarde. Consulte la télémétrie avant de décider.'):'Le premier budget couvre E0 seul. Chaque ajout propose ensuite 100 M de tokens et chaque passe globale 10 M.');
+  const ligne=Array.from({length:7},(_,i)=>{
+    const total=parametresTexte({...p,vocab:c.vocab,etages:i+1,layers:p.layers*(i+1)}).total;
+    const texte='E'+i+' · '+n(total/1e9)+' B';
+    return i+1===c.etages?'<b>'+texte+'</b>':texte;
+  });
+  htmlSiChange($('paliers-3060'),ligne.join(' → '));
+  $('suite-3060').hidden=!base||base.etages>=7||!!c.construction_int4?.ajout;
+  $('global-3060').hidden=!base||base.etages<2||!!c.construction_int4?.ajout;
+  if(base)texteSiChange($('suite-3060'),'Préparer E'+base.etages+' · +100 M tokens');
+  texteSiChange($('conseil-3060'),!base?'Seul E0 sera créé. Sélectionne ensuite sa sauvegarde INT4 en Reprise.':
+    c.construction_int4?.ajout?'Après cet ajout, reprends le nouveau checkpoint pour corriger tous les étages ensemble.':
+    base.etages===1?'Prépare E1 après validation de E0. Le bouton règle la consolidation automatique et le recalcul des activations pour garder une marge en VRAM.':
+    'Le bouton de passe globale prépare environ 10 M de tokens. Après 3 variations consécutives de la perte d’un étage dans une marge de 0,5 %, le ciblage peut le geler, en commençant par E0. Une hausse de la perte finale supérieure à 0,5 % réactive tous les étages. Réglable dans Budget.');
+}
+function afficherConstruction(c,estimations,gpu,profils){
+  const pagine=c.stockage!=='standard',plan=c.construction_int4,ajout=plan?.ajout;
+  $('construction-pages').hidden=!pagine;
+  afficherParcours3060(c);
+  $('nouvel-int4').hidden=$('nouvel-int4').disabled=!ajout;
+  $('coordination-int4').hidden=!(plan?.actif>0);
+  $('manuel-int4').hidden=$('pas-joint-int4').disabled=!(plan?.actif>0&&$('joint-int4').value==='manuel');
+  $('pas-joint-int4').max=Math.min(...(c.paliers?.map(x=>x.pas)||[c.pas]));
+  if(!pagine)return;
+  $('creer-e0').hidden=!!c.reprise_pages||c.etages===1;
+  $('ajouter-int4').hidden=!c.reprise_pages||!!ajout||c.etages>=32||c.layers>=128;
+  $('aj-partage').closest('label').hidden=!c.partage;
+  texteSiChange($('construction-explication'),!c.reprise_pages?
+    (c.etages===1?'E0 sera autonome. Après sa sauvegarde, sélectionne-le en Reprise pour ajouter E1.':'Pour créer une base autonome, commence avec un seul étage. Le bouton conserve le profil de E0.'):
+    ajout?'E'+plan.actif+' apprend à partir des sorties de la base. Le nouveau modèle aura '+n(c.layers)+' couches. Pour annuler, sélectionne Tous les étages.':
+    'Dans le mode d’exécution, choisis un étage à entraîner seul ou ajoute un nouvel étage. Les autres modèles du catalogue restent disponibles.');
+  htmlSiChange($('schema-construction'),profils.map((p,i)=>'<div class="guide"><b>E'+i+' · '+(!plan||i===plan.actif?'apprend':plan.joint&&i===plan.actif-1?'gelé puis conjoint':'gelé')+'</b><br>'+n(p.couches)+' couches · '+n(p.experts)+' experts<br>'+n(p.poids)+' paramètres</div>').join(''));
+  const joint=plan?.joint;
+  const pic=Math.max(...estimations.map(x=>x.paire||0));
+  const conseil=$('batch-paire');
+  conseil.hidden=true;
+  if(joint&&gpu&&pic>gpu.libre*.85&&!c.paliers){
+    for(let b=Math.floor(c.batch/2);b>0;b=Math.floor(b/2)){
+      const essai=memoirePages({...c,batch:b},profils);
+      if(essai.paire<=gpu.libre*.85&&essai.vram<=gpu.libre*.90){
+        conseil.hidden=false;
+        texteSiChange(conseil,'Passer au batch '+n(b)+' · paire estimée à '+gio(essai.paire));
+        conseil.onclick=()=>{form.elements.batch.value=b;estimer();};
+        break;
+      }
+    }
+  }
+  const cout=joint?' Pic estimé pour la paire '+gio(pic)+'. '+(gpu&&pic>gpu.libre*.85?
+    (joint===-1?'Marge insuffisante sur au moins un palier. La paire y sera ignorée.':'Réduis le batch ou désactive la consolidation avant de lancer.'):''):'';
+  const pas=c.paliers?.map(x=>x.pas)||[c.pas];
+  const duree=joint===-1?pas.reduce((s,v)=>s+pasConsolidation(v),0):joint*pas.length;
+  texteSiChange($('impact-int4'),plan?
+    (c.reprise_pages?'Nouveau dossier · base préservée. ':'')+
+    (plan.actif===0?'E0 et le vocabulaire apprennent. '+(c.etages>1&&!c.reprise_pages?'Les étages supérieurs restent aléatoires. ':''):'Vocabulaire gelé. ')+
+    (joint?n(duree)+' pas conjoints prévus sur '+n(c.pas)+' avec E'+(plan.actif-1)+'.'+cout:'Aucun pas conjoint.'):
+    'Chaque étage apprend avec sa propre perte, l’un après l’autre sur le même paquet.'+(c.reprise_pages&&!c.paliers?' Reprise dans le dossier sélectionné.':''));
+}
+
+function memoireLongue(c,profils){
+  const a=c.attention_config,d=c.width,b=c.batch,t=c.contexte,h=d>=256&&d%64===0?d/64:4;
+  const kv=a.kv_heads||h,p=a.page,u=d/h,s=Math.min(t,c.parcours_int4.segment);
+  let gpu=0,ram=0,travail=0;
+  profils.forEach(({couches:l},i)=>{
+    const f=a.fenetres[i]??a.fenetres.at(-1),r=a.distantes[i]??a.distantes.at(-1);
+    const local=Math.min(t,f+2*p),span=Math.min(t,local+r*p);
+    gpu+=l*b*local*kv*u*8;
+    if(r){ram+=l*b*t*kv*(u+8);gpu+=l*b*Math.ceil(t/p)*u*8;}
+    travail=Math.max(travail,b*l*(8*kv*u*span*Math.ceil(s/p)+4*h*s*span));
+  });
+  if(c.parcours_int4.deport)ram+=travail+b*s*d*32*Math.max(...profils.map(p=>p.couches));
+  return {gpu:gpu+travail,ram};
+}
+function preparerParcours(m){
+  const cible=$('long-cible'), debut=m.config.contexte;
+  cible.replaceChildren(new Option('Retravailler '+n(debut),debut));
+  let t=debut;
+  while(t<1048576){
+    t=Math.min(t*2,1048576);
+    cible.add(new Option(n(t)+' tokens'+(t===1048576?' · 1 M':''),t));
+  }
+  cible.selectedIndex=m.progression?.position<m.progression?.palier?0:Math.min(1,cible.length-1);
+  $('long-actif').checked=!!m.progression;
+  $('long-segment').value=String(m.progression?.segment||512);
+}
+function planifierLong(c){
+  const m=c.stockage!=='standard'&&espacesPages[c.volume_pages]?.reprises[c.reprise_pages];
+  if(!m||!$('long-actif').checked)return;
+  const base=m.config,initial=base.attention_config||{},a=c.attention_config;
+  const cible=Math.max(base.contexte,+$('long-cible').value),segment=+$('long-segment').value;
+  const tours=Math.max(1,Math.min(10000,+$('long-tours').value||1));
+  const opt=c.parcours_int4={cible,segment,tours,auto:$('long-auto').value==='auto',deport:$('long-deport').checked,
+    exposant:+$('long-rope').value,sonde:$('long-sonde').checked,seuil:$('long-sonde').checked&&$('long-seuil').checked,
+    fenetres:a.fenetres?.length?a.fenetres:Array.from({length:base.etages},(_,i)=>Math.min(4096,1024*2**i)),
+    distantes:a.distantes?.length?a.distantes:[0],page:a.page||256,lots:[]};
+  const batch=c.batch;
+  Object.assign(c,c.construction_int4?{}:base,{extension:false,contexte:cible,attention_config:{...initial,fenetres:opt.fenetres,
+    distantes:opt.distantes,page:opt.page,cpu:true,bits:4}});
+  const gpu=c.device==='cpu'?null:telemetrie?.ressources?.gpu?.find(g=>g.index===Number(c.device.split(':')[1]||0));
+  const ram=telemetrie?.ressources?.ram?.libre,profils=parametresTexte(c).profils;
+  const lignes=[];
+  let t=base.contexte;
+  do{
+    t=Math.min(cible,t*2);
+    const facteur=(initial.facteur||1)*(t/base.contexte)**opt.exposant;
+    const pas=Math.ceil(t/segment);
+    let b=opt.auto?Math.max(1,Math.min(8,base.batch,Math.floor(base.batch*base.contexte/t))):batch;
+    let mem,ok;
+    do{
+      mem=memoirePages({...c,contexte:t,batch:b,refresh:Math.min(c.refresh,pas),pas},profils);
+      ok=(!gpu||(mem.vram<=gpu.libre*.90&&(!mem.paire||mem.paire<=gpu.libre*.85||c.construction_int4.joint===-1&&b===1)))&&(!ram||mem.residentCpu+mem.relaisRam<=ram*.82);
+      if(ok||b<=1||!opt.auto)break;
+      b=Math.floor(b/2);
+    }while(true);
+    opt.lots.push(b);
+    lignes.push({t,b,facteur,pas:pas*tours,mem,ok,paquets:Math.ceil(pas/Math.max(1,c.refresh))*tours});
+  }while(t<cible);
+  c.pas=lignes.reduce((s,x)=>s+x.pas,0);
+  c.batch=lignes.at(-1).b;
+  c.attention_config.facteur=lignes.at(-1).facteur;
+  Object.defineProperty(c,'paliers',{value:lignes});
+}
+function afficherLong(c){
+  const m=c.stockage!=='standard'&&espacesPages[c.volume_pages]?.reprises[c.reprise_pages];
+  $('extension-pages').hidden=!m;
+  const p=c.parcours_int4;
+  $('long-options').hidden=!p;
+  $('long-seuil').disabled=!$('long-sonde').checked;
+  $('long-tours').disabled=!p;
+  for(const id of ['facteur','bases','bits','cpu'])$(id).closest('label').hidden=!!p;
+  form.elements.extension.closest('label').hidden=!!m;
+  if(!m)return;
+  const dernier=m.progression?.mesures?.at(-1);
+  texteSiChange($('long-base'),'Base · '+n(m.config.contexte)+' tokens'+(m.progression?' · dernier parcours '+n(m.progression.position)+' / '+n(m.progression.palier):'')+
+    (dernier?' · rappel à '+n(dernier.palier)+' tokens · '+(dernier.etat||dernier.succes+'/2'):''));
+  if(!p)return;
+  const lignes=c.paliers,libre=telemetrie?.ressources?.gpu?.some(g=>g.index===Number(c.device.split(':')[1]||0));
+  texteSiChange($('long-schema'),n(p.cible)+' tokens → '+n(Math.ceil(p.cible/p.segment))+' segments par séquence → '+n(c.pas)+' pas au total. '+Array.from({length:c.etages},(_,i)=>
+    'E'+i+' · '+n(p.fenetres[i]??p.fenetres.at(-1))+' récents + '+n(p.distantes[i]??p.distantes.at(-1))+' × '+n(p.page)+' distants').join(' / '));
+  htmlSiChange($('long-plan'),'<div class="kernel-scroll"><table><thead><tr><th>Contexte</th><th>RoPE</th><th>Batch</th><th>Pas</th><th>VRAM</th><th>RAM</th></tr></thead><tbody>'+
+    lignes.map(x=>'<tr><td>'+n(x.t)+'</td><td>×'+n(x.facteur)+'</td><td>'+n(x.b)+'</td><td>'+n(x.pas)+'</td><td>'+gio(x.mem.vram)+'</td><td>'+gio(x.mem.relaisRam+x.mem.residentCpu)+(x.ok?'':' ⚠')+'</td></tr>').join('')+
+    '</tbody></table></div><p>Estimations par palier, hors sonde et corpus. '+(!libre?'VRAM libre inconnue. ':'')+
+    (lignes.some(x=>!x.ok)?'⚠ Budget dépassé. Réduis le segment, les fenêtres ou le batch. ':'')+
+    'Le moteur vérifie la mémoire avant chaque palier. En automatique, il peut encore réduire le batch.</p>');
+}
+function ajouterJury(c,m){
+  if(!c.collectif?.continu)return m;
+  const cout=jury.reserve(c),taille=3*c.width*c.collectif.dimension+109;
+  if(c.device==='cpu')m.residentCpu+=cout;
+  else{
+    m.vram+=cout;
+    if(m.paire)m.paire+=2*cout;
+    m.vramEtages=m.vramEtages.map(x=>x+cout);
+  }
+  m.poidsCheckpoint+=4*taille;m.optimiseurCheckpoint+=8*taille;
+  return m;
+}
+function groupesGradient(c,n,rotation=0){
+  const d=Math.min(n,c.profondeur??1)||n,groupes=[];
+  if(!n)return groupes;
+  const debut=c.rotation&&d<n?rotation%d:0;
+  if(debut)groupes.push(Array.from({length:debut},(_,i)=>i));
+  for(let i=debut;i<n;i+=d)groupes.push(Array.from({length:Math.min(d,n-i)},(_,k)=>i+k));
+  return groupes;
+}
+const dessinerGradient=groupes=>groupes.map(g=>'<b style="display:inline-block;padding:6px 10px;margin:3px;background:#193941;color:#77ead7;border-radius:6px">'+g.map(i=>'E'+Number(i)).join(' ← ')+'</b>').join(' ');
+function picsGradient(c,etages,commun){
+  if(c.profondeur===1||!etages.length)return;
+  const base=etages.map(m=>m.vram);
+  for(let r=0;r<(c.rotation?etages.length:1);r++)for(const g of groupesGradient(c,etages.length,r)){
+    const pic=g.reduce((s,j)=>s+base[j]-commun,commun);
+    for(const i of g)if(pic>etages[i].vram){
+      etages[i].etage+=pic-etages[i].vram;
+      etages[i].vram=pic;
+    }
+  }
+}
+function globalInt4(c){
+  return c.stockage!=='standard'&&c.etages>1&&(c.profondeur===0||c.profondeur>=c.etages)&&!c.parcours_int4&&!c.construction_int4;
+}
+function repereMachine(gpu,ram,disque){
+  if(![gpu?.libre,ram,disque].every(Number.isFinite))
+    return 'Capacité MoE INT4 indisponible · mesures GPU, RAM et disque nécessaires';
+  // Architecture fixe, indépendante des profils et du formulaire. À profondeur
+  // donnée les coûts augmentent avec le nombre d’experts, placement imposé.
+  const reference={device:'cuda:'+gpu.index,width:1024,vocab:32768,contexte:1024,batch:1,
+    top_k:2,partage:true,largeurs_experts:[1472],largeurs_partages:[1024],
+    stockage:'disque',tranche:4,cache_mio:512,checkpointing:true,anticiper:true,
+    refresh:10,pas:100,profondeur:0,placement_global:'pagine'};
+  const maxEtages=Math.min(champs.etages[3],Math.floor(champs.layers[3]/4));
+  let meilleur=null,blocage='';
+  for(let etages=1;etages<=maxEtages;etages++){
+    let bas=reference.top_k,haut=champs.experts[3],limite='';
+    while(bas<=haut){
+      const experts=Math.floor((bas+haut)/2);
+      const c={...reference,experts,etages,layers:4*etages};
+      const {total,profils}=parametresTexte(c);
+      const m=memoirePages(c,profils);
+      const espace=2*(m.poidsCheckpoint+m.optimiseurCheckpoint)+(m.placement?.maxBloc??0);
+      const travail=m.residentCpu+m.relaisRam;
+      const manque=[m.vram>gpu.libre*.9&&'VRAM',travail>ram*.8&&'RAM',
+        espace>disque*.9&&'disque'].filter(Boolean).join(', ');
+      if(manque){
+        limite=manque;
+        haut=experts-1;
+      }else{
+        if(!meilleur||total>meilleur.params)
+          meilleur={params:total,etages,experts,espace,travail,vram:m.vram};
+        bas=experts+1;
+      }
+    }
+    if(etages===1)blocage=limite;
+    if(meilleur?.etages===etages)meilleur.limite=limite;
+  }
+  if(!meilleur)return 'MoE INT4 · aucune taille de référence ne tient actuellement · '+blocage;
+  const m=meilleur;
+  return gpu.nom+' · capacité estimée en MoE INT4 · '+tailleModele(m)+' de paramètres · '+
+    m.etages+' × 4 couches · '+m.experts+' experts par couche · VRAM '+gio(m.vram)+
+    ' · RAM '+gio(m.travail)+' · disque '+gio(m.espace)+
+    (m.limite?' · limite à cette profondeur : '+m.limite:' · plafond d’experts du Studio atteint');
+}
+function memoirePages(c,profils){
+  const longue=c.parcours_int4?memoireLongue(c,profils):{gpu:0,ram:0};
+  const d=c.width,table=c.vocab*d,tokens=c.batch*Math.min(c.contexte,c.parcours_int4?.segment??c.contexte);
+  let relaisRam=Math.min(c.refresh,c.pas)*tokens*d*12;
+  const logitsTranche=16*Math.min(1024,tokens)*c.vocab;
+  let fichier=table*12+2**24,poidsCheckpoint=table*4,maxBloc=0;
+  const etages=profils.map((p,i)=>{
+    const l=p.couches,e=p.experts??c.experts,h=p.h||c.largeurs_experts?.[0]||3*d,q=p.q||c.largeurs_partages?.[0]||2*d;
+    const un=Math.ceil(((2*d+1)*h+d)/128)*136;
+    const stable=4*d*d+20*d+e*(d+1)+(c.partage?(2*d+1)*q+d:0);
+    const bloc=l*(un*e+12*stable);
+    fichier+=bloc;maxBloc=Math.max(maxBloc,bloc);
+    poidsCheckpoint+=l*(un*e/2+4*stable);
+    const poids=4*(table+stable*l)+c.cache_mio*2**20,optimiseur=8*(table+stable*l);
+    const routes=tokens*((24*(p.top_k??c.top_k)+16*e)*(c.checkpointing?1:l)+(c.checkpointing?4*d*(l-1):0));
+    const temporaires=32*Math.min(2**22,tokens*Math.min(e,c.tranche)*Math.max(d,h));
+    const etage=longue.gpu+6*(table+stable*l)+un*Math.min(c.tranche,e)*36+logitsTranche+tokens*(72*d+8*h)*(c.checkpointing?1:l)+routes+temporaires;
+    return {i,poids,optimiseur,etage,vram:poids+optimiseur+etage};
+  });
+  const plan=c.construction_int4;
+  const paire=plan?.joint?etages[plan.actif-1].vram+etages[plan.actif].vram-18*table-c.cache_mio*2**20:0;
+  const libre=c.device==='cpu'?null:telemetrie?.ressources?.gpu?.find(g=>g.index===Number(c.device.split(':')[1]||0))?.libre;
+  const joint=paire>0&&(plan.joint!==-1||!libre||paire<=libre*.85);
+  if(plan)for(const m of etages)if(m.i!==plan.actif){
+    const economie=m.optimiseur-8*table;
+    m.optimiseur-=economie;m.vram-=economie;
+  }
+  const commun=18*table+c.cache_mio*2**20;
+  let profondeur=Math.min(c.profondeur??1,etages.length)||etages.length;
+  const travail=n=>longue.ram+maxBloc*((c.anticiper?3:2)+Number(joint)+n-1)+table*12;
+  let placement=null;
+  if(globalInt4(c)&&etages.length>1){
+    const o=c.efficacite;
+    const scores=o?.professeur?16*c.vocab*Math.min(o.positions,tokens/o.machines):0;
+    const juryGpu=scores+(c.collectif?.continu&&c.device!=='cpu'?jury.reserve(c):0);
+    const resident=etages.reduce((s,p)=>s+p.vram-commun,commun)+juryGpu;
+    const pagine=Math.max(...etages.map(p=>p.vram))+24*tokens*d+juryGpu;
+    const ram=telemetrie?.ressources?.ram?.libre;
+    const raison=libre!=null&&resident>libre*.90?'VRAM insuffisante en résident':
+      ram!=null&&travail(profondeur)+relaisRam>ram*.82?'RAM de travail insuffisante en résident':null;
+    const auto=!c.placement_global||c.placement_global==='auto';
+    const mode=auto?(raison?'pagine':'resident'):c.placement_global;
+    placement={mode,resident,pagine,maxBloc,octetsEtages:fichier-table*12-2**24,raison:auto?(raison||(libre==null&&c.device!=='cpu'?'VRAM à vérifier au lancement':'budget résident suffisant')):'choix manuel'};
+    if(mode==='pagine'){
+      profondeur=1;
+      relaisRam=4*tokens*d*etages.length;
+      for(const p of etages){p.vram+=24*tokens*d;p.etage+=24*tokens*d;}
+    }
+  }
+  if(placement?.mode!=='pagine')picsGradient(c,etages,commun);
+  const pic=etages.reduce((a,b)=>a.vram>b.vram?a:b);
+  const residentCpu=travail(profondeur)+(c.stockage==='ram'?fichier:0);
+  return ajouterJury(c,{...pic,placement,paire,vram:joint?Math.max(pic.vram,paire):pic.vram,logitsTranche,relaisRam,residentCpu,poidsCheckpoint,optimiseurCheckpoint:fichier-poidsCheckpoint,
+    surcoutAttention:c.parcours_int4?0:4*c.batch*c.contexte**2*Math.max(4,d/64),vramEtages:etages.map(p=>p.vram)});
+}
+
+function memoireEntrainement(c,profils,params,projection){
+  if(c.stockage&&c.stockage!=='standard')return memoirePages(c,profils);
+  const d=c.width, tokens=c.batch*c.contexte, phase=c.etage_actif>=0;
+  const tetes=d>=256&&d%64===0?d/64:4;
+  const distant=c.workers.trim().length>0;
+  const conserveRelais=phase?c.etage_actif>0:distant||(!c.geler_llm&&c.etages>1);
+  const paquet=Math.min(c.refresh,c.pas), table=c.vocab*d;
+  const facteurMoments=c.adam8bit?2:8;
+  const octetsCompact=c.moteur.endsWith('adafactor')?16/d:c.moteur.endsWith('4') ? 0.53125 : 1.03125;
+  function moments(nombre,selection){
+    if(c.moteur==='adamw'||c.geler_llm)return facteurMoments*nombre;
+    const experts=selection.reduce((s,p)=>s+p.couches*p.experts*2*d*p.h,0);
+    const stables=Math.min(nombre,selection.reduce((s,p)=>s+p.couches*(8*d+(p.h+2*d)*p.experts)+2*d,0));
+    const compacts=c.moteur.startsWith('lion')?nombre-stables:Math.min(nombre-stables,experts);
+    return 8*stables+octetsCompact*compacts+facteurMoments*(nombre-stables-compacts);
+  }
+  function scores(i){
+    const a=c.attention_config, f=a.fenetres?.[i]??a.fenetres?.at(-1)??0;
+    const pages=a.distantes?.[i]??a.distantes?.at(-1)??0;
+    return 4*c.batch*tetes*c.contexte*(f?Math.min(c.contexte,f+(2+pages)*(a.page||256)):c.contexte);
+  }
+  const relaisRam=conserveRelais?(phase||distant?4:8)*tokens*d*paquet:0;
+  const tranche=c.device==='cpu'?256:Math.max(256,Math.min(1024,Math.floor(128*1024**2/(4*c.vocab))));
+  const logitsTranche=16*Math.min(tranche,tokens)*c.vocab;
+  const lots=32*tokens*(phase?1:paquet), relaisVram=conserveRelais?8*tokens*d:0;
+
+  const etages=profils.map(({couches,experts:e,top_k,poids:poidsBloc},i)=>{
+    const maitre=i===0||!distant, proj=maitre?projection:0;
+    const commun=table+proj+2*d*(c.etages-1);
+    const local=poidsBloc+table+proj;
+    const residents=phase?local:c.offload||distant?poidsBloc+commun:params;
+    const entrainables=phase?local-(i>0?table:0):c.geler_llm?proj:residents-(maitre?0:table);
+    const poids=4*residents+(proj?420*2**20:0);
+    const optimiseur=moments(entrainables,phase||distant||c.offload?[profils[i]]:profils);
+    const routes=e?Math.min(e,top_k):0;
+    const bloc=tokens*(24*d+4*tetes+12*d+(e?20*routes*profils[i].h/3+(c.partage?6*profils[i].q:0):14*d)+12*e+16*routes);
+    const activations=c.checkpointing?bloc+4*tokens*d*(couches-1):bloc*couches;
+    const gradients=4*(phase?entrainables:c.geler_llm?proj:local);
+    const etage=activations+logitsTranche+gradients+2*local+lots+relaisVram;
+    const surcoutAttention=scores(i)*(1+(c.checkpointing?1:couches));
+    const voisin=10*poidsBloc+bloc+4*tokens*d*(couches-1);
+    return {i,poids,optimiseur,etage,vram:poids+optimiseur+etage,surcoutAttention,local,voisin};
+  });
+  if(!phase&&!distant&&!c.offload&&etages.length)picsGradient(c,etages,etages[0].poids+etages[0].optimiseur+lots+relaisVram);
+  const actif=phase?etages[c.etage_actif]:null;
+  if(actif&&c.etage_actif>0&&c.consolidation!==0&&(c.cycle_etages||c.cycle_sft_passages!==null)){
+    const voisin=etages[c.etage_actif-1];
+    actif.poids+=4*profils[c.etage_actif-1].poids;
+    actif.etage+=voisin.voisin-4*profils[c.etage_actif-1].poids;
+    actif.vram+=voisin.voisin;
+  }
+  const poidsGelesRam=actif?2*(params-actif.local):0;
+  const prefixe=c.prefixe_bits?profils.slice(0,c.etage_actif).reduce((s,p)=>s+p.poids*(c.prefixe_bits/8+4/d),0):0;
+  const residentCpu=actif?poidsGelesRam+actif.poids+actif.optimiseur+prefixe:0;
+  const candidats=actif?[actif,...profils.slice(0,c.etage_actif).map((p,i)=>{
+    const poids=2*p.poids, etage=4*tokens*d+4*tokens*d*Math.min(p.experts,p.top_k);
+    return {i,poids,optimiseur:0,etage,vram:poids+etage,
+      surcoutAttention:scores(i)};
+  })]:distant?[etages[0]]:etages;
+  const pic=candidats.reduce((a,b)=>a.vram>=b.vram?a:b);
+  return ajouterJury(c,{...pic,relaisRam,residentCpu,poidsGelesRam,logitsTranche,
+    poidsCheckpoint:actif?poidsGelesRam+4*actif.local:params*4,
+    optimiseurCheckpoint:actif?actif.optimiseur:moments(c.geler_llm?projection:params,profils),
+    vramEtages:etages.map(e=>e.vram)});
+}
+
+let suiviLR={cle:null,valeur:null,erreur:null}, minuteurLR;
+function calibrageCourant(c){
+  if(!c.width||!c.batch)return null;
+  const demande={mode:c.mode,width:c.width,batch:c.batch,base:c.mode==='nouveau'?'':c.base};
+  const cle=JSON.stringify(demande);
+  if(suiviLR.cle!==cle){
+    clearTimeout(minuteurLR);
+    const suivi={cle,valeur:null,erreur:null};
+    suiviLR=suivi;
+    minuteurLR=setTimeout(async()=>{
+      try{suivi.valeur=await api('lr',demande);}
+      catch(e){suivi.erreur=e.message;}
+      if(suivi===suiviLR)estimer();
+    },120);
+  }
+  return suiviLR;
+}
+
+function lrScientifique(lr){return lr.toExponential(2).replace('.',',');}
+
+const TOKENS_PAR_PARAMETRE = 20;
+
+function socleDuModele(base){
+  const visites=new Set();
+  while(base?.type==='Fine-tuné'){
+    if(visites.has(base.id))return null;
+    visites.add(base.id);
+    base=catalog.find(m=>m.id===base.origine);
+  }
+  return base;
+}
+
+function afficherProfil(c, base, total, actifs, tokens, sft){
+  const sequentiel=c.etage_actif>=0;
+  const socle=socleDuModele(c.mode==='nouveau'||c.mode==='greffe'?null:base);
+  const mesure=socle?.tokens_vus ?? null;
+  const cumulComparable=!sequentiel&&!(socle?.etage_actif>=0);
+  const mesureComparable=cumulComparable?mesure:null;
+  const exposition=c.mode==='nouveau'||c.mode==='greffe'?tokens:sft?mesureComparable:
+    mesureComparable==null?null:mesureComparable+tokens;
+  const ratio=exposition==null?null:exposition/total;
+  const couverture=ratio==null?'Couverture du socle inconnue':
+    ratio<5?'Budget très en dessous du repère':
+    ratio<12?'Budget nettement sous le repère':
+    ratio<TOKENS_PAR_PARAMETRE?'Budget proche du repère':'Budget au niveau du repère ou au-delà';
+  const compact=actifs<75e6&&total<500e6;
+  const grand=actifs>=350e6||total>=1e9;
+  const gabarit=compact?'Capacité compacte':grand?'Capacité étendue':'Capacité intermédiaire';
+  const horizon=compact?'Privilégie les continuations courtes et les motifs fréquents. Les tâches en plusieurs étapes restent à évaluer.':
+    grand?'Davantage de capacité pour diversifier les sujets et les structures. Évalue la cohérence sur plusieurs étapes.':
+      'Teste la cohérence sur des paragraphes courts et les fonctions simples avant de viser des tâches plus longues.';
+  const lecture=sequentiel?'Le budget prévoit un seul étage. La projection ne couvre pas le modèle complet.':
+    c.mode!=='nouveau'&&!base?'Sélectionne un checkpoint pour établir le profil de sa base.':
+    ratio==null?'Le volume de pré-entraînement du socle reste à documenter.':
+      ratio<12?(grand?'La capacité disponible est élevée au regard du budget. Vérifie les acquis avant d’augmenter la taille.':
+        'Le plan donne peu d’exposition relative. Pour un budget fixe, compare avec un modèle plus compact.'):
+      compact?'Le budget couvre davantage de répétitions par paramètre. Les tests révéleront les limites du petit gabarit.':
+        'Le budget se rapproche d’un ordre de grandeur de pré-entraînement dense. Vérifie les acquis sur un jeu de tests séparé.';
+  const corpus=c.hf_dataset.toLowerCase();
+  const francais=/fra_latn|20231101\.fr|french/.test(corpus);
+  const python=/python|magicoder/.test(corpus);
+  const langages=c.hf_dataset.split(',').map(x=>indexGeneraliste.get(x.trim().split('=')[0])).filter(x=>x?.g==='Programmation');
+  const code=python||/codeparrot|the-stack/.test(corpus);
+  const departs=sequentiel?'Prévu pour l’étage '+c.etage_actif:sft?'Prévu pour l’adaptation':'Prévu pour le pré-entraînement';
+  const uniforme=c.couches_etages||c.experts_etages
+    ?parametresTexte({...c,couches_etages:null,experts_etages:null}):null;
+  const lignes=[
+    ['Gabarit du modèle texte',n(total/1e6)+' M au total · '+n(actifs/1e6)+' M actifs par token'],
+    ...(uniforme ? [['Capacité par étage',
+      'Écart face à un profil standard avec autant de couches et le maximum d’experts partout · '+
+      n(100*(total/uniforme.total-1))+' % de paramètres au total · '+
+      n(100*(actifs/uniforme.actifs-1))+' % de paramètres actifs. Le débit et les capacités restent à mesurer.']] : []),
+    ...(c.mode==='greffe'?[['Initialisation','Étage 0 et tokenizer repris du checkpoint source. Les étages supérieurs commencent avec des poids neufs.']]:[]),
+    [departs,n(tokens)+' tokens'],
+    ['Tokens enregistrés pour le socle',mesure==null?'Non renseignés':n(mesure)+' · '+nomCourt(socle)
+      +(socle.etage_actif>=0?' · compteur de phases séquentielles':'')],
+    ['Comparaison au repère dense',ratio==null?'Indisponible':n(ratio)+' tokens par paramètre total · repère ≈ '+TOKENS_PAR_PARAMETRE
+      +(sequentiel?' · phase seule':sft?' · socle mesuré':c.mode==='resume'?' · mesuré + prévu':' · budget prévu')],
+    ['Français',francais?'Le mélange sélectionné inclut une source française. Évalue la fluidité sur des sujets tenus à l’écart.':
+      'La part française reste à confirmer dans le corpus choisi.'],
+    ['Programmation',langages.length?langages.map(l=>l.nom).join(', ')+' · teste chaque langage sur des exemples inédits.':python?'Le corpus indique du Python ou des exercices de programmation. Vérifie les réponses avec des tests.':
+      code?'Le mélange contient du code. Mesure la part de Python et teste les fonctions générées.':
+        'La présence et la diversité du Python restent à vérifier dans le corpus.'],
+    ['Suivi des consignes',c.geler_llm?'Cette passe entraîne le projecteur vision. Évalue les réponses aux consignes sur le modèle de base.':sft?'Cette passe vise l’alignement. La qualité dépend du socle et des exemples de consignes-réponses.':
+      'Le pré-entraînement vise la continuation. Évalue le suivi des consignes séparément, puis envisage un SFT.'],
+  ];
+  texteSiChange($('profil-resume'),gabarit+' · '+(sequentiel?'Budget d’un étage':couverture)
+    +(ratio==null||sequentiel?'':' ('+n(ratio)+' tokens/param.)'));
+  texteSiChange($('profil-lecture'),lecture);
+  texteSiChange($('profil-horizon'),c.mode!=='nouveau'&&!base?'Le profil sera recalculé avec l’architecture du checkpoint.':horizon);
+  htmlSiChange($('profil-reperes'),lignes.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join(''));
+}
+
+$('profil-detail').onclick=()=>$('profil-dialog').showModal();
+
+let mesurePasSft = {cle:null, bilan:null, etat:''}, cleHypotheseSft, minuteurCycleSft;
+
+function demandePasSft(c){
+  if(!c.base||c.hf_dataset||c.vision||(!c.data&&!c.train_file))return null;
+  return {base:c.base,mode:c.mode,data:c.data,train_file:c.train_file,val_file:c.val_file,
+    text_field:c.text_field,contexte:c.contexte,extension:c.extension};
+}
+
+const PAS_MONTEE_LR_SFT=100;
+
+function calculPasSft(c, bilan){
+  const manuel=Number($('pas-sft-manuel').value);
+  const fenetres=bilan?.fenetres??(Number.isSafeInteger(manuel)&&manuel>0?manuel:null);
+  const fraction=Number($('pas-sft-passage').value);
+  const pas=fenetres&&c.batch?Math.ceil(fenetres*fraction/c.batch):null;
+  const tropCourt=pas!=null&&c.mode==='finetune'&&pas<=PAS_MONTEE_LR_SFT;
+  return {fenetres,fraction,pas,tropCourt};
+}
+
+function afficherAidePasSft(c, base){
+  const sft=c.mode==='finetune'||(c.mode==='resume'&&base?.type==='Fine-tuné');
+  $('aide-pas-sft').hidden=!sft;
+  if(!sft)return null;
+
+  const demande=demandePasSft(c), cle=JSON.stringify(demande), mesure=mesurePasSft.cle===cle?mesurePasSft:null;
+  const bilan=mesure?.bilan;
+  const cleHypothese=JSON.stringify([demande,c.base,c.contexte,c.hf_dataset,c.hf_config,c.hf_split,c.hf_rows,c.streaming,$('source').value]);
+  if(cleHypotheseSft!==undefined&&cleHypotheseSft!==cleHypothese)$('pas-sft-manuel').value='';
+  cleHypotheseSft=cleHypothese;
+  const {fenetres,fraction,pas,tropCourt}=calculPasSft(c,bilan);
+  const actions=$('pas-sft-appliquer');
+  $('pas-sft-analyser').hidden=$('source').value==='hf';
+  $('pas-sft-analyser').disabled=!demande||Boolean(mesure?.encours);
+  $('pas-sft-manuel-label').hidden=Boolean(bilan);
+  actions.disabled=!pas||tropCourt||pas>Number(form.elements.pas.max);
+  actions.textContent=tropCourt?'Palier trop court':pas?'Appliquer '+n(pas)+' pas':'Appliquer les pas';
+  $('pas-sft-corpus-plus-grand').hidden=!tropCourt;
+  texteSiChange($('pas-sft-mesure'),mesure?.etat||(bilan
+    ? n(bilan.fenetres)+' fenêtres encodables · '+n(bilan.tokens)+' tokens'
+      +(bilan.exemples!=null?' · '+n(bilan.exemples)+' échanges complets retenus':'')
+      +(bilan.ignorees?' · '+n(bilan.ignorees)+(bilan.exemples!=null?' échanges filtrés':' fenêtres filtrées'):'')
+      +(bilan.tronques?' · '+n(bilan.tronques)+' réponses tronquées':'')
+    : 'Analyse le corpus local ou saisis le nombre de fenêtres après tokenisation. Une fenêtre peut contenir plusieurs extraits de conversation.'));
+  texteSiChange($('pas-sft-resultat'),pas
+    ? n(pas)+' pas pour '+n(fraction)+' passage(s) · '+n(pas*c.batch)+' fenêtres tirées'
+      +(bilan?' · environ '+n(Math.round(pas*c.batch*bilan.tokens/bilan.fenetres))+' tokens':'')
+      +' · Réglage actuel équivalent à '+n(c.pas*c.batch/fenetres)+' passage(s).'
+    : '');
+  const decision=$('pas-sft-decision');
+  decision.classList.toggle('danger',tropCourt);
+  texteSiChange(decision,tropCourt
+    ? 'Palier déconseillé pour un premier SFT. Il faut dépasser '+PAS_MONTEE_LR_SFT+' pas pour sortir de la montée du LR. '+
+      (Math.ceil(fenetres*fraction)<=PAS_MONTEE_LR_SFT
+        ? 'Même au batch 1, ce budget est trop court. Choisis un corpus plus fourni.'
+        : 'Choisis un corpus plus fourni ou réduis le batch.')+' Le champ Pas reste éditable pour un test court.'
+    : pas?'Ce budget dépasse la montée du LR pour un nouveau SFT. La qualité se vérifie sur des consignes inédites.':'');
+  if(c.mode==='resume')texteSiChange(decision,'');
+  texteSiChange($('pas-sft-note'),pas
+    ? (c.streaming||c.hf_dataset?'Pour Hugging Face, cette estimation dépend du volume saisi.':
+      bilan?.exemples!=null?'En SFT masqué, Syncro parcourt les fenêtres dans un ordre aléatoire avant de remélanger le corpus.':
+      'Ce repère dépend du nombre de fenêtres utilisables dans le corpus.')
+      +(pas>Number(form.elements.pas.max)?' Choisis une fraction plus petite pour rester dans la plage du champ Pas.':'')
+    : 'Le nombre de pas dépend du corpus SFT et de la taille du batch.');
+  return bilan||null;
+}
+
+$('pas-sft-analyser').onclick=async()=>{
+  const demande=demandePasSft(config());
+  if(!demande)return;
+  const requete={cle:JSON.stringify(demande),bilan:null,etat:'Tokenisation du corpus avec le tokenizer de la base…',encours:true};
+  mesurePasSft=requete;
+  estimer();
+  try{
+    requete.bilan=await api('sft/corpus',demande);
+    requete.etat='';
+  }catch(e){requete.etat=e.message;}
+  finally{
+    requete.encours=false;
+    if(mesurePasSft===requete)estimer();
+  }
+};
+$('pas-sft-appliquer').onclick=()=>{
+  const c=config(), mesure=mesurePasSft.cle===JSON.stringify(demandePasSft(c))?mesurePasSft.bilan:null;
+  const {pas,tropCourt}=calculPasSft(c,mesure);
+  if(tropCourt||!Number.isSafeInteger(pas)||pas<1||pas>Number(form.elements.pas.max))return;
+  form.elements.pas.value=pas;
+  estimer();
+};
+
+action('pas-sft-corpus-plus-grand',async()=>{
+  const actif=config();
+  const profil=$('corpus-sft-profil').value;
+  const q=new URLSearchParams({actuel:actif.data,profil});
+  const r=await api('sft/corpus/plus-grand?'+q);
+  if(config().base!==actif.base||config().data!==actif.data||$('corpus-sft-profil').value!==profil)return;
+  source('data');
+  form.elements.data.value=r.dossier;
+  $('pas-sft-passage').value='1';
+  await $('pas-sft-analyser').onclick();
+});
+
+let chinchillaReprise={cle:null,bilan:null};
+function mesuresChinchillaReprise(modele){
+  const cle=JSON.stringify([modele.id,modele.pas]);
+  if(chinchillaReprise.cle!==cle){
+    const demande={cle,bilan:null};
+    chinchillaReprise=demande;
+    api('chinchilla?modele='+encodeURIComponent(modele.id)).then(bilan=>{
+      if(chinchillaReprise!==demande)return;
+      demande.bilan=bilan;
+      estimer();
+    }).catch(()=>{});
+  }
+  return chinchillaReprise.bilan;
+}
+
+const pasConsolidation=pas=>Math.max(1,Math.round(pas/20));
+$('mode-consolidation').onchange=()=>{
+  if($('mode-consolidation').value==='manuel'&&!form.elements.consolidation.valueAsNumber)
+    form.elements.consolidation.value=pasConsolidation(+form.elements.pas.value);
+  estimer();
+};
+function expliquerAutomatismes(c,cycle,estimations,gpu){
+  const auto=c.consolidation===null;
+  const pas=auto?pasConsolidation(c.pas):c.consolidation;
+  form.elements.consolidation.max=c.pas;
+  const paires=estimations.slice(1);
+  const aRisque=gpu?paires.flatMap((m,i)=>m.vram>.85*gpu.libre?['E'+i+' + E'+(i+1)]:[]):[];
+  const pic=Math.max(0,...paires.map(m=>m.vram));
+  const memoire=c.device==='cpu'?'Exécution sur CPU.':('Pic estimé avec deux étages · '+(pic<.01*2**30?'< 0,01 Gio':gio(pic))+'. '+
+    (aRisque.length?(auto?'Paires susceptibles d’être ignorées':'Mémoire à risque')+' · '+aRisque.join(', ')+'.':
+    auto?'Marge de 15 % vérifiée à chaque phase.':'Aucune désactivation automatique en mode manuel.'));
+  const impact=!cycle?'Hors cycle':!paires.length?'Un seul étage, aucune paire.':
+    $('mode-consolidation').value==='non'?'Chaque étage apprend seul. Le précédent reste gelé, ce qui réduit le pic de mémoire.':
+    !(pas>0&&Number.isInteger(pas)&&pas<=c.pas)?'Choisis entre 1 et '+n(c.pas)+' pas par phase.':
+    'Après E0, '+n(pas)+' pas conjoints en fin de phase sur '+n(c.pas)+' ('+n(100*pas/c.pas)+' %). '+
+      'Sur le cycle, '+n(pas*paires.length)+' pas à deux inclus dans les '+n(c.pas*c.etages)+' pas prévus. '+memoire;
+  texteSiChange($('impact-consolidation'),impact);
+  if(c.stockage!=='standard'){
+    form.elements.controleur_auto.disabled=c.etages<3||(!c.reprise_pages&&!!c.construction_int4);
+    texteSiChange($('impact-controleur'),!c.reprise_pages&&c.construction_int4&&c.etages>1?'Entraîne les étages supérieurs avant de calibrer le contrôleur.':c.etages<3?'À partir de trois étages, E1 peut proposer une sortie avant le dernier étage.':
+      c.controleur_auto?'En fin de run, le CPU utilise jusqu’à 2 048 tokens de validation. Les derniers blocs vérifient les décisions. Il faut au moins 512 tokens. Le résultat est lié à cette sauvegarde.':'Aucune calibration automatique. Tu pourras fournir un extrait dans le banc d’essai.');
+    return;
+  }
+  const possible=c.etages>=3&&(cycle||c.etage_actif<0||c.etage_actif===c.etages-1);
+  form.elements.controleur_auto.disabled=!possible;
+  texteSiChange($('impact-controleur'),c.etages<3?'Il faut au moins trois étages pour sortir avant le dernier.':
+    !possible?'La calibration sera disponible à la phase du dernier étage.':
+    !c.controleur_auto?'Aucune calibration pendant ce run. Tu pourras fournir un texte dans le banc d’essai.':
+    'À chaque validation après apprentissage'+(cycle?' de la dernière phase':'')+', le checkpoint reçoit son contrôleur. Aucun texte supplémentaire à fournir.');
+}
+function remplissageObserve(m){
+  const r=m?.recette;
+  if(!m?.pas||!m.tokens_vus||!r?.batch||!m.config.contexte||m.type==='Fine-tuné')return null;
+  const taux=m.tokens_vus/(m.pas*r.batch*m.config.contexte);
+  return taux>0&&taux<=1?taux:null;
+}
+function fluxComparable(c,m){
+  const r=m.recette;
+  return remplissageObserve(m)&&m.config.contexte===c.contexte&&m.config.vocab===c.vocab&&
+    r.batch===c.batch&&r.seed===c.seed&&r.hf_dataset?.replace(/\s/g,'')===c.hf_dataset.replace(/\s/g,'')&&
+    (r.hf_config||'')===(c.hf_config||'')&&r.hf_split===c.hf_split&&r.text_field===c.text_field&&
+    r.hf_rows===c.hf_rows&&r.streaming===c.streaming;
+}
+function estimerRemplissage(c,cycle){
+  const flux=!c.parcours_int4&&c.hf_dataset&& !c.vision && (c.streaming||/[=,]/.test(c.hf_dataset))&&
+    (c.mode==='nouveau'||c.mode==='resume'&&catalog.find(m=>m.id===c.base)?.type!=='Fine-tuné');
+  const ref=flux&&!c.atelier_corpus&&$('fill-auto').checked&&catalog.find(m=>fluxComparable(c,m));
+  const taux=c.atelier_corpus?.packing?1:ref?remplissageObserve(ref):Math.max(.01,Math.min(1,Number($('fill').value)/100));
+  $('fill-auto').disabled=!!c.atelier_corpus;
+  $('fill').disabled=Boolean(ref||c.atelier_corpus?.packing);
+  $('fill').parentElement.hidden=Boolean(ref);
+  $('budget-flux').hidden=!flux&&!c.atelier_corpus;
+  const origine=c.atelier_corpus?.packing?'Fenêtres complètes · EOS inclus':ref?'Mesure de '+nomCourt(ref):'Hypothèse du simulateur';
+  const info=origine+' · '+n(taux*100)+' % de remplissage, soit '+n(taux*c.contexte)+' tokens par fenêtre.';
+  $('origine-volume').dataset.resume=info;
+  texteSiChange($('origine-volume'),c.atelier_corpus?info+' Découpage après tokenisation.':info+' Le flux texte découpe les documents en blocs de '+n(c.contexte)+' caractères avant tokenisation. Le contexte est un maximum en tokens.');
+  const cible=$('cible-tokens').valueAsNumber;
+  const phases=cycle&&!c.cycle_memes_lots?c.etages:1;
+  const pas=Math.ceil(cible/(c.batch*c.contexte*taux*phases));
+  const bouton=$('appliquer-pas-tokens');
+  bouton.disabled=!(Number.isSafeInteger(cible)&&cible>0&&pas>0&&pas<=Number(form.elements.pas.max));
+  bouton.textContent=bouton.disabled?'Saisis un objectif':'Appliquer '+n(pas)+' pas'+(cycle?' par étage':'');
+  bouton.onclick=()=>{form.elements.pas.value=pas;estimer();};
+  return taux;
+}
+$('cible-tokens').oninput=$('fill-auto').onchange=estimer;
+$('type-reseau').onchange=()=>{
+  const e=form.elements.experts;
+  if(+e.value)e.dataset.dernier=e.value;
+  e.value=$('type-reseau').value==='dense'?0:Math.max(+(e.dataset.dernier||8),+form.elements.top_k.value);
+  e.dispatchEvent(new Event('input',{bubbles:true}));
+};
+function choixAux(){return $('gpu-aux').value||'auto';}
+function cibleAux(principal,choix=choixAux()){
+  const cartes=telemetrie?.ressources?.gpu||[];
+  const g=cartes.filter(g=>'cuda:'+g.index!==principal&&g.libre>=2**30&&
+    (choix==='auto'||choix==='cuda:'+g.index)).sort((a,b)=>b.libre-a.libre)[0];
+  return g?'cuda:'+g.index:'cpu';
+}
+function principale(){return telemetrie?.run?.actif?(telemetrie.run.device||'cuda:0'):$('devices').value;}
+function appareilAux(){return cibleAux(principale());}
+function cartesAux(liste){
+  const sel=$('gpu-aux'),sig=JSON.stringify(liste.map(g=>[g.index,g.nom]));
+  if(sel.dataset.sig!==sig){
+    sel.dataset.sig=sig;sel.length=2;
+    for(const g of liste)sel.add(new Option('GPU '+g.index+' · '+g.nom,'cuda:'+g.index));
+    const avant=localStorage.getItem('synchro-gpu-aux');
+    if([...sel.options].some(o=>o.value===avant))sel.value=avant;
+  }
+  for(const o of sel.options)o.disabled=o.value===principale()&&o.value!=='cpu';
+  const cible=appareilAux(),run=telemetrie?.run;
+  const charge=g=>g.utilisation==null?'': ' · calcul '+n(g.utilisation)+' %';
+  const role=g=>'cuda:'+g.index===principale()?'Entraînement':'cuda:'+g.index===cible?'Auxiliaire':'Disponible';
+  htmlSiChange($('gpu-suivi'),liste.map(g=>'<div class="panel"><b>GPU '+g.index+' · '+esc(g.nom)+'</b><p>'+role(g)+charge(g)+'</p><div class="meter"><div style="width:'+100*(1-g.libre/g.total)+'%"></div></div><small>'+gio(g.total-g.libre)+' occupés sur '+gio(g.total)+' · '+gio(g.libre)+' libres</small></div>').join('')+(run?.actif?'<p>Mesures périodiques si activées · '+esc(run.auxiliaire||'cpu')+'</p>':''));
+  texteSiChange($('fab-gpu'),'Encodeurs locaux · '+cible+' demandé');
+}
+$('gpu-aux').onchange=()=>{localStorage.setItem('synchro-gpu-aux',choixAux());estimer();planChat();};
+function appareilAuto(liste){
+  const gpu=[...liste].sort((a,b)=>b.total-a.total||b.libre-a.libre)[0];
+  return gpu?'cuda:'+gpu.index:'cpu';
+}
+$('devices').addEventListener('change',()=>{$('auto-materiel').checked=false;});
+$('auto-materiel').onchange=()=>{
+  if($('auto-materiel').checked)$('devices').value=appareilAuto(telemetrie?.ressources?.gpu||[]);
+  estimer();
+};
+function estimer(){
+  const c=config(), b=catalog.find(r=>r.id===c.base), d=c.width;
+  const dense=!c.experts;
+  $('type-reseau').value=dense?'dense':'moe';
+  $('type-reseau').disabled=form.elements.experts.disabled;
+  for(const key of ['experts','top_k'])form.elements[key].closest('label').hidden=dense&&$('profil-etages').value==='uniforme';
+  texteSiChange($('type-impact'),dense?'Dense · chaque token utilise toutes les transformations de sa couche.':'MoE · chaque couche à experts sélectionne ses spécialistes par token. Le Top-K fixe leur nombre.');
+  form.elements.contexte_direct.disabled=!!(c.reprise_pages||(b&&c.mode!=='nouveau'));
+  form.elements.contexte_direct.checked=c.contexte_direct;
+  form.elements.porte_contexte.closest('label').hidden=!c.contexte_direct;
+  const experiences=[c.controleur_auto&&'contrôleur',c.collectif&&'arbitrage',c.porte_contexte&&'contexte adaptatif',!c.contexte_direct&&'sans réinjection',c.moteur!=='adamw'&&c.moteur].filter(Boolean);
+  texteSiChange($('lab-actifs'),experiences.length?' · '+experiences.join(' · '):'');
+  afficherLong(c);
+  $('kernel-ops').hidden=c.kernels.mode==='standard';
+  texteSiChange($('kernel-info'),explicationsKernels[c.kernels.mode]);
+  const a=c.attention_config, h=d>=256&&d%64===0?d/64:4;
+  form.elements.adam8bit.disabled=c.moteur.startsWith('lion');
+  $('palier-long').disabled=!!c.reprise_pages||c.contexte>=1048576||!['nouveau','resume','finetune'].includes(c.mode);
+  $('bilan-long').textContent=(a.kv_heads&&h%a.kv_heads?'Têtes KV incompatibles · choisir un diviseur de '+h:
+    h+' têtes de requête · '+(a.kv_heads||h)+' KV · '+n(c.contexte)+' tokens · interpolation ×'+n(a.facteur||1));
+  verifierApercu(c);
+  const cycleSft=c.cycle_sft_passages!==null, cycle=c.cycle_etages||cycleSft;
+  $('cycle-etages-info').hidden=!cycle;
+  texteSiChange($('cycle-etages-info'),cycleSft
+    ? 'Cycle SFT sur corpus local. Studio calcule les pas à partir du nombre de fenêtres, des passages et du batch.'
+    : c.cycle_memes_lots
+    ? 'Le cycle lit un seul bloc en streaming et le rejoue à chaque étage. Le cycle suivant lit le bloc suivant.'
+    : 'Le champ Pas s’applique à chaque étage. Studio avance dans le flux avant de passer au suivant.');
+  const corpusSft=afficherAidePasSft(c,b);
+  form.elements.pas.readOnly=cycleSft||!!c.parcours_int4;
+  form.elements.batch.readOnly=!!c.parcours_int4?.auto;
+  for(const k of ['pas','batch']){
+    const e=form.elements[k];
+    if(c.parcours_int4&&(k==='pas'||c.parcours_int4.auto)){
+      e.dataset.origine??=e.value;
+      e.value=c[k];
+    }else if(e.dataset.origine!==undefined){
+      e.value=e.dataset.origine;
+      delete e.dataset.origine;
+    }
+  }
+  clearTimeout(minuteurCycleSft);
+  if(cycleSft){
+    const demande=demandePasSft(c);
+    if(demande&&mesurePasSft.cle!==JSON.stringify(demande))
+      minuteurCycleSft=setTimeout(()=>$('pas-sft-analyser').onclick(),300);
+    const pas=b?.cycle_rejeu?.sft&&c.mode==='resume'?b.cycle_rejeu.pas:
+      corpusSft?Math.ceil(corpusSft.fenetres*c.cycle_sft_passages/c.batch):null;
+    if(pas)c.pas=form.elements.pas.value=pas;
+  }
+  const palierContexte=$('contexte-palier');
+  palierContexte.disabled=form.elements.contexte.disabled;
+  palierContexte.value=Math.round(Math.log2(Math.max(8,c.contexte)));
+  palierContexte.setAttribute('aria-valuetext',n(c.contexte)+' tokens');
+  document.querySelectorAll('.controls output').forEach(o=>{
+    const saisie=o.parentElement.nextElementSibling;
+    o.textContent=n(c[saisie.name]??saisie.value);
+  });
+  if(!d || !c.layers || !c.batch) return;
+  const suivi=c.stockage==='standard'?calibrageCourant(c):null;
+  const recommandation=suivi?.valeur;
+  if(c.lr_auto&&recommandation&&c.stockage==='standard'){
+    c.lr=recommandation.lr;
+    form.elements.lr.value=Number(c.lr.toPrecision(6));
+  }
+  const conseilLR=c.stockage!=='standard'?'6e-5 · fixe en automatique':recommandation
+    ? lrScientifique(recommandation.lr)+' · plage indicative '+lrScientifique(recommandation.minimum)+
+      ' à '+lrScientifique(recommandation.maximum)
+    : suivi?.erreur || 'Calcul en cours…';
+  if(c.stockage!=='standard'&&c.lr_auto)form.elements.lr.value=c.lr=0.00006;
+  const {profils,total,actifs}=parametresTexte(c);
+  const individuel=$('profil-etages').value!=='uniforme';
+  for(const k of dimensionsMoE){
+    $(k).closest('label').hidden=individuel;
+    $(k).disabled=individuel||c.mode!=='nouveau'||(k==='largeurs_partages'&&!c.partage);
+    for(const el of document.querySelectorAll('[data-profil="'+k+'"]'))el.closest('label').hidden=k==='largeurs_partages'&&!c.partage;
+  }
+  $('ouvrir-profils').disabled=$('profil-etages').disabled&&!individuel;
+  texteSiChange($('aide-largeurs'),(individuel?'Largeurs réglées dans les fiches par étage. ':'')+'Zéro garde les dimensions automatiques · '+n(3*d)+' par spécialiste et '+n(2*d)+' pour le partagé. '+(c.partage?'Le partagé traite chaque token, en plus du Top-K.':'Expert partagé désactivé dans Performance.'));
+
+  texteSiChange($('repartition-etages'),profils.map(({couches,experts,top_k},i)=>
+    'E'+i+' · '+couches+'L/'+(experts?experts+'E · K'+top_k+' · largeur '+n(profils[i].h)+(c.partage?' / partagé '+n(profils[i].q):''):'dense')).join(' → '));
+  const projection=c.vision||((c.mode!=='nouveau')&&b?.config.vision)?768*d+d*d+2*d:0;
+  const params=total+projection;
+  const distant=c.workers.trim().length>0;
+  const estimations=c.paliers?c.paliers.map(x=>x.mem):cycle?profils.map((_,i)=>memoireEntrainement({...c,etage_actif:i},profils,params,projection)):
+    [memoireEntrainement(c,profils,params,projection)];
+  const memoire={...estimations.reduce((a,b)=>a.vram>=b.vram?a:b)};
+  if(c.paliers)memoire.residentCpu=Math.max(...estimations.map(m=>m.residentCpu+m.relaisRam))-memoire.relaisRam;
+  if(c.experience)memoire.residentCpu+=(1832*16+128)*1025*4;
+  jury.simuler(c,memoire,params);
+  efficacite.simuler(c,memoire,params,profils);
+  const groupes=groupesGradient(c,c.etages);
+  const placement=memoire.placement, rejoue=placement?.mode==='pagine';
+  $('placement-int4').hidden=!placement;
+  texteSiChange($('cadence-disque'),rejoue?'Global paginé · les pages de travail sont réécrites à chaque pas. Le checkpoint devient utilisable en fin de paquet.':'Sur disque, chaque paquet écrit tous les étages. Un paquet plus long réduit les écritures et retarde l’arrêt.');
+  if(placement){
+    const trajet=groupes[0].map(i=>'E'+i);
+    texteSiChange($('placement-prevision'),(rejoue?'Global paginé':'Global résident')+' prévu · '+placement.raison+'. Pics estimés · résident '+gio(placement.resident)+' · paginé '+gio(placement.pagine)+'. Le moteur vérifie à nouveau au lancement.');
+    htmlSiChange($('placement-trajet'),'<b>Aller</b> · '+trajet.join(' → ')+'<br><b>Retour</b> · '+trajet.reverse().join(' → ')+
+      '<p>'+(rejoue?'Un étage en mémoire de calcul · '+n(c.etages-1)+' recalculs par lot · '+gio(memoire.relaisRam)+' de relais en RAM.':'Tous les étages restent disponibles ensemble pour le retour.')+'</p>');
+  }
+  for(const opt of $('profondeur').options)opt.hidden=+opt.value>=2&&+opt.value>=c.etages&&!opt.selected;
+  const hybride=c.profondeur>1&&c.profondeur<c.etages;
+  $('rotation').disabled=!hybride;
+  $('auxiliaire').disabled=c.profondeur===1;
+  $('gradient-protocole').hidden=!c.experience;
+  texteSiChange($('gradient-note'),!c.experience?'':'Expérience '+c.experience+' · données figées sur disque. Le mélange et la validation sont identiques pour A, B et C. Quitte le protocole pour modifier les données.');
+  htmlSiChange($('schema-gradient'),('<strong>'+(c.profondeur===1?'Local':hybride?'Hybride':'Global')+'</strong> ')+dessinerGradient(groupes)+(hybride&&c.rotation?'<br>Paquet suivant '+dessinerGradient(groupesGradient(c,c.etages,1)):'')+'<p>'+(c.profondeur===1?'Chaque étage corrige sa propre prédiction. La correction s’arrête à sa frontière.':rejoue?'Chaque flèche transmet le gradient complet, même après déchargement des poids.':'Les flèches montrent le trajet de la correction. Les étages d’un même groupe gardent leurs calculs en mémoire ensemble. Un groupe plus grand peut aider les premiers étages à préparer la prédiction finale.')+'</p><small>Pic simulé du modèle · '+gio(memoire.vram)+' · estimation prudente, à confirmer en télémétrie.</small>');
+  const {vram,relaisRam}=memoire;
+  mouvementStudio(c,profils,memoire,params);
+  const taillePoids=memoire.poidsCheckpoint;
+  const fichier=taillePoids+memoire.optimiseurCheckpoint;
+  const temporaire=rejoue?placement.maxBloc:0;
+  const pagine=c.stockage!=='standard';
+  texteSiChange($('avance-modele').querySelector('summary'),pagine?'Options avancées · INT4 en '+(c.stockage==='ram'?'RAM':'stockage disque')+(c.reprise_pages?' · reprise':''):'Options avancées · stockage, experts et contexte');
+  const meilleur=pagine?0:taillePoids;
+  const besoinDisque=(c.reprise_pages&&pagine&&!c.paliers&&!c.construction_int4&&!c.atelier_corpus?1:2)*fichier+meilleur+temporaire;
+  const remplissage=estimerRemplissage(c,cycle);
+  const tokensParPas=c.paliers?c.paliers.reduce((s,x)=>s+x.b*x.t*c.parcours_int4.tours,0)/c.pas:c.batch*(corpusSft?corpusSft.tokens/corpusSft.fenetres:c.contexte*remplissage);
+  const tokensParPhase=Math.round(tokensParPas*c.pas);
+  const tokens=tokensParPhase*(cycle?c.etages:1);
+  $('recits-plan').hidden=!recitsActifs;
+  $('donnees-libres').hidden=recitsActifs;
+  $('part-recits').disabled=!!(recitsActifs&&b?.recette?.recits!=null);
+  atelierCorpus.afficher(c,tokensParPhase);
+  const gpu=c.device==='cpu'?null:telemetrie?.ressources?.gpu?.find(g=>g.index===Number(c.device.split(':')[1]||0));
+  const disque=pagine&&c.volume_pages==='maison'?espacesPages.maison?.libre:telemetrie?.ressources?.disque?.libre;
+  jauges(c,memoire,gpu,disque,besoinDisque);
+  const ratioChinchilla=TOKENS_PAR_PARAMETRE;
+  const cibleChinchilla=params*ratioChinchilla;
+  const repriseChinchilla=c.mode==='resume'&&b&&b.type!=='Fine-tuné'&&!cycleSft&&!projection;
+  const voirChinchilla=((c.mode==='nouveau'||c.mode==='greffe')&&!projection)||repriseChinchilla;
+  let reperes=voirChinchilla ? [
+    ['Budget actuel par paramètre',n(tokens/params)+' tokens · repère ≈'+ratioChinchilla],
+    ['Tokens au repère pour cette taille',n(cibleChinchilla)],
+    ['Pas au repère Chinchilla',n(Math.ceil(cibleChinchilla/tokensParPas))],
+    ['Taille au repère avec ce budget','≈ '+n(tokens/ratioChinchilla/1e6)+' M paramètres']
+  ] : [];
+  if(repriseChinchilla){
+    const suivi=mesuresChinchillaReprise(b);
+    const vus=suivi?.historique?.at(-1)?.tokens;
+    const cible=suivi?.cible??cibleChinchilla;
+    const pct=t=>new Intl.NumberFormat('fr-FR',{style:'percent',maximumFractionDigits:4}).format(t/cible);
+    const minimum=vus?.length?Math.min(...vus):null;
+    const projection=vus?.length?Math.min(...vus.map((t,i)=>
+      t+(cycle||c.etage_actif<0||c.etage_actif===i?tokensParPhase:0))):null;
+    reperes=[
+      ['Repère Chinchilla',n(cible)+' tokens par étage'],
+      ['Progression actuelle',minimum==null?'Historique indisponible ou en cours de chargement':
+        pct(minimum)+' · '+n(minimum)+' tokens à l’étage le moins exposé'],
+      ['Après ce palier · estimation',projection==null?'—':pct(projection)+' · '+n(projection)+' tokens au minimum'],
+      ['Tokens manquants au repère',minimum==null?'—':n(Math.max(0,cible-minimum))],
+      ['Pas supplémentaires au repère',minimum==null?'—':cycle||c.etage_actif<0
+        ?n(Math.ceil(Math.max(0,cible-minimum)/tokensParPas))+(cycle?' par étage si le débit en tokens par pas se maintient':'')
+        :'Dépend des prochains étages entraînés']
+    ];
+  }
+  const comparaison=comparaisonPretrain(c,actifs);
+  const debit=debitPrevisionnel(comparaison?.reference);
+  const inconnuPages=pagine&&!(+$('reference').value>0);
+  if(pagine){
+    const cible=+$('minutes-guide').value;
+    const phrase=cible?'Pour terminer en '+n(cible)+' minutes, il faut tenir '+n(tokens/(60*cible))+' tokens/s.':'Fixe un budget en minutes dans le comparateur du modèle pour connaître le débit nécessaire.';
+    const decoupe=pas=>{
+      const joint=c.construction_int4?.joint;
+      const fin=joint===-1?pasConsolidation(pas):Math.min(pas,joint||0);
+      return Math.ceil((pas-fin)/Math.max(1,c.refresh))+Math.ceil(fin/Math.max(1,c.refresh));
+    };
+    const paquets=c.paliers?c.paliers.reduce((s,x)=>s+x.paquets,0):decoupe(c.pas);
+    const ram=c.stockage==='ram', intervalle=60*Math.max(1,c.sauvegarde_minutes||5);
+    const secondesPaquet=Math.max(1,c.refresh)*tokensParPas/debit.min;
+    const parCopie=Math.max(1,Math.ceil(intervalle/secondesPaquet));
+    const minimum=c.paliers?.length||1,copies=ram?Math.max(minimum,Math.ceil(paquets/parCopie)):paquets;
+    const prevision=ram&&inconnuPages&&paquets>1
+      ? 'Entre '+n(minimum)+' et '+n(paquets)+' sauvegardes possibles, soit '+gio(minimum*fichier)+' à '+gio(paquets*fichier)+'. La borne haute suppose une sauvegarde à chaque paquet.'
+      : 'Environ '+n(copies)+' sauvegarde'+(copies===1?'':'s')+' · '+gio(copies*fichier)+' écrits en tout.';
+    const cadence=ram?'Intervalle demandé · '+n(c.sauvegarde_minutes)+' min. La sauvegarde finale est comprise.':'Une sauvegarde par paquet.';
+    const estimation=rejoue&&!ram?
+      n(paquets)+' checkpoints prévus · environ '+gio(placement.octetsEtages*c.pas+paquets*(fichier-placement.octetsEtages))+' écrits au total, pages de travail comprises. Le dernier checkpoint validé reste disponible pendant les écritures.':
+      prevision+' '+cadence;
+    texteSiChange($('estimation-copies'),estimation);
+    htmlSiChange($('faisabilite-pages'),'<b>Ce que coûtera le stockage</b><p>'+estimation+' Les deux générations occupent environ '+gio(2*fichier+temporaire)+' avec les fichiers temporaires.</p><p>'+phrase+' '+(inconnuPages?'Relève le débit après le deuxième paquet, puis renseigne-le dans les hypothèses du simulateur.':'Avec le débit saisi, tu peux traiter environ '+n(debit.min*86400)+' tokens par jour.')+'</p>');
+  }
+  $('estimation-copies').hidden=!pagine;
+  const mesureRequise=!!c.efficacite&&!(+$('reference').value>0);
+  const duree=mesureRequise?'Débit à mesurer avec ces options':inconnuPages?'Débit paginé à mesurer':fourchette(tokens/debit.max,tokens/debit.min,dureePrevisionnelle);
+  const autreDuree=comparaison&&!pagine&&!mesureRequise ? [[comparaison.nom+' · à budget égal',
+    fourchette(tokens/debit.max*comparaison.autre,tokens/debit.min*comparaison.autre,dureePrevisionnelle)
+    +' · projection']] : [];
+  const baseDebit=mesureRequise?'Saisis le débit global mesuré avec ces réglages':inconnuPages?'Saisis un débit mesuré avec le même stockage':fourchette(debit.min,debit.max,n)+' tok/s · '+debit.origine;
+  const prix=c.cout_h&&!inconnuPages&&!mesureRequise
+    ? fourchette(c.cout_h*tokens/debit.max/3600,c.cout_h*tokens/debit.min/3600,n)+' $' : '—';
+  const detailVram=c.device==='cpu'?null:[
+    memoire.paire&&memoire.vram===memoire.paire?'Pic estimé pendant la consolidation':'Pic estimé · étage '+memoire.i,
+    'Poids '+gio(memoire.poids),
+    'Optimiseur '+gio(memoire.optimiseur),
+    'Activations et transitoires de l’étage '+gio(memoire.etage),
+    'Dont projection du vocabulaire par tranches '+gio(memoire.logitsTranche),
+    c.paliers?'Inclut les fenêtres, les résumés et une provision pour les scores d’attention.':'Hypothèse SDPA fusionnée. Si les scores d’attention sont matérialisés en FP32, prévoir jusqu’à environ '+gio(memoire.surcoutAttention)+' de plus dans cette estimation.'
+  ].join('\n');
+  const detailRelais='Activations détachées conservées en RAM système pour le paquet en cours. Cela s’applique aussi lorsque l’offload des poids est désactivé. Les buffers du corpus et les états de l’optimiseur sont exclus.';
+  const estimationMoE=[];
+  if(pagine&&!c.paliers){
+    const dernier=profils.at(-1);
+    if(dernier?.experts){
+      const intervalle=intervalleCroissance(c.etages)*1e6;
+      estimationMoE.push(['Jalons complets sur ce budget',n(Math.floor(tokens/intervalle))+' × '+n(intervalle/1e6)+' M','La télémétrie compare la première validation et celles qui suivent chaque jalon. Pour affiner la cadence, ajuste le conseil dans Télémétrie.'],
+        ['Sélections par expert · dernière couche',n(Math.round(tokens*dernier.top_k/dernier.experts)),'Moyenne théorique sur cette phase si le routage est équilibré. Un expert gelé lit les tokens sans mise à jour.']);
+      if(compatible3060(c)&&c.etages<7){
+        const p=presets.moe_3060_7b;
+        estimationMoE.push(['Après un ajout identique',tailleModele({params:parametresTexte({...p,vocab:c.vocab,etages:c.etages+1,layers:p.layers*(c.etages+1)}).total}),'Prépare l’ajout pour recalculer la mémoire et le coût avant de lancer.']);
+      }
+    }
+  }
+  const stats=[['Paramètres totaux',n(params)],...estimationMoE,...efficacite.lignes(c),['Actifs / token texte',n(actifs)],['VRAM estimée',c.device==='cpu'?'CPU':gio(vram),detailVram],
+    ...(placement?[['Global résident · pic estimé',gio(placement.resident)],['Global paginé · pic estimé',gio(placement.pagine)],['Placement prévu',rejoue?'Paginé':'Résident']]:[]),
+    ...(c.stockage==='ram'?[['RAM de travail',gio(memoire.residentCpu+relaisRam)],['RAM avec copie de sécurité',gio(memoire.residentCpu+relaisRam+fichier),'La copie supplémentaire permet au calcul de continuer pendant l’écriture.']]:[]),
+    ['Relais inter-étages · RAM système',gio(relaisRam),detailRelais],
+    ...(c.etage_actif>=0?[["Poids hors étage actif · RAM",gio(memoire.poidsGelesRam)],
+                         ["RAM estimée · modèle, optimiseur et relais",gio(memoire.residentCpu+relaisRam)]]:[]),
+    [pagine?'Génération paginée':'Checkpoint avec.pt',gio(fichier)],...(pagine?[]:[['Réserve meilleur.pt',gio(meilleur)]]),['Pic disque avec écriture',gio(2*fichier+meilleur+temporaire)],
+    ['LR recommandé',conseilLR],
+    ...(c.mode==='resume'&&!cycle&&c.etage_actif<0&&c.lr_auto&&b?.recette?.lr_effectif>0
+      ? [['LR maximal au premier pas',lrScientifique(Math.min(c.lr,b.recette.lr_effectif)),
+          'Le LR automatique ne dépasse pas le dernier LR de l’optimiseur repris.']]:[]),
+    ['Budget tokens',cycleSft&&!corpusSft?'Calculé après analyse du corpus':
+      cycle?n(tokensParPhase)+' vus par étage · '+n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' lus sur le cycle':n(tokens),corpusSft?'Calculé à partir de la longueur moyenne des fenêtres encodables du corpus analysé.':null],...reperes,['Temps estimé',cycleSft&&!corpusSft?'En attente de l’analyse':duree],['Base de l’estimation',baseDebit],...autreDuree,['Coût actif indicatif',prix]];
+  $('chinchilla-note').hidden=!voirChinchilla;
+  htmlSiChange($('estimate-stats'),stats.map(([label,valeur,detail])=>{
+    const info=detail?' tabindex="0" title="'+esc(detail)+'" aria-label="'+esc(valeur+' · '+detail)+'"':'';
+    return '<div><dt>'+esc(label)+'</dt><dd'+info+'>'+esc(valeur)+'</dd></div>';
+  }).join(''));
+  const ratio=gpu?vram/gpu.libre:0;
+  $('vram-meter').style.width=(c.device==='cpu'?0:Math.min(100,ratio*100))+'%';
+  $('vram-meter').classList.toggle('limite',ratio>.85);
+  texteSiChange($('vram-label'),gpu?gpu.nom+' · '+gio(gpu.libre)+' libres / '+gio(gpu.total):'VRAM détectée indisponible pour ce périphérique.');
+  const alertes=[];
+  const problemeEff=efficacite.erreur(c);
+  if(problemeEff)alertes.push(problemeEff);
+  afficherCorrectionsPages(c);
+  afficherConstruction(c,estimations,gpu,profils);
+  expliquerAutomatismes(c,cycle,estimations,gpu);
+  if(pagine){
+    if(rejoue&&c.stockage==='ram'&&telemetrie?.ressources?.ram?.libre!=null&&memoire.residentCpu+relaisRam>telemetrie.ressources.ram.libre*.82)
+      alertes.push('Si le moteur bascule sur disque, les pages seront réécrites à chaque pas. Vérifie la RAM avant le lancement.');
+    if(rejoue&&c.stockage==='disque')alertes.push('Pages de travail sur disque · environ '+gio(c.pas*placement.octetsEtages)+' écrits sur le run. Un paquet plus long ne réduit pas les mises à jour des étages. Privilégie le stockage en RAM si possible.');
+    else if(c.stockage==='disque'&&!c.paliers&&!c.construction_int4&&c.pas/c.refresh>1)alertes.push('Écritures estimées sur le run · '+gio(Math.ceil(c.pas/c.refresh)*fichier)+'. Augmenter la taille du paquet réduit les écritures et espace les sauvegardes.');
+  }
+  const sft=c.mode==='finetune'||recommandation?.strategie==='SFT'||(c.mode==='resume'&&b?.type==='Fine-tuné');
+  afficherProfil(c,b,total,actifs,tokens,sft);
+  if(!c.lr_auto&&sft&&c.lr>5e-5)
+    alertes.push('LR trop élevé pour un fine-tuning. La validation BPB risque de remonter.');
+  if(!c.lr_auto&&!sft&&c.lr>0&&c.lr<5e-5)
+    alertes.push('LR très bas pour un pré-entraînement. La convergence risque de ralentir.');
+  if(disque!=null&&besoinDisque>disque*(pagine ? .90 : 1))alertes.push('Espace disque critique. Libère de la place avant le lancement pour préserver l’écriture atomique.');
+  if(pagine&&gpu){
+    const budget=gpu.libre*.90,manque=Math.ceil((vram-budget)/2**20);
+    const conseil=placement&&!rejoue&&placement.pagine<=budget?'Choisis Global paginé dans Budget.':c.paliers?'Réduis le segment ou les fenêtres dans Modèle, puis vérifie la ligne du palier concerné.':manque<=c.cache_mio?'Réduis le cache GPU à '+(c.cache_mio-manque)+' Mio maximum.':c.batch>1?'Réduis la taille du batch dans Performance.':!c.checkpointing?'Active Gradient checkpointing dans Performance.':c.tranche>1?'Réduis les experts par tranche dans Architecture.':'Libère de la VRAM ou réduis le contexte.';
+    texteSiChange($('vram-label'),gpu.nom+' · '+gio(gpu.libre)+' libres · budget après marge de 10 % · '+gio(budget));
+    if(c.construction_int4?.joint>0&&estimations.some(x=>x.paire>.85*gpu.libre))alertes.push('Consolidation manuelle au-dessus de 85 % de la VRAM libre. Réduis le batch ou choisis Gel strict.');
+    if(manque>0)alertes.push('E'+memoire.i+' dépasse le budget de '+n(manque)+' Mio. '+conseil);
+    else if(ratio>.8)alertes.push('Marge réduite · '+gio(budget-vram)+' avant le seuil de refus. Le démarrage de CUDA et les autres applications peuvent réduire la VRAM disponible.');
+  }else if(c.device!=='cpu'&&gpu&&ratio>.85)alertes.push('VRAM limite. Réduis le batch ou le contexte, ou active l’offload.');
+  for(const w of telemetrie?.workers||[]) if(w.vram_libre!=null&&distant&&memoire.vramEtages[w.etage]>w.vram_libre*.85)
+    alertes.push('Marge faible sur le worker '+w.etage+' · '+gio(w.vram_libre)+' libres pour une estimation de '+gio(memoire.vramEtages[w.etage])+'.');
+  const ramLibre=telemetrie?.ressources?.ram?.libre;
+  if ($('gp-capacite-machine') && telemetrie?.ressources) {
+    const besoinRam = relaisRam + memoire.residentCpu;
+    const carte = c.device === 'cpu' ? 'CPU' : (gpu?.nom || 'GPU non détecté');
+    const manque = [];
+    if (besoinDisque > (disque ?? Infinity) * (pagine ? .9 : 1)) manque.push('disque');
+    if (besoinRam > (ramLibre ?? Infinity) * .8) manque.push('RAM');
+    if (gpu && vram > gpu.libre * (pagine ? .9 : .85)) manque.push('VRAM');
+    const calcul = c.device === 'cpu' ? 'CPU' : 'VRAM · ' + gio(vram) + ' estimés sur ' + gio(gpu?.libre) + ' libres';
+    const carteReference=(telemetrie.ressources.gpu||[]).reduce((a,b)=>!a||b.libre>a.libre?b:a,null);
+    const repere=repereMachine(carteReference,ramLibre,telemetrie.ressources.disque?.libre);
+    texteSiChange($('gp-cap-taille'),repere);
+    const bilan = 'Modèle de l’atelier · '+tailleModele({params})+' de paramètres · ' + carte + ' · disque ' + gio(besoinDisque) + ' estimés sur ' +
+      gio(disque) + ' libres · RAM ' + gio(besoinRam) + ' estimés sur ' + gio(ramLibre) + ' libres · ' + calcul;
+    $('gp-capacite-machine').hidden = false;
+    texteSiChange($('gp-cap-materiel'), bilan);
+    texteSiChange($('gp-capacite-panneau'), repere+' · '+bilan);
+    texteSiChange($('gp-cap-confort'), (manque.length ? 'Marge insuffisante en ' + manque.join(', ') + '. ' : '') +
+      'Le disque conserve les sauvegardes. Le calcul dépend aussi du batch et du contexte. Vérifie le débit réel en télémétrie après quelques pas.');
+  }
+  if(c.stockage==='ram'&&ramLibre!=null&&memoire.residentCpu+relaisRam<=ramLibre*.82&&memoire.residentCpu+relaisRam+fichier+2**30>ramLibre)
+    alertes.push('La copie supplémentaire risque de manquer de RAM. Le calcul pourra attendre la fin de la sauvegarde.');
+  if((!pagine&&c.device==='cpu'&&ramLibre<16*params)||((relaisRam+memoire.residentCpu)>0&&ramLibre!=null&&(relaisRam+memoire.residentCpu)>ramLibre*.8))
+    alertes.push('Marge RAM faible. Réduis le batch ou la taille des paquets.');
+  if(c.etage_actif>=0&&(distant||c.offload||projection||c.geler_llm))alertes.push('Le mode séquentiel nécessite un modèle texte local et les options Offload et Workers désactivées.');
+  if(c.cycle_memes_lots&&(!c.hf_dataset||!c.streaming))
+    alertes.push('Pour rejouer les mêmes lots, choisis Hugging Face et active Streaming.');
+  if(cycleSft&&(c.hf_dataset||c.streaming||(!c.data&&!c.train_file)))
+    alertes.push('Le cycle SFT calcule ses pas sur un dossier train/validation ou des fichiers locaux.');
+  if(cycleSft&&(distant||c.offload||projection||c.extension))
+    alertes.push('Le cycle SFT nécessite un modèle texte local, sans workers, offload ni extension de contexte.');
+  if(c.adam8bit&&c.offload&&!distant)alertes.push('AdamW 8 bits et offload local sont incompatibles.');
+  if(c.compile&&c.device==='cpu'&&!distant)alertes.push('Compilation désactivée sur CPU. Le calcul utilise le mode eager.');
+  if(c.geler_llm&&!projection)alertes.push('Le gel du LLM nécessite un modèle vision.');
+  if(c.mode==='greffe'&&(c.etages<2||c.etage_actif>1))
+    alertes.push('La greffe nécessite au moins deux étages. Choisis l’étage 0, l’étage 1 ou le mode standard.');
+  if(c.mode==='greffe'&&(b?.config.vision||c.vision||c.geler_llm))
+    alertes.push('La greffe d’étage 0 est réservée aux checkpoints texte.');
+  if(c.mode==='greffe'&&b&&c.contexte<b.config.contexte)
+    alertes.push('La greffe conserve au minimum la fenêtre de contexte du checkpoint source.');
+  if(c.mode==='ajouter_etage'&&b&&(b.config.vision||b.checkpoint==='manifest.json'||b.config.etages>=32))
+    alertes.push('L’ajout nécessite un checkpoint texte monolithique de moins de 32 étages.');
+  const preset=presets[presetActif];
+  if(c.mode!=='nouveau'&&!b)alertes.push(preset?.base_preset?
+    'Sélectionne un checkpoint compatible avec le profil SFT.':'Sélectionne un checkpoint de base.');
+  if(c.mode==='finetune'&&b&&preset?.base_preset&&!memeArchitecture(b.config,presets[preset.base_preset]))
+    alertes.push('La base sélectionnée modifie l’architecture prévue par le profil SFT.');
+  if(c.mode==='nouveau'&&preset?.workers_requis&&c.etage_actif<0&&c.workers.split(',').filter(x=>x.trim()).length!==c.etages-1)
+    alertes.push('Pour distribuer ce modèle, renseigne '+(c.etages-1)+' URLs de workers.');
+  if(c.mode==='finetune'&&preset?.base_preset&&$('source').value==='data'&&!c.data)
+    alertes.push('Prépare le corpus SFT FR + Code ou indique un dossier train/validation.');
+  if(c.extension && !['finetune','resume'].includes(c.mode)) alertes.push('L’extension RoPE nécessite une reprise ou un fine-tuning.');
+  if(a.kv_heads&&h%a.kv_heads)alertes.push('Le nombre de têtes KV doit diviser '+h+'.');
+  if(c.extension&&c.mode==='resume'&&c.hf_dataset)alertes.push('Le changement de contexte recrée les fenêtres Hugging Face et peut relire les premiers documents.');
+  if((a.cpu||a.bits)&&!a.distantes?.some(Boolean))alertes.push('Le cache distant reste inactif sans pages distantes.');
+  if(c.contexte>=32768&&!c.paliers)alertes.push('Contexte expérimental. Commence par un batch de 1 et vérifie la mémoire, le débit et le rappel sur des textes longs.');
+  if(c.kernels.mode!=='standard'&&c.device==='cpu')alertes.push('Kernels CUDA indisponibles sur CPU. Calcul standard.');
+  if(c.kernels.mode!=='standard'&&c.compile)alertes.push('Les kernels personnalisés ont priorité sur torch.compile.');
+  if(distant&&(c.kernels.mode!=='standard'||Object.keys(a).length||c.moteur!=='adamw'||c.liberer))alertes.push('Les options expérimentales nécessitent des étages locaux.');
+  if(c.moteur.includes('hybride')&&!c.experts)alertes.push('Sans experts, le moteur hybride utilise uniquement AdamW.');
+  if(c.prefixe_bits&&!cycle&&c.etage_actif<=0)alertes.push('Aucun préfixe gelé à compresser dans ce mode.');
+  if(c.layers>128||profils.some(p=>p.couches<1||p.experts<0||p.experts>128||p.top_k<1||p.experts&&p.top_k>p.experts))
+    alertes.push('Vérifie les couches et les experts de chaque étage ainsi que le Top-K de chaque étage.');
+  assistantGuide?.actualiser(c,b,{params,actifs,vram,tokens,duree,alertes});
+  afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes});
+  htmlSiChange($('warnings'),alertes.map(t=>'<li>'+esc(t)+'</li>').join(''));
+}
+$('calibrer-lr').onclick=()=>{
+  $('lr-auto').checked=true;
+  if(suiviLR.erreur)suiviLR.cle=null;
+  estimer();
+};
+form.addEventListener('input',event=>{
+  if(form.elements.mode.disabled) return;
+  if(event.target.name==='lr')$('lr-auto').checked=false;
+  if(['mode','base','width','batch'].includes(event.target.name)&&!assistantGuide.verrouille('lr'))$('lr-auto').checked=true;
+  if(event.target===form.elements.etages){
+    if(form.elements.mode.value==='greffe')appliquerBase();
+    else {
+      if($('profil-etages').value!=='uniforme')afficherEditeurEtages(config());
+      actualiserEtagesActifs();
+    }
+  }
+  estimer();
+});
+form.elements.mode.onchange=()=>{
+  if(form.elements.mode.value==='ajouter_etage'&&pageActive($('base').value)){
+    form.elements.mode.value='resume';$('ajouter-int4').click();return;
+  }
+  quitterPages();filtrerBases();
+  $('lr-auto').checked=true;
+  if(['greffe','ajouter_etage'].includes(form.elements.mode.value)&&!form.elements.base.value){
+    const actif=catalog.find(m=>m.id===$('models').value);
+    if(actif&&!actif.config.vision)form.elements.base.value=actif.id;
+  }
+  const b=catalog.find(m=>m.id===form.elements.base.value);
+  if(form.elements.mode.value==='resume'&&b){reprendreRecette(b);return;}
+  appliquerBase();
+  if(form.elements.mode.value==='greffe'&&Number(form.elements.etages.value)>1)$('etage-actif').value=1;
+  estimer();
+};
+$('etage-actif').onchange=()=>{
+  const choix=$('etage-actif').value;
+  if(choix==='cycle-sft'){
+    const base=catalog.find(m=>m.id===form.elements.base.value);
+    if(form.elements.mode.value==='resume'&&base?.cycle_rejeu?.sft){
+      regler({...base.cycle_rejeu.reglages,pas:base.cycle_rejeu.pas,etage_actif:'cycle-sft'});
+      return;
+    }
+  }
+  if(choix==='cycle'||choix==='cycle-rejeu'){
+    const base=catalog.find(m=>m.id===form.elements.base.value);
+    if(choix==='cycle-rejeu'&&base?.cycle_rejeu){
+      regler({...base.cycle_rejeu.reglages,pas:base.cycle_rejeu.pas,etage_actif:'cycle-rejeu'});
+      return;
+    }
+    form.elements.pas.value=(choix==='cycle-rejeu'&&base?.cycle_rejeu?.pas)||1000;
+  }
+  estimer();
+};
+form.elements.base.onchange=()=>{
+  const page=pageActive($('base').value);
+  if(page&&['resume','ajouter_etage'].includes(form.elements.mode.value)){
+    const ajout=form.elements.mode.value==='ajouter_etage';
+    preparerInt4(page);
+    if(ajout)$('ajouter-int4').click();
+    return;
+  }
+  quitterPages();
+  const b=catalog.find(m=>m.id===form.elements.base.value);
+  if(form.elements.mode.value==='resume'&&b){reprendreRecette(b);return;}
+  $('lr-auto').checked=true;appliquerBase();estimer();
+};
+form.elements.extension.onchange=()=>{appliquerBase();estimer();};
+$('profil-etages').onchange=()=>{afficherEditeurEtages(null);actualiserEtagesActifs();estimer();};
+$('source').onchange=()=>{source($('source').value);estimer();};
+const orientationsCorpus={
+  generaliste:{note:'Active l’atelier multilingue et son filtre adapté. Le mélange commun est remplacé, les recettes propres aux étages sont conservées.'},
+  mixte:{
+    poids:[.45,.25,0,.10,.05,.15],
+    note:'55 % de texte français, 25 % de Python et 20 % de problèmes résolus en anglais, par nombre d’exemples.'
+  },
+  equilibre:{
+    poids:[.40,.25,.20,.15],
+    note:'40 % FineWeb-2 FR, 25 % Python, 20 % FineWeb-Edu EN, 15 % Wikipédia FR.'
+  },
+  python:{
+    poids:[.15,.80,0,.05],
+    note:'80 % Python, 15 % FineWeb-2 FR, 5 % Wikipédia FR.'
+  },
+  texte:{
+    poids:[.65,0,.20,.15],
+    note:'65 % FineWeb-2 FR, 20 % FineWeb-Edu EN, 15 % Wikipédia FR.'
+  },
+  raisonnement:{
+    poids:[.65,0,0,.15,.05,.15],
+    note:'80 % de texte français, 5 % de GSM8K et 15 % d’OpenMathInstruct-2. Les poids règlent le mélange des exemples. Les problèmes et leurs solutions sont en anglais.'
+  }
+};
+const sourcesOrientations=[
+  'HuggingFaceFW/fineweb-2:fra_Latn:text',
+  'codeparrot/github-code-clean:Python-all:code',
+  'HuggingFaceFW/fineweb-edu:sample-10BT:text',
+  'wikimedia/wikipedia:20231101.fr:text',
+  'openai/gsm8k:main:question+answer',
+  'nvidia/OpenMathInstruct-2:default:problem+generated_solution'
+];
+const orientationCorpus=$('orientation-corpus'), appliquerOrientation=$('appliquer-orientation-corpus');
+orientationCorpus.onchange=()=>{
+  const nom=orientationCorpus.value;
+  appliquerOrientation.disabled=!nom;
+  appliquerOrientation.textContent=nom==='dialogue'?'Configurer le SFT dialogue':'Appliquer au corpus';
+  texteSiChange($('orientation-corpus-info'),nom==='dialogue'
+    ? 'Passe en fine-tuning depuis la base sélectionnée et choisit le profil de préparation des échanges courts.'
+    : orientationsCorpus[nom]?.note||'Choisis un mélange pour ton corpus, indépendamment du profil d’architecture.');
+};
+appliquerOrientation.onclick=()=>{
+  const nom=orientationCorpus.value, c=config();
+  const base=catalog.find(m=>m.id===c.base);
+  const info=$('orientation-corpus-info');
+  if(c.mode==='resume'&&base?.cycle_rejeu){
+    texteSiChange(info,'Le cycle interrompu a un corpus en cache. Termine-le avant de changer son orientation.');
+    return;
+  }
+  if(nom==='dialogue'){
+    const id=base?.id||$('models').value;
+    if(pageActive(id)){texteSiChange(info,limiteINT4);return;}
+    if(!id){texteSiChange(info,'Sélectionne un checkpoint de base pour le fine-tuning.');return;}
+    regler({mode:'finetune',base:id,extension:false,lr_auto:true,
+      ...(c.cycle_etages?{etage_actif:'cycle-sft'}:{})});
+    $('corpus-sft-profil').value='fr-texte';
+    $('corpus-sft-profil').onchange();
+    texteSiChange(info,'Fine-tuning sélectionné. Choisis un corpus conversationnel local ou prépare le profil Dialogue FR · sans code ci-dessous.');
+    return;
+  }
+  const profil=orientationsCorpus[nom];
+  if(!profil)return;
+  if(c.mode==='finetune'||c.mode==='resume'&&base?.type==='Fine-tuné'){
+    texteSiChange(info,'Ce mélange brut se règle en pré-entraînement. Pour une phase SFT, choisis un corpus conversationnel.');
+    return;
+  }
+  if(nom==='generaliste'){
+    regler({hf_dataset:recetteGeneraliste,hf_config:'',hf_split:'train',hf_rows:0,text_field:'text',streaming:true,
+      atelier_corpus:{...presets.moe_3060_7b.atelier_corpus,etages:c.atelier_corpus?.etages||{}}});
+    texteSiChange(info,profil.note);
+    return;
+  }
+  const spec=profil.poids.flatMap((p,i)=>p?[sourcesOrientations[i]+'='+p.toFixed(2)]:[]).join(',\n');
+  regler({hf_dataset:spec,hf_config:'',hf_split:'train',hf_rows:0,text_field:'text',streaming:true});
+  texteSiChange(info,profil.note+(c.mode==='resume'?' Si le mélange change, Syncro ouvre le nouveau flux depuis le début et reprend les poids du checkpoint.':''));
+};
+$('fill').oninput=$('reference').oninput=estimer;
+$('pas-sft-passage').onchange=estimer;
+$('pas-sft-manuel').oninput=estimer;
+const cataloguePresets = {
+  syncro160_pre:['Pré-entraînement · compact','Syncro-160M-FR · Français + Python (3,2B tokens)',
+    'Pré-entraînement léger sur 70 % de textes français et 30 % de fichiers Python.',
+    'Environ 160 M de paramètres totaux et 67 M actifs par token. Avec 65 105 pas au batch 48, le budget atteint environ 3,2 milliards de tokens à lots pleins. La comparaison de durée au 420M extrapole le nombre de paramètres actifs par token et reste à mesurer.'],
+  syncro420_pre:['Pré-entraînement · compact','Syncro-420M-FR · Pré-entraînement (3,2B tokens)',
+    'Socle français et code avec un budget de 3,2 milliards de tokens pour explorer la génération de texte et de Python.',
+    'Cette architecture compte environ 422 M de paramètres, dont 167 M actifs par token. Le batch 48 vise un GPU de 32 Gio. Le débit sans checkpointing dépend du GPU et du lot. Sur 12 Gio, commence avec un batch de 16 et active le gradient checkpointing. Le budget de 3,2 milliards suppose des lots pleins.'],
+  syncro420_sft:['Fine-tuning','Syncro-420M-FR · SFT Polissage Local (RTX 3060)',
+    'Passe unique d’alignement conversationnel et Python propre sur la base brute Syncro-420M-FR.',
+    'Le mode --finetune repart des poids dans un nouveau dossier et conserve le checkpoint source. Studio sélectionne le dernier corpus SFT FR + Code complet.'],
+  fondamental:['Pré-entraînement','Fondamental FR / Code','Corpus pondéré bilingue. Nouveau tokenizer et apprentissage du socle.'],
+  sft:['Fine-tuning','SFT conversationnel doux','Repart des poids, avec un taux adapté à la base et un optimiseur neuf.'],
+  contexte:['Adaptations','Extension de contexte RoPE','Allonge la fenêtre de la base avec un petit batch.'],
+  vision:['Adaptations','Alignement multimodal','Gèle le LLM. Sélectionne une base et un JSONL image/texte.']
+};
+function baseCompatible(id){
+  const cible = presets[id];
+  if (!cible) return '';
+  const bases = catalog.filter(m=>!m.config.vision && memeArchitecture(m.config,cible));
+  const actuelle = form.elements.base.value;
+  return bases.find(m=>m.id===actuelle)?.id || bases.find(m=>m.type!=='Fine-tuné')?.id || '';
+}
+
+async function chargerProfils(){
+  const liste=await api('presets');
+  liste.moe_3060_7b={
+    ...liste.fil_fr_60m,mode:'nouveau',base:'',stockage:'ram',reprise_pages:'',workers:'',etage_actif:-1,
+    layers:5,etages:1,width:1024,experts:64,top_k:2,partage:true,largeurs_experts:[1472],largeurs_partages:[1024],
+    contexte:1024,vocab:32768,contexte_direct:true,porte_contexte:false,attention_config:{},
+    batch:8,pas:Math.ceil(3e9/(8*1024)),report:250,refresh:10,seed:19,lr_auto:true,checkpointing:false,
+    tranche:8,cache_mio:1152,anticiper:true,sauvegarde_minutes:10,prefetch:true,
+    kernels:{mode:'optimise',ordonnanceur:true},placement_global:'auto',auxiliaire:0,rotation:false,
+    collectif:null,controleur_auto:false,hf_dataset:recetteGeneraliste,streaming:true,remplissage:100,
+    atelier_corpus:{packing:true,recycler:true,dedup:true,proches:true,pedagogie:'domaine',seuil:40,unite:'tokens',langue:'toutes',etages:{}},
+    fiche:['Croissance progressive','RTX 3060 · MoE INT4 · 1 B → 7 B',
+      'Départ avec E0 seul · 5 couches, 64 spécialistes dont 2 par token et un expert partagé. 3 milliards de tokens · 30 % français, 20 % anglais, 10 % autres langues, 15 % programmation et 25 % maths, sciences, raisonnement et dialogue. Vocabulaire cible de 32 768. Bilan tous les 250 M. Ajuste les proportions dans Données → Composer par compétence.',
+      'Une seule 3060, sans professeur. Experts en RAM, tranches de 8, cache GPU de 1 152 Mio. Après chaque ajout, sélectionne la nouvelle sauvegarde puis prépare la passe globale avec ciblage automatique. Six ajouts donnent 35 couches.']
+  };
+  // Le profil avec arbitre privilégie les récits français.
+  if(liste.fil_fr_60m){
+    liste.fil_fr_60m_arbitre={
+      ...liste.fil_fr_60m, etages:4, layers:12, batch:16, pas:18311, report:500,
+      hf_dataset:recetteNarrative,
+      collectif:{k:32,memoire:false}, controleur_auto:false,
+      fiche:['Français · complétion','Fil français · 60 M · 4 étages + arbitre',
+        'Quatre étages denses de trois couches apprennent sur 300 M de tokens, dont 40 % de récits répartis sur trois sources et 15 % de littérature classique visés. L’arbitre se calibre sur CPU tous les 500 pas et à la fin, sans modifier les étages.',
+        'Après le run, compare Tous les étages, Vote pondéré et Arbitre statistique dans le banc d’essai. La mémoire des conclusions et le contrôleur classique sont désactivés pour isoler l’effet du vote.']
+    };
+  }
+  if(liste.fil_fr_60m_arbitre){
+    const base=liste.fil_fr_60m_arbitre;
+    liste.fil_fr_60m_contextuel={...base,collectif:{...base.collectif,contextuel:true,dimension:32},
+      fiche:[base.fiche[0],'Fil français · 60 M · duel des arbitres',base.fiche[2],
+        'Deux arbitres sur les mêmes positions. Le statistique dose les avis, le contextuel reclasse aussi les candidats avec une attention de dimension 32. Compare leur précision et leur perte dans Télémétrie.']};
+  }
+  if(liste.fil_fr_60m_contextuel){
+    const base=liste.fil_fr_60m_contextuel;
+    liste.fil_fr_60m_continu={...base,collectif:{...base.collectif,continu:true,positions:128},
+      fiche:[base.fiche[0],'Fil français · 60 M · arbitres en continu',
+      'Les deux arbitres apprennent sur le périphérique du modèle. 128 positions par pas donnent jusqu’à 2 343 808 exemples sur 18 311 pas.',
+      'Chaque sauvegarde conserve les poids et les moments AdamW. Le CPU évalue les deux arbitres sur des textes de validation tous les 500 pas et à la fin.']};
+  }
+  if(liste.fil_fr_60m_continu){
+    const base=liste.fil_fr_60m_continu;
+    liste.reprise_fil_fr_60m_300m={...base,mode:'resume',seed:19,
+      atelier_corpus:{packing:true,recycler:true,unite:'tokens',dedup:true,langue:'toutes',qualite:false,etages:{}},
+      fiche:[base.fiche[0],'Fil français · reprise 60 M · +300 M',
+        'Reprend le 60 M du pas 18 311 (0788c) avec son optimiseur. Batch 16 × 1 024 × 18 311 pas supplémentaires, soit 300 007 424 tokens. Le nouveau mélange peut relire des textes.',
+        'Les quatre étages continuent ensemble. Le vote statistique sert de référence au reclassement contextuel appris en continu. Compare les deux au dernier étage sur les mêmes récits.']};
+  }
+  if(liste.reprise_fil_fr_60m_300m)for(const [id,profondeur,nom] of [['A',1,'Local'],['B',0,'Global'],['C',2,'Hybride par deux']]){
+    const p=liste.reprise_fil_fr_60m_300m;
+    liste['gradient_'+id]={...p,experience:id,profondeur,collectif:null,checkpointing:true,rotation:false,auxiliaire:0,refresh:10,pas:1832,report:250,
+      fiche:['Comparaison 60 M','60 M · '+id+' · '+nom+' · 30 M figés',
+      'Depuis 0788c, les trois variantes rejouent les mêmes 1 832 lots et la même validation. Aucun arbitre ni sortie anticipée.',
+      'Chaque groupe apprend par sa dernière prédiction. Compare le BPB final, le débit, le pic GPU et les sondes narratives au même nombre de pas.']};
+  }
+  if(liste.gradient_B)liste.recits_B={...liste.gradient_B,experience:null,recits:2,pas:12818,report:500,hf_dataset:mixRecits(2),
+    fiche:['Français · narration','Récits B · global · +210 M','Reprend B au pas 20 143. Les 12 818 lots complets ajoutent 210 010 112 tokens. Les données sont déjà sur disque.',
+    'Dans Données, choisis 0, 2 ou 5 % de scènes contrastées. Validation tous les 500 pas globaux et à la fin. Arbitre et sorties précoces désactivés.']};
+  return liste;
+}
+const fichePreset = id => presets[id]?.fiche || cataloguePresets[id];
+const choixPreset=$('preset-choix');
+function texteRecherche(texte){
+  return texte.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+}
+function actualiserFichePreset(){
+  const entree=fichePreset(choixPreset.value);
+  $('preset-fiche').hidden=!entree;
+  $('preset-appliquer').disabled=!entree;
+  if(!entree)return;
+  const [,,objectif,note]=entree;
+  $('preset-objectif').textContent=objectif;
+  $('preset-note').hidden=!note;
+  $('preset-note').textContent=note||'';
+}
+function filtrerPresets(){
+  const ancien=choixPreset.value;
+  const mots=texteRecherche($('preset-recherche').value).trim().split(/\s+/).filter(Boolean);
+  const groupes=new Map();
+  const principaux=['moe_3060_7b','recits_B','fil_fr_60m','syncro1370_pre','fondamental','sft','contexte',new URLSearchParams(location.search).get('profil')];
+  for(const id of Object.keys(presets)){
+    if(!mots.length&&!$('profils-tous').checked&&!principaux.includes(id))continue;
+    const [categorie,titre,objectif,note]=fichePreset(id);
+    const fiche=texteRecherche([id,categorie,titre,objectif,note||''].join(' '));
+    if(!mots.every(mot=>fiche.includes(mot)))continue;
+    if(!groupes.has(categorie)){
+      const groupe=document.createElement('optgroup');
+      groupe.label=categorie;
+      groupes.set(categorie,groupe);
+    }
+    groupes.get(categorie).append(new Option(titre,id));
+  }
+  choixPreset.replaceChildren(new Option(groupes.size?'Choisir un profil':'Aucun profil correspondant',''),...groupes.values());
+  if([...choixPreset.options].some(o=>o.value===ancien))choixPreset.value=ancien;
+  actualiserFichePreset();
+}
+$('preset-recherche').oninput=filtrerPresets;
+$('profils-tous').onchange=filtrerPresets;
+choixPreset.onchange=actualiserFichePreset;
+$('preset-appliquer').onclick=async()=>{
+  const id=choixPreset.value;
+  if(!presets[id])return;
+  $('preset-appliquer').disabled=true;
+  $('preset-recherche').disabled=choixPreset.disabled=true;
+  message('');
+  try{
+    if('data' in presets[id])presets=await chargerProfils();
+    const [,titre,doc,note]=fichePreset(id);
+    presetActif=id;
+    const valeurs={etage_actif:-1,lr_auto:true,...presets[id]};
+    const remplissage=valeurs.remplissage ?? (['syncro420_pre','syncro160_pre'].includes(id)?100:null);
+    if(remplissage!==null)$('fill').value=remplissage;
+    if(valeurs.base_preset)valeurs.base=baseCompatible(valeurs.base_preset);
+    if(valeurs.etage_actif>=0)valeurs.workers='';
+    if(id==='moe_3060_7b'){
+      $('long-actif').checked=false;
+      for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
+    }
+    if(id==='recits_B'){
+      const b=catalog.find(m=>m.nom.endsWith('· 3edf6')&&m.pas===20143&&m.gradient?.experience==='B');
+      if(!b)throw Error('Checkpoint B 3edf6 introuvable. Vérifie le catalogue et redémarre le Studio.');
+      valeurs.base=b.id;
+    }
+    if(id==='reprise_fil_fr_60m_300m'||valeurs.experience){
+      const candidats=catalog.filter(m=>m.nom.endsWith('· 0788c')&&m.pas===18311&&m.params===59735040&&m.tokens_vus===300007424);
+      if(candidats.length!==1||!Array.from(form.elements.base.options).some(o=>o.value===candidats[0].id))
+        throw Error('Reprise impossible. Le checkpoint 0788c du pas 18 311 doit être présent une seule fois dans le catalogue.');
+      valeurs.base=candidats[0].id;
+    }
+    if(!valeurs.base&&!valeurs.base_preset&&valeurs.mode!=='nouveau'&&!form.elements.base.value)valeurs.base=$('models').value;
+    regler(valeurs);
+    expliquer(titre,note ? doc+' '+note : doc);
+    $('preset-etat').textContent='Dernier profil appliqué · '+titre;
+    $('preset-etat').hidden=false;
+  }catch(e){message(e);}
+  finally{
+    $('preset-recherche').disabled=choixPreset.disabled=false;
+    actualiserFichePreset();
+  }
+};
+filtrerPresets();
+
+const nomCourt = m => (m.gradient?.experience?'['+m.gradient.experience+'] ':'')+(m.alias || 'Syncro ' + m.code);
+const tailleModele = m => m.params == null ? '—' :
+  m.params >= 1e9 ? n(m.params/1e9)+' B' : n(m.params/1e6)+' M';
+const typeCourt = m => m.type === 'Fine-tuné' ? 'SFT' : 'Base';
+function libelleModele(m, liste){
+  if(m.int4)return 'INT4 · '+m.nom+' · '+tailleModele(m);
+  const nom = nomCourt(m);
+  const doublon = liste.some(a=>a.id!==m.id && nomCourt(a).toLowerCase()===nom.toLowerCase());
+  return [nom+(doublon?' ('+m.code+')':''), tailleModele(m), typeCourt(m)].join(' · ');
+}
+function reperesModele(id, lignes){
+  $(id).innerHTML=lignes.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('');
+}
+const libellesRecette={
+  batch:'Batch',lr:'Taux d’apprentissage de base',lr_effectif:'Dernier LR appliqué',lr_auto:'LR automatique',pas:'Pas demandés pour la phase',
+  objectif:'Objectif du dernier checkpoint',report:'Validation tous les N pas',refresh:'Taille des paquets',
+  optimiseur:'Optimiseur utilisé',adam8bit:'AdamW 8 bits demandé',checkpointing:'Gradient checkpointing',offload:'Offload RAM',compile:'torch.compile',
+  prefetch:'Préchargement des lots',device:'Périphérique du run',workers:'Workers du run',
+  hf_dataset:'Corpus Hugging Face',hf_config:'Configuration HF',hf_split:'Partition HF',hf_rows:'Limite de lignes HF',
+  text_field:'Colonne texte',streaming:'Streaming',data:'Dossier train/validation',
+  train_file:'Fichier train',val_file:'Fichier validation',seed:'Graine'
+};
+let modeleFiche = null;
+async function accesHF(data) {
+  const statut = $('hf-statut');
+  $('hf-sauver').disabled = $('hf-oublier').disabled = true;
+  $('hf-secret').disabled = true;
+  statut.textContent = 'Chargement…';
+  try {
+    const etat = await api('hf/token', data);
+    $('hf-secret').disabled = false;
+    if (!data) $('hf-secret').focus();
+    $('hf-machine').textContent = etat.distant ? 'Machine distante' : 'Station locale';
+    $('hf-oublier').hidden = !etat.enregistre;
+    $('hf-sauver').textContent = etat.enregistre ? 'Remplacer' : 'Enregistrer';
+    statut.textContent = etat.enregistre ? 'Token enregistré dans Studio · accès non vérifié.'
+      : etat.environnement ? 'La variable HF_TOKEN de la machine est active.' : 'Aucun token enregistré dans Studio.';
+  } catch (e) {
+    if (data) $('hf-secret').disabled = false;
+    statut.textContent = e.message === 'Not Found' ? 'Redémarre Studio après la fin du run pour activer cette option.' : e.message;
+  } finally {
+    $('hf-sauver').disabled = $('hf-oublier').disabled = $('hf-secret').disabled;
+  }
+}
+$('hf-acces').onclick = () => {
+  $('hf-dialog').showModal();
+  accesHF();
+};
+$('hf-fermer').onclick = () => $('hf-dialog').close();
+$('hf-dialog').onclose = () => $('hf-auth').reset();
+$('hf-auth').onsubmit = event => {
+  event.preventDefault();
+  accesHF({token:$('hf-secret').value.trim()});
+  $('hf-auth').reset();
+};
+$('hf-oublier').onclick = () => {
+  $('hf-auth').reset();
+  accesHF({supprimer:true});
+};
+
+$('modele-fiche').onclick=()=>{
+  if(pageActive())return $('int4-dialog').showModal();
+  const m=catalog.find(m=>m.id===$('models').value);
+  if(!m)return;
+  modeleFiche=m.id;
+  $('modele-supprimer').hidden=!m.supprimable;
+  const parent=catalog.find(a=>a.id===m.origine);
+  $('modele-titre').textContent=nomCourt(m);
+  $('modele-alias').value=m.alias;
+  $('modele-alias').placeholder='Syncro '+m.code;
+  $('modele-note').value=m.note;
+  $('modele-erreur').hidden=true;
+  const date=m.date ? m.date.slice(0,10)+' à '+m.date.slice(11).replaceAll('-',':') : 'Non renseignée';
+  reperesModele('modele-reperes', [
+    ['Type',m.type], ['Taille',tailleModele(m)], ['Pas',n(m.pas)],
+    ['BPB de validation',m.bpb==null?'—':m.bpb.toFixed(3)],
+    ['Contexte',n(m.config.contexte)+' tokens'], ['Date du run',date],
+    ...(m.greffe_etage0?[['Étage 0 greffé depuis',m.greffe_etage0.checkpoint.split('/').slice(-2).join('/')
+      +(m.greffe_etage0.pas==null?'':' · '+n(m.greffe_etage0.pas)+' pas')]]:[]),
+    ...(m.extension_etages?[['Étages conservés','E0 à E'+(m.extension_etages.etages-1)+' · '+
+      m.extension_etages.checkpoint.split('/').slice(-2).join('/')]]:[]),
+    ['Base d’entraînement',parent ? libelleModele(parent,catalog) : m.origine ? 'Hors catalogue' : 'Non renseignée']
+  ]);
+  const details=[['Code du run',m.code],['Dossier',m.id],['Checkpoint',m.checkpoint]];
+  if(m.origine)details.push(['Dossier de la base',m.origine]);
+  reperesModele('modele-technique',details);
+  const recette=m.recette||{};
+  const etage=recette.etage_actif??m.etage_actif;
+  const cycle=recette.cycle_sft_passages!=null?'Cycle SFT · mêmes lots':
+    recette.cycle_memes_lots?'Cycle automatique · mêmes lots':
+    recette.cycle_etages?'Cycle automatique':etage>=0?'Séquentiel · E'+etage:'Standard';
+  reperesModele('modele-recette',[
+    ['Exécution',cycle],
+    ...(recette.cycle_sft_passages!=null?[['Passages SFT',n(recette.cycle_sft_passages)]]:[]),
+    ...Object.entries(libellesRecette).filter(([k])=>recette[k]!==undefined&&recette[k]!=='')
+      .map(([k,libelle])=>[libelle,typeof recette[k]==='boolean'?(recette[k]?'Oui':'Non'):String(recette[k])])
+  ]);
+  texteSiChange($('modele-recette-etat'),m.recette_partielle!==false?'Ancien checkpoint · seules les valeurs retrouvées sont affichées.':'Réglages enregistrés avec ce checkpoint.');
+  $('modele-recette-details').open=false;
+  $('modele-dialog').showModal();
+};
+$('modele-fermer').onclick=()=>$('modele-dialog').close();
+$('modele-reprendre-recette').onclick=()=>{
+  const m=catalog.find(r=>r.id===modeleFiche);
+  if(!m)return;
+  reprendreRecette(m);
+  $('modele-dialog').close();
+  location.hash='train';allerEtape(1);
+};
+$('modele-identite').onsubmit=async e=>{
+  e.preventDefault();
+  const bouton=$('modele-enregistrer');
+  bouton.disabled=true;
+  $('modele-erreur').hidden=true;
+  try{
+    await api('modeles/identite',{modele:modeleFiche,alias:$('modele-alias').value,note:$('modele-note').value});
+    await chargerModeles();
+    $('modele-dialog').close();
+  }catch(err){
+    $('modele-erreur').textContent=err.message;
+    $('modele-erreur').hidden=false;
+  }finally{bouton.disabled=false;}
+};
+
+$('modele-supprimer').onclick=async()=>{
+  const m=catalog.find(r=>r.id===modeleFiche);
+  if(!m?.supprimable)return;
+  const cible=contexteHote.distant?'sur la machine distante':'sur cette machine';
+  const question=document.documentElement.lang==='en'
+    ? 'Permanently delete “'+nomCourt(m)+'” '+(contexteHote.distant?'on the remote machine':'on this machine')+'?\n\n'+m.id+
+      '\n\nDeleting a run folder also removes its checkpoints, logs and results.'
+    : 'Supprimer définitivement « '+nomCourt(m)+' » '+cible+' ?\n\n'+m.id+
+      '\n\nPour un dossier de run, ses checkpoints, journaux et résultats seront effacés.';
+  if(!confirm(question))return;
+  const supprimer=$('modele-supprimer'), enregistrer=$('modele-enregistrer'), ferme=$('modele-fermer');
+  supprimer.disabled=enregistrer.disabled=ferme.disabled=true;
+  $('modele-erreur').hidden=true;
+  try{
+    await api('modeles/supprimer',{modele:m.id,confirmation:m.code});
+    $('modele-dialog').close();
+    await chargerModeles();
+    $('chat-reset').click();
+    if(location.hash==='#audit'){
+      await chargerAudits();
+      await choisirAudit($('models').value);
+    }
+  }catch(e){
+    if(!$('modele-dialog').open)message(e);
+    else{
+      $('modele-erreur').textContent=e.message;
+      $('modele-erreur').hidden=false;
+    }
+  }finally{supprimer.disabled=enregistrer.disabled=ferme.disabled=false;}
+};
+
+function actualiserConnexionApi(){
+  $('api-tools').disabled=$('api-protocole').value!=='openai';
+  const url = location.origin + '/v1';
+  $('api-openai-url').textContent=url;
+  $('api-ollama-url').textContent=location.origin;
+  const modele=catalog.find(m=>m.id===$('models').value);
+  $('api-invite').hidden=!!modele;
+  $('api-exemple').hidden=!modele;
+  if(!modele){
+    $('api-exemple').textContent='';
+    $('api-copier').disabled=true;
+    return;
+  }
+  $('api-copier').disabled=false;
+  const id=modele.api_id;
+  const contexte=modele.config.contexte;
+  const config={'$schema':'https://opencode.ai/config.json'};
+  if($('api-protocole').value==='ollama'){
+    config.model='ollama/'+id+':latest';
+    config.providers={ollama:{settings:{baseURL:url}}};
+  }else{
+    config.model='syncro/'+id;
+    config.providers={syncro:{
+      name:'Syncro Studio',package:'@opencode/ai/providers/openai-compatible',
+      settings:{baseURL:url,apiKey:'syncro-local'},
+      models:{[id]:{name:nomCourt(modele),capabilities:{tools:$('api-tools').checked,input:['text'],output:['text']},
+                    limit:{context:contexte,output:Math.min(contexte,256)}}}
+    }};
+  }
+  $('api-exemple').textContent=JSON.stringify(config,null,2);
+}
+$('gp-code').addEventListener('click',event=>{
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  requestAnimationFrame(()=>{
+    if(location.hash!=='#chat')return;
+    const target=$('chat-api').hidden?$('api-int4-note'):$('chat-api');
+    if(target===$('chat-api')){
+      actualiserConnexionApi();
+      target.open=true;
+    }
+    target.scrollIntoView({block:'center'});
+  });
+});
+$('api-protocole').onchange=actualiserConnexionApi;
+$('api-tools').onchange=actualiserConnexionApi;
+action('api-copier',()=>navigator.clipboard.writeText($('api-exemple').textContent));
+
+let unifie=[], requeteCatalogue=0, derniereSynchro='';
+const pageActive=(id=$('models').value)=>unifie.find(m=>m.id===id&&m.int4);
+const limiteINT4='Ce checkpoint INT4 permet la reprise et la génération de texte. Export GGUF disponible pour les profils compatibles. SFT paginé disponible en ligne de commande. Les audits et l’export BF16 demandent un modèle standard.';
+function planChat(){
+  const m=unifie.find(x=>x.id===$('models').value);
+  if(!m){texteSiChange($('chat-plan'),'Choisir un modèle');return;}
+  const select=$('chat-device'),auto=$('chat-auto').checked,a=m.config,d=a.width;
+  const gpu=telemetrie?.ressources?.gpu||[],mio=2**20;
+  const signature=JSON.stringify(gpu.map(g=>[g.index,g.nom]));
+  if(select.dataset.liste!==signature){
+    const avant=select.value;
+    select.dataset.liste=signature;
+    select.replaceChildren(new Option('Automatique','auto'),new Option('CPU · mémoire système','cpu'),
+      ...gpu.map(g=>new Option('GPU '+g.index+' · '+g.nom,'cuda:'+g.index)));
+    if([...select.options].some(o=>o.value===avant))select.value=avant;
+  }
+  const profils=profilsEtages(a);
+  const tailles=profils.map(p=>(2*d+1)*(p.largeurs_experts||3*d)+d);
+  const experts=m.int4?profils.reduce((s,p,i)=>s+p.couches*p.experts*tailles[i],0):0;
+  const plusGrand=Math.max(...tailles),poidsExpert=Math.ceil(plusGrand/128)*68;
+  const tetes=d>=256&&d%64===0?d/64:4,kv=a.attention_config?.kv_heads||tetes;
+  // Une séquence entière en FP32, même avec fenêtres ou compression KV.
+  const fiches=8*a.layers*d*kv/tetes*(a.contexte+(+$('max-tokens').value||0));
+  const commun=4*Math.max(0,m.params-experts);
+  const base=commun+fiches+1024*mio+jury.memoireChat(a);
+  const serveurCompatible=m.int4||contexteHote.chat_memoire;
+  const cibleAuto=appareilAux(),besoin=base+(m.int4?plusGrand*16:0);
+  const libre=gpu.find(g=>'cuda:'+g.index===cibleAuto&&besoin<.85*g.libre)||
+    (!telemetrie?.run?.actif&&choixAux()==='auto'&&gpu.find(g=>'cuda:'+g.index===principale()&&besoin<.85*g.libre));
+  const possible=serveurCompatible&&m.params>0&&!a.vision&&libre;
+  if(!select.value)select.value='auto';
+  const automatique=auto||select.value==='auto';
+  const appareil=automatique?(possible?'cuda:'+libre.index:'cpu'):select.value;
+  const cpu=appareil==='cpu',carte=gpu.find(g=>'cuda:'+g.index===appareil);
+  const budget=cpu?telemetrie?.ressources?.ram?.libre:carte?.libre;
+  const marge=Math.max(0,.85*(budget||0)-base);
+  const groupe=auto?Math.max(1,Math.min(4,Math.max(...profils.map(p=>p.top_k)),Math.floor(marge/(32*plusGrand)))):+$('int4-groupe').value;
+  const cache=cpu?0:auto?Math.max(0,Math.min(1024,Math.ceil(experts*.532/mio),Math.floor((marge-16*plusGrand*groupe)/mio/2))):+$('int4-cache').value;
+  const anticiper=!cpu&&(auto?marge>32*plusGrand*groupe:$('int4-anticiper').checked);
+  const estime=base+(m.int4?16*plusGrand*groupe+cache*mio:0);
+  select.disabled=auto;
+  $('int4-groupe').disabled=auto;
+  $('int4-cache').disabled=$('int4-anticiper').disabled=auto||cpu;
+  for(const id of ['int4-groupe','int4-cache','int4-anticiper','chat-device']){
+    const e=$(id);
+    if(auto){
+      if(e.dataset.manuel===undefined)e.dataset.manuel=e.type==='checkbox'?String(e.checked):e.value;
+      if(e.type==='checkbox')e.checked=anticiper;
+      else e.value=id==='chat-device'?'auto':id==='int4-cache'?cache:groupe;
+    }
+  }
+  const cible=cpu?'CPU':'GPU '+(carte?.index??'indisponible');
+  texteSiChange($('chat-plan'),(auto?'Auto':'Manuel')+' · '+cible);
+  texteSiChange($('chat-repere'),'Pas '+n(m.pas)+' · '+n(a.etages)+' étages · contexte de '+n(a.contexte)+' tokens.');
+  const raison=!serveurCompatible?'Redémarre Studio pour activer le choix GPU sur les modèles classiques. ':
+    automatique&&telemetrie?.run?.actif?'Entraînement en cours. ':automatique&&a.vision?'CPU privilégié pour la vision. ':
+    automatique&&cpu&&choixAux()!=='cpu'&&m.params?'Aucune carte admissible avec assez de marge. ':'';
+  texteSiChange($('chat-budget'),raison+cible+' · '+(m.params&&!a.vision?'budget estimé '+gio(estime)+' avec 1 Gio de réserve':'budget inconnu')+
+    (budget!=null?' · '+gio(budget)+' libres':'')+(m.int4&&cpu?' Hors pages de fichiers en RAM.':'')+
+    (budget!=null&&estime>budget?' Attention, le modèle risque de dépasser la mémoire libre.':''));
+  if(m.int4)texteSiChange($('int4-estimation'),'Un grand spécialiste occupe environ '+n(poidsExpert/mio)+' Mio compressé.'+
+    (cpu?'':' Le cache peut en garder environ '+n(Math.floor(cache*mio/poidsExpert))+' de cette taille.'));
+  return {appareil,automatique,cache,groupe,anticiper};
+}
+$('chat-auto').onchange=()=>{
+  if(!$('chat-auto').checked)for(const id of ['int4-groupe','int4-cache','int4-anticiper','chat-device']){
+    const e=$(id);
+    if(e.dataset.manuel===undefined)continue;
+    if(e.type==='checkbox')e.checked=e.dataset.manuel==='true';else e.value=e.dataset.manuel;
+    delete e.dataset.manuel;
+  }
+  planChat();
+};
+for(const id of ['chat-device','int4-cache','int4-groupe','max-tokens'])$(id).addEventListener('input',planChat);
+function configurerChat(m){
+  const bloc=$('chat-pages'),choix=$('politique-sortie'),mode=$('chat-mode');
+  const bascule=bloc.hidden===!!m;
+  bloc.hidden=!m;
+  $('chat-standard').hidden=!!m;
+  $('chat-api').hidden=!!m;
+  $('api-int4-note').hidden=!m;
+  const configActive=unifie.find(x=>x.id===$('models').value)?.config;
+  const limiteJury=$('jury-minimum');
+  limiteJury.hidden=!configActive||(!configActive.vision&&configActive.etages>=3);
+  limiteJury.textContent=configActive?.vision?'La décision collective est réservée au texte.':configActive?.etages===1?'E0 est seul. Ajoute et entraîne E1 pour comparer deux prédictions.':'La sortie adaptative du jury demande un troisième étage.';
+  for(const opt of choix.options)opt.disabled=jury.actif(opt.value)?
+    !configActive||configActive.vision||configActive.etages<(opt.value==='adaptatif'?3:2):
+    !!m&&m.config.etages<3&&['appris','manuel'].includes(opt.value);
+  if(choix.selectedOptions[0]?.disabled)choix.value='complet';
+  if(bascule){
+    if(m){
+      mode.dataset.standard=mode.value;choix.dataset.standard=choix.value;
+      mode.value='brut';choix.value='complet';
+    }else{
+      mode.value=mode.dataset.standard||'assistant';choix.value=choix.dataset.standard||'complet';
+    }
+    if(choix.selectedOptions[0]?.disabled)choix.value="complet";
+    afficherCriteresSortie();
+  }
+  planChat();
+}
+
+function capacitesActives(){
+  const m=pageActive();
+  $('badge-int4').hidden=$('preparer-int4').hidden=!m;
+  $('modele-fiche').disabled=!$('models').value;
+  $('models').title=$('models').selectedOptions[0]?.textContent||'';
+  document.body.classList.toggle('actif-int4',!!m);
+  configurerChat(m);
+  afficherCriteresSortie();
+  if(m)$('controleur-bilan').textContent=m.config.etages<3?'Sortie complète · il faut trois étages.':bilanControleur(m.controleur);
+  for(const id of ['hf']){
+    const vue=$(id);
+    for(const enfant of vue.children)if(!enfant.classList.contains('restriction-int4')&&!enfant.contains($('exporter-gguf')))enfant.inert=!!m;
+  }
+  for(const id of ['partir-sft','auditer-express','auditer-complet','exporter']){
+    const b=$(id);if(!b)continue;
+    if(m&&!b.hasAttribute('data-bloque-int4')){
+      b.dataset.bloqueInt4=String(b.disabled);b.disabled=true;b.title=limiteINT4;
+    }else if(!m&&b.hasAttribute('data-bloque-int4')){
+      b.disabled=b.dataset.bloqueInt4==='true';delete b.dataset.bloqueInt4;b.title='';
+    }
+  }
+  if(!m&&$('int4-dialog').open)$('int4-dialog').close();
+  if(m){
+    reperesModele('int4-details',[['Dossier',m.nom],['Dernier pas sauvegardé',n(m.pas)],['Volume',espacesPages[m.volume].chemin],['Paramètres',n(m.params)],['Étages',n(m.config.etages)],['Contexte',n(m.config.contexte)],['Batch',n(m.config.batch)],['Graine',n(m.config.seed)]]);
+  }
+}
+function preparerInt4(m){
+  if(!m)return;
+  $('models').value=m.id;
+  if(!pageActive())return;
+  $('models').onchange();
+  $('stockage').value=m.stockage||($('stockage').value==='standard'?'ram':$('stockage').value);
+  $('volume-pages').value=m.volume;
+  remplirReprises();
+  $('reprise-pages').value=m.nom;
+  $('avance-modele').open=true;
+  $('reprise-pages').onchange();remplirReprises();
+  location.hash='train';allerEtape(1);
+}
+$('preparer-int4').onclick=()=>preparerInt4(pageActive());
+$('int4-fermer').onclick=()=>$('int4-dialog').close();
+$('int4-reprendre').onclick=()=>{$('int4-dialog').close();preparerInt4(pageActive());};
+for(const id of ['hf','audit']){
+  const note=document.createElement('p');note.className='restriction-int4 guide';note.textContent=limiteINT4;
+  $(id).prepend(note);
+}
+async function chargerModeles(){
+  const ticket=++requeteCatalogue;
+  const [modeles,volumes]=await Promise.all([api('modeles'),api('stockage')]);
+  if(ticket!==requeteCatalogue)return;
+  const pages=Object.entries(volumes).flatMap(([volume,v])=>Object.entries(v.reprises).map(([nom,m])=>({
+    ...m,id:v.chemin.replace(/\/$/,'')+'/'+nom,nom,volume,int4:true,pas:m.step,alias:nom,code:volume
+  }))).sort((a,b)=>b.nom.localeCompare(a.nom));
+  espacesPages=volumes;
+  const signature=JSON.stringify([modeles,pages]);
+  if(signature===modeleSignature){afficherVolumes();return;}
+  const standardsModifies=JSON.stringify(catalog)!==JSON.stringify(modeles)||!modeleSignature;
+  modeleSignature=signature;catalog=modeles;unifie=[...modeles,...pages];
+  efficacite.catalogue(unifie);
+  const s=$('models'),ancien=s.value;
+  s.replaceChildren(...unifie.map(m=>new Option((m.int4?'[INT4] '+(m.sft?'SFT · ':m.branche?'Branche E'+m.branche.etage+' · ':m.fusion?'À réaligner · ':'')+m.nom+' · '+tailleModele(m):libelleModele(m,modeles))+' · pas '+n(m.pas),m.id)));
+  if(!unifie.length)s.add(new Option('Aucun checkpoint',''));
+  if(unifie.some(m=>m.id===ancien))s.value=ancien;
+  else if(unifie.some(m=>m.id===telemetrie?.run?.dossier))s.value=telemetrie.run.dossier;
+  afficherVolumes();
+  capacitesActives();
+  const base=$('base'),avant=base.value;
+  base.replaceChildren(new Option('Choisir une base',''),...unifie.map(m=>{
+    if(!m.int4)return new Option(libelleModele(m,modeles),m.id);
+    const opt=new Option('[INT4] '+m.nom+' · '+tailleModele(m)+' · pas '+n(m.pas),m.id);
+    opt.dataset.int4='1';return opt;
+  }));
+  filtrerBases();
+  if(unifie.some(m=>m.id===avant))base.value=avant;
+  if(!standardsModifies){
+    if(ancien!==s.value)s.onchange();
+    return;
+  }
+  if(form.elements.mode.value!=='nouveau'&&!$('base').value){
+    const basePreset=presets[presetActif]?.base_preset;
+    $('base').value=basePreset?baseCompatible(basePreset):pageActive()?'':$('models').value;
+  }
+  $('modele-fiche').disabled=!$('models').value;
+  actualiserConnexionApi();
+  appliquerBase();estimer();imageDisponible();actualiserControleur();if(location.hash==='#hf') planifierFiche();
+  if(!pageActive()&&location.hash==='#audit'&&auditVue.catalogue&&!auditVue.modele)
+    choisirAudit($('models').value).catch(message);
+}
+function navigation(){
+  const cible=document.querySelector(location.hash||'#train');
+  const vue=cible?.classList.contains('view')?cible:$('train');
+  document.querySelectorAll('.view').forEach(e=>e.hidden=e!==vue);
+  document.querySelectorAll('.rail nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#'+vue.id?'page':'false'));
+  $('page-title').textContent=vue.querySelector('h1').textContent;
+  afficherContexteMachine();
+  if(vue.id==='hf')planifierFiche();
+  if(vue.id==='audit')chargerAudits().then(()=>!pageActive()&&choisirAudit(auditVue.modele||$('models').value)).catch(message);
+}
+window.addEventListener('hashchange',navigation);
+function reprendreRecette(modele){
+  const {device,workers,objectif,cycle_etages,cycle_memes_lots,cycle_sft_passages,...reglages}=modele.recette||{};
+  const rejeu=modele.cycle_rejeu;
+  const etage=rejeu?(rejeu.sft?'cycle-sft':'cycle-rejeu'):
+    cycle_sft_passages!=null?'cycle-sft':cycle_memes_lots?'cycle-rejeu':cycle_etages?'cycle':modele.etage_actif??-1;
+  const restant=objectif-modele.pas;
+  const passSft=rejeu?.reglages?.cycle_sft_passages??cycle_sft_passages;
+  const batchSauvegarde=rejeu?.reglages?.batch??reglages.batch;
+  regler({mode:'resume',base:modele.id,extension:false,lr_auto:true,vision:Boolean(modele.config.vision),
+    ...reglages,recits:restant>0?reglages.recits:null,experience:restant>0?reglages.experience:null,etage_actif:etage,
+    ...(Number.isSafeInteger(restant)&&restant>0&&!cycle_etages&&passSft==null?{pas:restant}:{}),
+    ...(rejeu?{...rejeu.reglages,pas:rejeu.pas}:{}),
+    ...(passSft!=null?{cycle_sft_passages:passSft}:{})});
+  const recetteInfo=modele.recette_partielle!==false
+    ? 'Ancien checkpoint · les réglages retrouvés ont été appliqués. Vérifie le corpus et les options restantes.'
+    : 'Réglages du dernier run chargés. Vérifie le périphérique et les workers de cette machine.';
+  const batchInfo=Number.isInteger(batchSauvegarde)
+    ? ' Batch repris · '+n(batchSauvegarde)+(rejeu?' · requis pour rejouer les lots du cycle en cours.':' · modifiable avant le lancement.')
+    : ' Taille du batch absente du checkpoint.';
+  texteSiChange($('recette-reprise-info'),recetteInfo+batchInfo);
+}
+
+function selectionnerPalier(mode){
+  const {modele}=cibleCourbes(telemetrie?.run);
+  if(!modele)return;
+  if(modele.int4)return mode==='resume'&&preparerInt4(modele);
+  if(mode==='resume')reprendreRecette(modele);
+  else regler({mode,base:modele.id,extension:false,lr_auto:true,etage_actif:-1});
+  location.hash='train';allerEtape(1);
+}
+$('resume').onclick=()=>selectionnerPalier('resume');$('refine').onclick=()=>selectionnerPalier('finetune');
+function verifierVersionStudio(){
+  if(!contexteHote.syncro_v2)throw new Error('Relance le serveur Studio après la fin du run actuel pour activer ces nouvelles options.');
+}
+action('lancer',async()=>{
+  const invalide=[...form.elements].find(e=>e.willValidate&&!e.validity.valid&&!e.closest('.source[hidden]'));
+  if(invalide){
+    allerEtape(Number(invalide.closest('[data-etape]').dataset.etape));
+    for(let el=invalide.closest('details');el;el=el.parentElement.closest('details'))el.open=true;
+    invalide.reportValidity();return;
+  }
+  if(pagePlan!==4)return;
+  const c=config();
+  if(c.atelier_corpus?.pedagogie==='domaine'&&!contexteHote.generaliste_v1)throw Error('Redémarre le Studio pour activer le lecteur multilingue.');
+  if((c.efficacite||c.atelier_corpus?.pedagogie||c.atelier_corpus?.proches)&&!contexteHote.efficacite_v1)throw Error('Redémarre le Studio pour activer les options d’apprentissage.');
+  const erreurEff=efficacite.erreur(c);
+  if(erreurEff)throw Error(erreurEff);
+  if(globalInt4(c)&&!contexteHote.gradient_pagine)throw Error('Redémarre le Studio pour activer le placement global INT4.');
+  if(!c.contexte_direct&&!contexteHote.laboratoire)throw Error('Redémarre le Studio pour désactiver la réinjection.');
+  if(c.recits!=null&&!contexteHote.recits_v1)throw Error('Redémarre le Studio pour utiliser les récits locaux.');
+  const repriseGradient=catalog.find(m=>m.id===c.base)?.gradient;
+  const deja=c.experience&&repriseGradient?.experience===c.experience?repriseGradient.pas:0;
+  if(c.experience&&(c.mode!=='resume'||(!deja&&!c.base.endsWith('· 0788c'))||c.pas!==1832-deja||c.batch!==16||c.refresh!==10||c.report!==250||c.seed!==19||c.profondeur!==({A:1,B:0,C:2})[c.experience]||c.auxiliaire||c.rotation||c.collectif||c.controleur_auto||!c.checkpointing||!c.lr_auto||!c.atelier_corpus?.packing||c.hf_dataset!==recetteNarrative||c.compile||c.offload||c.adam8bit||c.moteur!=='adamw'))throw Error('Le protocole a changé. Réapplique le profil '+c.experience+' ou quitte le protocole figé dans Budget.');
+  if((c.profondeur!==1||c.experience)&&!contexteHote.gradient_groupes)throw Error('Redémarre le Studio pour activer le gradient partagé et les lots figés.');
+  if(correctionsPages(c).length){
+    afficherCorrectionsPages(c);
+    $('corrections-pages').scrollIntoView({block:'center'});
+    return;
+  }
+  if(c.stockage!=='standard'&&!contexteHote.pages_int4)throw new Error('Redémarre Studio pour activer le stockage paginé.');
+  const motif=assistantGuide.verifier(c);
+  if(motif){$('guide-modele').open=true;allerEtape(1);throw new Error(motif);}
+  if(c.mode!=='nouveau'&&!c.base){allerEtape(1);throw new Error('Choisis un modèle de départ.');}
+  if(c.collectif&&!contexteHote.collectif)throw new Error("Redémarre Studio pour activer la calibration collective.");
+  if(c.atelier_corpus&&!contexteHote.atelier_corpus)throw new Error('Mets à jour le serveur Studio pour utiliser l’atelier de corpus.');
+  if(!(c.hf_dataset||c.train_file||c.data).trim()){allerEtape(2);throw new Error('Choisis les données d’entraînement.');}
+  if(!$('aide-pas-sft').hidden&&demandePasSft(c)&&mesurePasSft.cle===JSON.stringify(demandePasSft(c))){
+    if(mesurePasSft.encours)throw new Error('Analyse en cours. Attends le résultat avant le lancement.');
+    if(!mesurePasSft.bilan&&mesurePasSft.etat?.includes('Aucune fenêtre')){
+      allerEtape(2);throw new Error(mesurePasSft.etat);
+    }
+  }
+  if(!form.elements.consolidation.disabled&&!form.elements.consolidation.checkValidity()){
+    allerEtape(3);form.elements.consolidation.reportValidity();return;
+  }
+  if(!contexteHote.automatismes&&(c.cycle_etages||c.cycle_sft_passages!==null||c.etages>=3))
+    throw new Error('Redémarre Studio pour appliquer les réglages de consolidation et du contrôleur.');
+  if(c.porte_contexte||c.consolidation)verifierVersionStudio();
+  if(c.collectif?.continu&&!contexteHote.arbitre_continu)throw Error('Redémarre le Studio pour activer les arbitres en continu.');
+  if(c.collectif?.contextuel&&!contexteHote.arbitre_contextuel)throw Error('Redémarre le Studio après le run pour activer l’attention croisée.');
+  await api('run',c);location.hash='run';await poll();
+});
+action('pause',async()=>{await api('run/pause',{});await poll();});
+action('stop',async()=>{await api('run/stop',{});await poll();});
+
+function cyclesMesures(historique){
+  const cycles=[];
+  let phases=null, phase=null;
+  for(const mesure of historique){
+    const indices=mesure.pertes_etages.flatMap((bpb,i)=>Number.isFinite(bpb)?[i]:[]);
+    if(indices.length!==1||mesure.pertes_etages.length===1){phases=phase=null;continue;}
+    const [etage]=indices;
+    const debut=Number.isInteger(mesure.debut_phase)?mesure.debut_phase:null;
+    if(!phase||etage!==phase.etage||(debut!==null&&debut!==phase.debut)){
+      if(!phases||etage<=phase.etage){
+        phases=[];
+        cycles.push(phases);
+      }
+      phase={etage,debut:debut??mesure.step,lignes:[]};
+      phases.push(phase);
+    }
+    phase.lignes.push(mesure);
+  }
+  return cycles;
+}
+
+function tracer(histo){
+  let lignes=histo.filter(r=>Array.isArray(r.pertes_etages)&&r.pertes_etages.some(Number.isFinite));
+  const parPhase=$('chart-axe').value==='phase', choixCycle=$('chart-cycle');
+  $('chart-cycle-label').hidden=$('chart-phase-info').hidden=!parPhase;
+  if(parPhase){
+    const cycles=cyclesMesures(lignes);
+    const choix=choixCycle.value;
+    htmlSiChange(choixCycle,'<option value="">Dernier cycle</option>'+cycles.map((phases,i)=>
+      '<option value="'+i+'">Cycle '+(i+1)+' · pas '+n(phases[0].debut)+'</option>').join(''));
+    choixCycle.value=cycles[Number(choix)]?choix:'';
+    const phases=choixCycle.value===''?cycles.at(-1):cycles[Number(choixCycle.value)];
+    lignes=(phases||[]).flatMap(phase=>phase.lignes.map(m=>({...m,pas_phase:m.step-phase.debut})));
+  }
+  const signature=JSON.stringify([parPhase,lignes,[...masques]]);
+  if(signature===graphiqueSignature)return;
+  graphiqueSignature=signature;
+  if(!lignes.length){$('chart').innerHTML='<text x="50" y="125" fill="#a1adba">'+
+    (parPhase?'Aucune phase séquentielle dans cet historique':'En attente du premier relevé')+'</text>';$('legende').textContent='';return;}
+  const pertes=lignes.flatMap(r=>r.pertes_etages).filter(Number.isFinite);
+  const min=Math.min(...pertes),max=Math.max(...pertes);
+  const abscisse=r=>parPhase?r.pas_phase:r.step;
+  const s0=parPhase?0:lignes[0].step,s1=parPhase?Math.max(...lignes.map(abscisse)):lignes.at(-1).step;
+  const X=s=>54+636*(s-s0)/Math.max(1,s1-s0), Y=v=>240-210*(v-min)/Math.max(1e-5,max-min);
+  let svg='';
+  for(let i=0;i<5;i++){
+    const y=30+52.5*i, val=max-(max-min)*i/4;
+    svg+='<line x1="54" x2="690" y1="'+y+'" y2="'+y+'" stroke="#354250"/><text x="9" y="'+(y+4)+'" fill="#a1adba" font-size="12">'+n(val)+'</text>';
+  }
+  const axes=Math.max(...lignes.map(r=>r.pertes_etages.length));
+  $('legende').innerHTML='';
+  for(let i=0;i<axes;i++){
+    const couleur=palettes[i%palettes.length], bouton=document.createElement('button');
+    bouton.textContent='Étage '+i;bouton.style.color=couleur;bouton.setAttribute('aria-pressed',String(!masques.has(i)));
+    bouton.onclick=()=>{if(masques.has(i))masques.delete(i);else masques.add(i);tracer(histo);};
+    $('legende').append(bouton);
+    if(masques.has(i))continue;
+    let segment=[];
+    for(const r of [...lignes,null]){
+      if(r&&Number.isFinite(r.pertes_etages[i])){
+        segment.push(r);
+        continue;
+      }
+      if(segment.length>1)
+        svg+='<polyline fill="none" stroke="'+couleur+'" stroke-width="2.5" points="'+segment.map(p=>X(abscisse(p))+','+Y(p.pertes_etages[i])).join(' ')+'"/>';
+      for(const p of segment) svg+='<circle tabindex="0" data-info="'+esc((parPhase?'Pas dans l’étage '+n(p.pas_phase)+' · ':'')+'Pas global '+n(p.step)+' · étage '+i+' · '+p.pertes_etages[i].toFixed(4)+' BPB')+'" cx="'+X(abscisse(p))+'" cy="'+Y(p.pertes_etages[i])+'" r="4" fill="'+couleur+'"/>';
+      segment=[];
+    }
+  }
+  $('chart').innerHTML=svg+'<text x="54" y="268" fill="#a1adba" font-size="12">'+n(s0)+' pas</text><text x="690" y="268" fill="#a1adba" font-size="12" text-anchor="end">'+n(s1)+' pas</text>';
+  $('chart').querySelectorAll('circle').forEach(p=>{p.onmouseenter=p.onfocus=()=>texteSiChange($('chart-detail'),p.dataset.info);});
+}
+function afficherCharges(t){
+  const mesures=t.charge_experts_etages||[], select=$('routage-etage');
+  const indices=mesures.flatMap((charge,i)=>charge?.length?[i]:[]);
+  const valeur=select.value;
+  htmlSiChange(select,indices.map(i=>'<option value="'+i+'">Étage '+i+' · '+mesures[i].length+' experts</option>').join(''));
+  select.value=indices.some(i=>String(i)===valeur)?valeur:indices.at(-1)??'';
+  $('routage-etage-label').hidden=!indices.length;
+  const charges=mesures[select.value]||t.charge_experts||[], seuil=charges.length?50/charges.length:0;
+  htmlSiChange($('experts'),charges.length?charges.map((x,i)=>'<div class="expert '+(x<seuil?'off':'')+'"><span>E'+(i+1)+'</span><div class="meter"><div style="width:'+Math.min(100,Math.max(0,x*2))+'%"></div></div><span title="'+(x<seuil?'Sous la moitié de la part uniforme':'')+'">'+n(x)+' %</span></div>').join(''):'<p class="hint">Aucune mesure de routage.</p>');
+}
+$('routage-etage').onchange=()=>afficherCharges(derniereMesureCourbes);
+
+let cleSuiviChinchilla='';
+async function afficherSuiviChinchilla(modele){
+  const cle=modele?JSON.stringify([modele.id,modele.pas]):'vide';
+  if(cle===cleSuiviChinchilla)return;
+  cleSuiviChinchilla=cle;
+  $('chinchilla-run-graph').hidden=true;
+  htmlSiChange($('chinchilla-run-etages'),'');
+  texteSiChange($('chinchilla-run-info'),modele?'Chargement du checkpoint…':'Aucun checkpoint sauvegardé pour cette sélection.');
+  if(modele?.int4){
+    texteSiChange($('chinchilla-run-info'),modele.tokens!=null?n(modele.tokens)+' tokens lus au pas '+n(modele.pas):'INT4 · pas sauvegardé '+n(modele.pas)+' · historique par étage indisponible.');
+    return;
+  }
+  let suivi;
+  try{
+    suivi=modele?await api('chinchilla?modele='+encodeURIComponent(modele.id)):null;
+  }catch(e){
+    if(cle===cleSuiviChinchilla)texteSiChange($('chinchilla-run-info'),e.message);
+    return;
+  }
+  if(cle!==cleSuiviChinchilla)return;
+  const historique=suivi?.historique||[], dernier=historique.at(-1), graphe=$('chinchilla-run-graph');
+  graphe.hidden=!dernier;
+  if(!dernier){
+    texteSiChange($('chinchilla-run-info'),'Sélectionne un modèle de pré-entraînement avec un historique de tokens.');
+    htmlSiChange($('chinchilla-run-etages'),'');
+    return;
+  }
+  const {cible}=suivi, pct=val=>n(100*val/cible)+' %';
+  const taux=remplissageObserve(modele);
+  texteSiChange($('chinchilla-run-info'),libelleModele(modele,catalog)+' · Repère dense : '+n(cible)+
+    ' tokens. Le taux du modèle correspond à l’étage le moins exposé. Les phases séquentielles créditent uniquement l’étage entraîné.');
+  htmlSiChange($('chinchilla-run-etages'),tiles([
+    ['Tokens lus dans le corpus',n(dernier.tokens_lus)],
+    ...(taux?[['Remplissage moyen estimé',n(100*taux)+' %'],['Tokens par pas',n(modele.tokens_vus/modele.pas)]]:[]),
+    ['Modèle · minimum',pct(Math.min(...dernier.tokens))],
+    ...dernier.tokens.map((val,i)=>['E'+i,pct(val)+' · '+n(val)+' tokens vus'])
+  ]));
+  const debut=historique[0].pas, fin=dernier.pas;
+  const maximum=Math.max(1,...dernier.tokens);
+  const x=pas=>42+648*(pas-debut)/Math.max(1,fin-debut);
+  const y=val=>124-102*val/maximum;
+  htmlSiChange(graphe,dernier.tokens.map((_,i)=>'<polyline fill="none" stroke="'+palettes[i%palettes.length]+
+    '" stroke-width="2" points="'+historique.map(r=>x(r.pas)+','+y(r.tokens[i])).join(' ')+'"><title>Étage '+i+
+    '</title></polyline>').join('')+'<text x="42" y="146" fill="#a1adba" font-size="12">'+n(debut)+
+    ' pas</text><text x="690" y="146" text-anchor="end" fill="#a1adba" font-size="12">'+n(fin)+' pas</text>');
+}
+
+function cibleCourbes(run){
+  const choix=$('source-courbes').value;
+  const direct=choix==='run'||choix==='auto'&&Boolean(run?.actif);
+  const id=direct?run?.dossier:$('models').value;
+  return {direct,modele:unifie.find(m=>m.id===id)};
+}
+
+let historiqueCourbes={cle:null,lignes:null}, derniereMesureCourbes={};
+function afficherCourbes(run){
+  const {direct,modele}=cibleCourbes(run);
+  const cle=direct?'run:'+run?.id:JSON.stringify([modele?.id,modele?.pas]);
+  texteSiChange($('courbes-source-info'),direct
+    ? (run?'Courbes du run · '+(modele?libelleModele(modele,catalog):run.dossier.split('/').at(-1)):'Aucun run suivi dans cette session.')
+    : (modele?'Courbes du checkpoint · '+libelleModele(modele,catalog)+' · '+n(modele.pas)+' pas':'Aucun modèle sélectionné.'));
+  if(cle!==historiqueCourbes.cle){
+    historiqueCourbes={cle,lignes:null};
+    masques.clear();
+    graphiqueSignature='';
+    texteSiChange($('chart-detail'),'');
+    if(!direct&&modele?.int4){
+      historiqueCourbes.lignes=run?.dossier===modele.id?run.historique?.filter(r=>r.step<=modele.pas):[];
+      if(!historiqueCourbes.lignes?.length)texteSiChange($('chart-detail'),'Historique INT4 disponible uniquement pour le run suivi.');
+    }else if(!direct&&modele){
+      const demande=historiqueCourbes;
+      api('modeles/historique?modele='+encodeURIComponent(modele.id)).then(lignes=>{
+        if(historiqueCourbes!==demande)return;
+        demande.lignes=lignes;
+        afficherCourbes(telemetrie?.run);
+      }).catch(e=>{if(historiqueCourbes===demande)texteSiChange($('chart-detail'),e.message);});
+    }
+  }
+  const lignes=direct?run?.historique:historiqueCourbes.lignes;
+  derniereMesureCourbes=direct?run?.courant||{}:lignes?.at(-1)||{};
+  afficherCroissance((direct&&run?.direct?.croissance)||derniereMesureCourbes.croissance||modele?.croissance);
+  efficacite.afficher((direct&&run?.direct?.efficacite)||derniereMesureCourbes.efficacite||(!direct&&modele?.efficacite));
+  const grad=(direct&&run?.direct?.gradient)||derniereMesureCourbes.gradient||(!direct&&modele?.gradient);
+  const gradZone=$('gradient-direct');
+  gradZone.hidden=!grad;
+  if(grad){
+    const mesure=derniereMesureCourbes.gradient||grad;
+    const comparables=mesure.experience?catalog.filter(m=>m.gradient?.experience&&m.gradient.sha===mesure.sha&&m.gradient.validation===mesure.validation):[];
+    const tableau=comparables.length?'<h3>Reprises du même corpus</h3>'+comparables.map(m=>{
+      const g=m.gradient;
+      return '<p><b>'+esc(nomCourt(m))+'</b> · +'+n(g.pas)+' pas · '+n(m.bpb)+' BPB · '+(g.secondes?n(g.tokens/g.secondes)+' tok/s':'—')+' · '+(g.pic_gpu?gio(g.pic_gpu):'CPU')+'</p>';
+    }).join('')+'<small>Dernière sauvegarde de chaque essai. Compare à pas égal. Le BPB mesure la prédiction du texte, pas le maintien du récit.</small>':'';
+
+    const placement=grad.placement;
+    const nomPlacement=({resident:'Global résident',pagine:'Global paginé',local:'Local',hybride:'Hybride'})[placement];
+    const suivi=nomPlacement?'<p><strong>'+nomPlacement+'</strong> · '+esc(grad.raison||'choix de la profondeur')+'</p>'+
+      (grad.resident_octets?'<small>Pics estimés · résident '+gio(grad.resident_octets)+' · paginé '+gio(grad.pagine_octets)+(grad.budget_gpu?' · budget '+gio(grad.budget_gpu):'')+'</small>':'')+
+      (placement==='pagine'?'<p>Paquet · '+n(grad.recalculs||0)+' recalculs · '+gio(grad.relais_octets||0)+' de relais en RAM · '+n(grad.ecritures_etages||0)+' écritures d’étages sur disque</p><small>Aller '+temps(grad.aller_s||0)+' · perte finale et retour '+temps(grad.retour_s||0)+' · transferts inclus</small>':''):'';
+    htmlSiChange(gradZone,'<h2>Trajet de la correction '+(mesure.experience?'· expérience '+esc(mesure.experience):'')+'</h2>'+suivi+dessinerGradient(grad.groupes)+'<p>Poids intermédiaire · '+n(grad.auxiliaire)+(mesure.pic_gpu?' · pic GPU alloué '+gio(mesure.pic_gpu):'')+'</p>'+(mesure.sha?'<small>Lots figés SHA-256 · '+esc(mesure.sha)+'</small>':'')+tableau);
+  }
+  const recit=(direct&&run?.direct?.recits)||derniereMesureCourbes.recits;
+  const zoneRecits=$('recits-live');
+  zoneRecits.hidden=!recit;
+  if(recit){
+    const sc=recit.scores,score=k=>sc[k]?.join('/')||'—';
+    const pts=(lignes||[]).filter(x=>x.recits?.sha===recit.sha&&x.recits.scores.total);
+    const courbe=pts.map(x=>'<span title="Pas '+n(x.step)+' · '+x.recits.scores.total.join('/')+'" style="flex:1;background:#70dfcd;min-height:2px;height:'+100*x.recits.scores.total[0]/x.recits.scores.total[1]+'%"></span>').join('');
+    htmlSiChange(zoneRecits,'<h2>Cohérence · scènes réservées · '+score('total')+'</h2><p>B avant reprise · 4/24. Chaque paire exige deux choix corrects. Les 12 scènes sont testées avec et sans digression.</p>'+tiles(['But','Cause','Identité','Position','Engagement','État','court','long'].map(k=>[k,score(k)]))+'<div style="height:84px;display:flex;align-items:end;gap:3px;margin:12px 0">'+courbe+'</div><small>Une barre par validation · hauteur maximale 24/24 · '+n(recit.part)+' % de scènes construites. Un bon score demande encore confirmation en génération libre.</small>');
+  }
+  jury.telemetrie(direct,modele,run);
+  atelierCorpus.suivre((direct&&run?.direct?.corpus)||derniereMesureCourbes.corpus||(!direct&&modele?.corpus));
+  tracer(lignes||[]);
+  afficherEmpreintes(modele,derniereMesureCourbes);
+  afficherCharges(derniereMesureCourbes);
+  afficherControleur(modele?.int4&&modele.controleur?{step:modele.pas,controleur:modele.controleur}:derniereMesureCourbes);
+  const joint=derniereMesureCourbes.consolidation;
+  $('suivi-consolidation').hidden=!joint;
+  if(joint)texteSiChange($('suivi-consolidation'),'Consolidation E'+(joint.etage-1)+' + E'+joint.etage+' · '+
+    (joint.pas?n(joint.pas)+' pas à partir du pas global '+n(joint.debut):joint.automatique?'ignorée par sécurité mémoire':'désactivée'));
+  afficherSuiviChinchilla(modele);
+}
+$('source-courbes').onchange=afficherRun;
+$('chart-axe').onchange=$('chart-cycle').onchange=()=>afficherCourbes(telemetrie?.run);
+
+function afficherEmpreintes(modele,mesure){
+  const bouton=$('voir-validation-hf');
+  const id=modele?.id||'';
+  if(bouton.dataset.modele!==id){
+    bouton.dataset.modele=id;
+    $('extraits-validation').replaceChildren();
+  }
+  bouton.hidden=!modele?.recette?.hf_dataset;
+  const select=$('reference-donnees'), avant=select.value;
+  const autres=catalog.filter(m=>m.id!==modele?.id);
+  htmlSiChange(select,'<option value="">Choisir un checkpoint</option>'+autres.map(m=>
+    '<option value="'+esc(m.id)+'">'+esc(libelleModele(m,catalog)+' · pas '+n(m.pas))+'</option>').join(''));
+  if(autres.some(m=>m.id===avant))select.value=avant;
+  const ref=autres.find(m=>m.id===select.value);
+  const a=mesure.empreintes||modele?.empreintes, b=ref?.empreintes;
+  const pas=mesure.empreintes?mesure.step:modele?.pas;
+  const graine=a?.seed??modele?.recette?.seed;
+  texteSiChange($('titre-empreintes'),'Comparer les données · graine '+(graine??'inconnue')+' · pas '+n(pas));
+  const champ=(titre,hash)=>'<p><strong>'+titre+'</strong><br><code>'+esc(hash)+'</code></p>';
+  htmlSiChange($('hash-donnees'),a?champ('Lots du pas '+n(a.depart+1)+' au pas '+n(pas),a.train)+
+    champ('Validation',a.validation)+champ('Tokenizer',a.tokenizer):'');
+  let verdict='Sélectionne un autre checkpoint au même pas pour vérifier la comparaison.';
+  if(!a||pas<=a.depart)verdict='Aucun lot vérifiable à ce pas. Les anciens checkpoints ne permettent pas de reconstituer les empreintes.';
+  else if(ref){
+    const prefixe='Référence · graine '+(b?.seed??ref.recette?.seed??'inconnue')+' · pas '+n(ref.pas)+'. ';
+    if(!b)verdict=prefixe+'Ce checkpoint ne contient pas d’empreintes.';
+    else if(pas!==ref.pas||a.depart!==b.depart)verdict=prefixe+'Les intervalles de pas diffèrent. Comparaison des lots impossible.';
+    else{
+      const differences=['tokenizer','validation','train'].filter(k=>a[k]!==b[k]).map(k=>k==='train'?'lots d’entraînement':k);
+      verdict=prefixe+(differences.length?'Différences détectées · '+differences.join(', ')+'.':
+        'Mêmes lots tokenisés dans le même ordre, même validation et même tokenizer du pas '+n(a.depart+1)+' au pas '+n(pas)+'.');
+    }
+  }
+  texteSiChange($('verdict-donnees'),verdict);
+}
+action('voir-validation-hf',async()=>{
+  const bouton=$('voir-validation-hf'), id=bouton.dataset.modele, zone=$('extraits-validation');
+  zone.textContent='Lecture de la validation…';
+  try{
+    const r=await api('modeles/validation-hf?modele='+encodeURIComponent(id));
+    if(bouton.dataset.modele!==id)return;
+    zone.textContent='Fenêtres de validation décodées, réservées à l’évaluation du modèle.';
+    for(const texte of r.extraits){
+      const p=document.createElement('p');
+      p.textContent=texte;
+      zone.append(p);
+    }
+  }catch(e){if(bouton.dataset.modele===id)zone.textContent=e.message;}
+});
+$('reference-donnees').onchange=()=>afficherCourbes(telemetrie?.run);
+function afficherControleur(mesure){
+  const b=mesure.controleur;
+  $('controleur-telemetrie').hidden=!b;
+  if(!b)return;
+  texteSiChange($('controleur-pas'),'Pas '+n(mesure.step)+' · simulation sur '+n(b.validation)+' tokens de validation');
+  const sorties=b.validation-b.sorties.at(-1);
+  htmlSiChange($('controleur-mesures'),tiles([
+    ['Sorties anticipées',n(100*sorties/b.validation)+' %'],
+    ['Accord sur ces sorties',sorties?n(100*(1-b.desaccords/sorties))+' %':'—'],
+    ['Profondeur moyenne',n(b.profondeur)+' / '+b.sorties.length],
+    ['Écart de BPB',b.delta_bpb==null?'—':(b.delta_bpb>0?'+':'')+b.delta_bpb.toFixed(5).replace('.',',')]
+  ]));
+  texteSiChange($('controleur-detail'),b.sorties.map((v,i)=>'E'+i+' · '+n(100*v/b.validation)+' %').join('   /   ')+
+    ' — '+n(b.apprentissage)+' tokens de calibration. Un écart positif indique une perte de qualité sur cet échantillon.');
+}
+function afficherKernels(k,anticipation,copie,lots){
+  $('run-kernels').hidden=!k;
+  if(!k)return;
+  const noms={lion4:'Lion INT4',routage:'Routage',experts:'Experts',rope:'RoPE',entropie:'Entropie',pages:'Cache KV'};
+  const ops=(k.operations||[]).map(o=>(noms[o]||o)+(k.appels?.[o]?' × '+n(k.appels[o]):''));
+  texteSiChange($('kernel-statut'),k.mode+' · '+(ops.join(', ')||'En attente du premier lot'));
+  const ms=v=>Number(v).toFixed(3).replace('.',',')+' ms';
+  const lignesMesures=(k.mesures||[]).map(v=>{
+    const ref=v.ms.torch??v.ms['4'], actif=v.ms[v.choix];
+    const gain=ref>0?n(100*(1-actif/ref))+' %':'—';
+    return '<tr>'+[noms[v.operation],v.forme,v.choix==='torch'?'PyTorch':v.choix==='triton'?'Triton':v.choix+' blocs',ms(ref),ms(actif),gain].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';
+  }).join('');
+  const etages=Object.entries(k.etages_ms||{}).map(([i,v])=>['E'+i+' · dernier paquet',ms(v)]);
+  if(copie!=null)etages.push(['Transfert de '+lots+' lot(s)',ms(copie)]);
+  if(anticipation)etages.push(['Lots CUDA anticipés',anticipation]);
+  const charges=Object.entries(k.charges||{}).map(([i,v])=>'<p class="hint">E'+esc(i)+' · premier routeur échantillonné · '+v.map((p,j)=>'E'+(j+1)+' '+n(p)+' %').join(' / ')+'</p>').join('');
+  const erreurs=Object.entries(k.erreurs||{}).map(([o,v])=>'<p>'+esc(noms[o]||o)+' · repli PyTorch · '+esc(v)+'</p>').join('');
+  htmlSiChange($('kernel-mesures'),'<div class="summary">'+tiles(etages)+'</div>'+charges+erreurs+(lignesMesures?
+    '<p class="hint">Temps médians par opération en propagation avant. Lion inclut la copie de test et utilise quatre blocs comme référence. Le gain indique le temps économisé sur cette opération. Le débit global se lit en haut de page.</p><div class="kernel-scroll"><table><thead><tr><th>Opération</th><th>Forme</th><th>Choix</th><th>Référence</th><th>Retenu</th><th>Gain</th></tr></thead><tbody>'+lignesMesures+'</tbody></table></div>':
+    '<p class="hint">Les comparaisons par opération sont disponibles en modes adaptatif et expérimental.</p>'));
+}
+function afficherRun(){
+  const r=telemetrie?.run, m=telemetrie?.ressources;
+  const sauvegarde=unifie.find(modele=>modele.id===r?.dossier);
+  const identite=sauvegarde
+    ? ' · Checkpoint sauvegardé · '+libelleModele(sauvegarde,catalog)+' · pas '+n(sauvegarde.pas)
+    : '';
+  texteSiChange($('run-state'),r?r.statut+' · '+r.dossier.split('/').at(-1)+identite:'Aucun run lancé dans cette session.');
+  afficherContexteMachine();
+  const live=r?.direct, t=live||r?.courant||{};
+  const mesures=r?.courant;
+  const progression=mesures?.progression;
+  $('mesures-pages').hidden=mesures?.pic_gpu==null&&!progression;
+  if(mesures?.pic_gpu!=null)htmlSiChange($('mesures-pages'),tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],['Perte témoin · dernier étage',n(mesures.perte_temoin?.at(-1))]]));
+  if(progression)htmlSiChange($('mesures-pages'),tiles([['Palier RoPE',n(progression.palier)+' / '+n(progression.cible)],['Position',n(progression.position)+' tokens'],['Parcours',n(progression.tour)+' / '+n(progression.tours)],['Segment',n(progression.segment)],['Documents terminés dans le lot',n(progression.documents_termines)],['Pic GPU',gio(mesures.pic_gpu)]]));
+  afficherKernels(t.kernels,live?.anticipation_cuda,live?.copie_cuda_ms,live?.lots_copie);
+  $('run-direct').hidden=!live;
+  if(live){
+    const titre=live.lot?'En direct · '+live.activite:'Activité en direct';
+    const activite=live.lot
+      ? 'E'+live.etage+' · Lot '+live.lot+'/'+live.taille_paquet
+      : live.activite+(live.etage!=null?' · E'+live.etage:'');
+    const duree=!live.lot&&live.duree_activite>=2?' · '+temps(live.duree_activite):'';
+    const etatDisque=live.ecriture?'En cours':live.secondes_disque!=null?temps(live.secondes_disque):'En attente';
+    htmlSiChange($('run-direct'),tiles([[titre+duree,activite],
+      ['Lots prêts en RAM',live.tampon==null?'Sans tampon':live.tampon+' / '+live.capacite],
+      ['Attente cumulée',temps(live.attente+(live.activite==='Attente des données'?live.duree_activite:0))],
+      ['Écriture du checkpoint',etatDisque],['Dernière copie CPU',temps(live.secondes_copie)]]));
+  }
+  afficherCourbes(r);
+  htmlSiChange($('run-metrics'),tiles([[t.etage_actif>=0?'Pas global / fin de phase':'Pas global',t.step!=null?n(t.step)+' / '+n(t.objectif):'—'],
+    ...(t.etage_actif>=0&&Number.isInteger(t.debut_phase)?[['Pas dans la phase',n(t.step-t.debut_phase)]]:[]),
+    ...(t.etage_actif>=0?[['Étage actif','E'+t.etage_actif]]:[]),
+    ...(Number.isFinite(t.lr_effectif)?[['LR appliqué',t.lr_effectif.toExponential(3)]]:[]),
+    ['Débit',n(r?.vitesse)+' tok/s'],[t.etage_actif>=0?'Temps restant · étage':'Temps restant',temps(r?.actif?r.eta:null)],
+    ['Coût actif',r?.cout==null?'—':n(r.cout)+' $'],['VRAM libre · maître',gio(m?.gpu?.find(g=>'cuda:'+g.index===principale())?.libre)],[m?.ram?.conteneur?'RAM libre · conteneur':'RAM libre',m?.ram?.libre==null?'—':n(m.ram.libre/2**30)+' / '+gio(m.ram.total)],['Disque libre',gio(m?.disque.libre)]]));
+  $('stop').disabled=$('pause').disabled=!r?.actif || r.statut==='Sauvegarde en cours';
+  const cible=cibleCourbes(r).modele;
+  $('resume').disabled=Boolean(r?.actif)||!cible;
+  $('refine').disabled=$('resume').disabled||!!cible?.int4;
+  $('refine').title=cible?.int4?limiteINT4:'';
+  texteSiChange($('journal'),(r?.journal||[]).join('\n'));
+  htmlSiChange($('worker-state'),(telemetrie?.workers||[]).map(w=>'<div class="badge">'+esc('Étage '+(w.etage??'—')+' · '+w.statut+' · '+w.url+(w.pas!=null?' · pas '+n(w.pas):'')+(w.vram_libre!=null?' · '+gio(w.vram_libre)+' libres':''))+'</div>').join('')||'<span class="hint">Aucun worker renseigné.</span>');
+}
+let enCours=false, erreurTelemetrie=null;
+async function poll(){
+  if(enCours)return;enCours=true;
+
+  try {
+    telemetrie=await api('telemetrie?workers='+encodeURIComponent(form.elements.workers.value));
+    const signal=JSON.stringify([telemetrie.run?.id,telemetrie.run?.actif,telemetrie.run?.nb_saves]);
+    if(signal!==derniereSynchro||!modeleSignature){await chargerModeles();derniereSynchro=signal;}
+    const d=$('devices'), liste=telemetrie.ressources.gpu;
+    const signature=JSON.stringify(liste.map(g=>[g.index,g.nom]));
+    if(d.dataset.signature!==signature){const avant=d.value;d.dataset.signature=signature;d.innerHTML='<option value="cpu">CPU</option>'+liste.map(g=>'<option value="cuda:'+g.index+'">'+esc(g.nom)+'</option>').join('');d.value=!$('auto-materiel').checked&&[...d.options].some(o=>o.value===avant)?avant:appareilAuto(liste);}
+    cartesAux(liste);estimer();afficherRun();planChat();
+    if(erreurTelemetrie&&$('erreur').textContent===erreurTelemetrie)message('');
+    erreurTelemetrie=null;
+  }catch(e){
+    if(document.activeElement!==form.elements.workers){
+      erreurTelemetrie=e.message;
+      message(e);
+    }
+  }finally{enCours=false;}
+}
+
+function ajoutMessage(role,contenu,stats){
+  const art=document.createElement('article');art.className='chat-message '+role;
+  art.innerHTML='<strong>'+esc(role==='user'?'Toi':role==='brut'?'Complétion':'Assistant')+'</strong><pre>'+esc(contenu)+'</pre>'+
+    (stats?'<div class="hint">'+esc(n(stats.tokens)+' tokens · '+n(stats.vitesse)+' tok/s'+(stats.graine_generation!=null?' · Graine '+stats.graine_generation:'')+(stats.sorties?' · Sorties '+stats.sorties.map((v,i)=>'E'+i+' : '+v).join(', '):'')+(stats.experts.length?' · Dernière couche MoE '+stats.experts.map(x=>'E'+x.expert+' '+x.passages).join(', '):''))+'</div>':'');
+  if(stats?.graine_generation!=null){
+    const reprendre=document.createElement('button');
+    reprendre.type='button';reprendre.className='subtle';reprendre.textContent='Réutiliser cette graine';
+    reprendre.onclick=()=>{$('graine-generation').value=stats.graine_generation;$('graine-generation').focus();};
+    art.append(reprendre);
+  }
+  if(stats?.collectif)jury.message(art,stats.collectif);
+  if(stats?.appareil){
+    const info=document.createElement('small');
+    info.textContent=stats.repli?'Repli sur CPU · mémoire GPU insuffisante':stats.appareil;
+    art.append(info);
+  }
+  if(stats?.int4){
+    const t=stats.int4,releve=document.createElement('p');
+    releve.className='int4-releve';
+    releve.textContent='INT4 · pas '+n(t.pas)+(t.appareil==='cpu'?'':' · '+n(t.octets/2**20)+' Mio transférés · '+n(t.succes)+' réutilisations · '+n(t.cache/2**20)+' Mio en cache en fin de réponse');
+    art.append(releve);
+  }
+  $('conversation').append(art);$('conversation').scrollTop=$('conversation').scrollHeight;
+}
+function imageDisponible(){
+  const visible=catalog.some(m=>m.id===$('models').value&&m.config.vision);
+  $('champ-image').hidden=!visible;
+  if(!visible)$('chat-image').value='';
+}
+function encoderImage(){
+  const fichier=$('chat-image').files[0];
+  if(!fichier||$('champ-image').hidden)return null;
+  if(fichier.size>8_000_000)throw new Error('Choisis une image de moins de 8 Mo.');
+  return new Promise((ok,ko)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=()=>ko(new Error('Lecture de l’image impossible.'));reader.readAsDataURL(fichier);});
+}
+$('chat-reset').onclick=()=>{conversation=[];$('conversation').replaceChildren();$('chat-image').value='';};
+$('models').onchange=()=>{capacitesActives();actualiserConnexionApi();actualiserControleur();$('chat-reset').click();imageDisponible();if(location.hash==='#hf')planifierFiche();if(location.hash==='#run')afficherRun();};
+function bilanControleur(b){
+  if(!b)return $('politique-sortie').value==='auto'?'Aucun contrôleur disponible. Tous les étages seront utilisés.':'Calibre le contrôleur avant de générer.';
+  const tot=b.validation-b.sorties.at(-1);
+  return (b.automatique?'Contrôleur intégré · ':'Calibration manuelle · ')+n(b.apprentissage)+' tokens d’apprentissage · '+n(b.validation)+' de validation. '+
+    n(tot)+' sorties anticipées, dont '+n(b.desaccords)+' désaccords avec le dernier étage. '+
+    b.sorties.map((v,i)=>'E'+i+' · '+n(v)).join(' / ');
+}
+async function actualiserControleur(){
+  const modele=$('models').value, info=$('controleur-bilan');
+  if(pageActive()?.config.etages<3){info.textContent='Sortie complète · le contrôleur exige au moins trois étages.';return;}
+  if(!['auto','appris'].includes($('politique-sortie').value))return;
+  info.textContent=modele?'Lecture du contrôleur…':'Choisis un checkpoint.';
+  if(!modele)return;
+  try {
+    const r=await api('controleur?modele='+encodeURIComponent(modele));
+    if(modele===$('models').value)info.textContent=bilanControleur(r.bilan);
+  } catch(e){info.textContent=e.message;}
+}
+action('controleur-entrainer',async()=>{
+  const modele=pageActive()?.id||modeleActif(), texte=$('controleur-texte').value;
+  if(!texte.trim())throw new Error('Ajoute un texte de calibration.');
+  const job=await api('controleur',{modele,texte});
+  const info=$('controleur-bilan');
+  try {
+    const bilan=await suivreJob(job.id,j=>{
+      if(modele===$('models').value)info.textContent=j.progression||j.etat;
+    });
+    if(pageActive(modele))await chargerModeles();
+    if(modele===$('models').value)info.textContent=bilanControleur(bilan);
+  } catch(e){if(modele===$('models').value)info.textContent=e.message;throw e;}
+});
+function afficherCriteresSortie(){
+  const mode=$('politique-sortie').value;
+  $('sortie-active').textContent=' · '+$('politique-sortie').selectedOptions[0].textContent;
+  jury.chat(mode);
+  $('controleur-panel').hidden=!['auto','appris'].includes(mode);
+  $('calibration-manuelle').hidden=mode!=='appris';
+  $('seuil-manuel').hidden=$('seuil-sortie').disabled=mode!=='manuel';
+  texteSiChange($('impact-sortie'),{
+    auto:'Utilise le contrôleur disponible, sinon tous les étages. Une sortie précoce peut modifier la réponse et ne garantit pas un gain de vitesse.',
+    vote:'Combine les probabilités des étages avec des poids fixes. Fonctionne sans calibration dès deux étages.',
+    contextuel:'Tous les étages sont consultés. Chaque candidat interroge leurs analyses pour ajuster son score avant le vote. Calibre les deux arbitres dans les réglages ci-dessus.',
+    arbitre:'Le poids de chaque étage varie selon la confiance, l’entropie et les désaccords. Le modèle peut encore se tromper à l’unanimité.',
+    adaptatif:'Dès E1, un estimateur apprend si poursuivre améliorerait la précision du vote face au vrai token. Augmenter le seuil favorise les sorties précoces. Les étages sautés peuvent devoir rattraper le contexte plus tard.',
+    complet:'Chaque token traverse tous les étages. Utilise ce mode comme référence pour comparer qualité et débit.',
+    appris:'Utilise le contrôleur du checkpoint ou adapte-le à tes propres exemples.',
+    manuel:'Ignore le contrôleur appris. Abaisser le seuil permet de sortir plus tôt, au risque de changer la prédiction.'
+  }[mode]);
+  const actif = mode==='manuel' && +$('seuil-sortie').value > 0;
+  $('criteres-sortie').hidden = !actif;
+  $('entropie-sortie').disabled = !actif;
+}
+$('politique-sortie').onchange=()=>{afficherCriteresSortie();actualiserControleur();};
+
+$('seuil-sortie').oninput = afficherCriteresSortie;
+afficherCriteresSortie();
+$('chat-form').onsubmit=async ev=>{
+  ev.preventDefault();message('');
+  const b=$('envoyer'), prompt=$('prompt').value, brut=$('chat-mode').value==='brut';
+  if(!prompt.trim())return;
+  b.disabled=true;
+  try {
+    if(!$('seuil-sortie').reportValidity())return;
+    const controleur_appris=$('politique-sortie').value==='appris';
+    if(controleur_appris && !contexteHote.controleur_appris)throw new Error('Redémarre Studio pour activer le contrôleur appris.');
+    const sortie_auto=$('politique-sortie').value==='auto';
+    const seuil_sortie = $('politique-sortie').value==='manuel' ? +$('seuil-sortie').value : 0;
+    const stabilite = seuil_sortie > 0 && $('stabilite-sortie').checked;
+    const plafond = $('entropie-sortie');
+    if(seuil_sortie && !plafond.reportValidity())return;
+    const entropie_max = seuil_sortie && plafond.value !== '' ? plafond.valueAsNumber : null;
+    if(seuil_sortie)verifierVersionStudio();
+    if((stabilite || entropie_max !== null) && !contexteHote.sortie_multicritere)
+      throw new Error('Redémarre Studio après le run pour utiliser la stabilité et l’entropie.');
+    const page=pageActive(),id=page?.id||modeleActif();
+    const plan=planChat();
+    if(!contexteHote.chat_memoire&&!page&&plan.appareil!=='cpu')throw new Error('Redémarre Studio pour choisir le GPU sur ce modèle.');
+    const options={appareil:plan.appareil,repli_cpu:plan.automatique};
+    if(jury.actif($('politique-sortie').value))options.collectif=jury.generation();
+    if(page){
+      if(!contexteHote.inference_int4)throw new Error('Redémarre le serveur Studio pour activer la génération INT4.');
+      if(!$('int4-groupe').checkValidity()||!$('int4-cache').checkValidity()){
+        $('chat-performance').open=true;
+        $('int4-groupe').reportValidity()&&$('int4-cache').reportValidity();return;
+      }
+      Object.assign(options,{appareil_int4:plan.appareil,cache_int4:plan.cache,groupe_int4:plan.groupe,anticiper_int4:plan.anticiper});
+    }
+    $('chat-etat').textContent='Génération sur '+plan.appareil+'…';
+    const champ=$('graine-generation');
+    if(!champ.reportValidity())return;
+    if(contexteHote.melange_v2)options.graine_generation=champ.value===''?null:champ.valueAsNumber;
+    ajoutMessage('user',prompt);
+    const result=await api('generation',{...options,modele:id,prompt,brut,historique:brut?[]:conversation,temperature:+$('temperature').value,top_p:+$('top-p').value,controleur_appris,sortie_auto,seuil_sortie,stabilite,entropie_max,repetition_penalty:+$('penalty').value,maximum:+$('max-tokens').value,image:await encoderImage()});
+    if($('models').value!==id)return;
+    ajoutMessage(brut?'brut':'assistant',result.texte,result);
+    if(!brut){conversation.push({role:'user',content:prompt},{role:'assistant',content:result.texte});conversation=conversation.slice(-60);}
+    $('prompt').value='';
+  } catch(e){message(e);}finally{b.disabled=false;$('chat-etat').textContent='';}
+};
+async function suivreJob(id, mettre){
+  for(;;){
+    const j=await api('jobs/'+id);mettre(j);
+    if(j.etat==='Erreur')throw new Error(j.erreur);
+    if(j.etat==='Annulé')throw new DOMException('Envoi annulé.', 'AbortError');
+    if(j.etat==='Terminé')return j.resultat;
+    await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+}
+$('corpus-sft-profil').onchange=()=>{
+  const profil=$('corpus-sft-profil').value;
+  $('corpus-sft-methode').textContent=profil.endsWith('-raisonnement')&&profil!=='fr-raisonnement'
+    ? 'Combine les dialogues courts '+(profil==='fr-code-raisonnement'?'et des fonctions Python ':'')+'avec autant de problèmes résolus. Utilise le dossier choisi ou le corpus de dialogues local.'
+    : profil==='fr-raisonnement'
+    ? 'Génère localement 1 500 problèmes avec solutions calculées et 150 exemples de validation reformulés. Les exercices portent sur les stocks, les horaires et les relations d’ordre.'
+    : profil==='fr-texte'
+    ? 'Sélectionne les échanges courts en français dans le dossier train/validation choisi ou le dernier corpus préparé. Filtre les blocs de code et les demandes de programmation.'
+    : profil==='fr-court'
+    ? 'Filtre le dossier train/validation sélectionné, ou le dernier corpus préparé. La sélection privilégie les réponses courtes en français et les fonctions Python simples.'
+    : 'Les instructions FR et les exercices de code sont filtrés, dédoublonnés et répartis entre train et validation.';
+};
+action('preparer-sft',async()=>{
+  const etat=$('corpus-sft-etat');
+  etat.hidden=false;
+  etat.textContent='Préparation du corpus…';
+  try {
+    if(['fr-code-raisonnement','fr-texte-raisonnement'].includes($('corpus-sft-profil').value)&&!contexteHote.objectifs_multiples)
+      throw new Error('Relance Studio après le run actuel pour charger les profils combinés.');
+    if($('corpus-sft-profil').value==='fr-raisonnement'&&!contexteHote.parcours_sft)
+      throw new Error('Relance Studio après le run actuel pour charger le générateur de raisonnement.');
+    const q=new URLSearchParams({profil:$('corpus-sft-profil').value,source:config().data});
+    $('corpus-sft-selection').hidden=true;
+    const job=await api('corpus/sft?'+q,{});
+    const bilan=await suivreJob(job.id,j=>texteSiChange(etat,j.progression||j.etat));
+    source('data');
+    form.elements.data.value=bilan.dossier;
+    etat.textContent=n(bilan.train)+' exemples d’entraînement · '+n(bilan.validation)+' de validation';
+    $('corpus-sft-selection').hidden=false;
+    $('corpus-sft-selection-methode').textContent=bilan.selection+' Sources · '+bilan.sources.join(' · ');
+    $('corpus-sft-composition').innerHTML=Object.entries(bilan.composition)
+      .map(([nom,total])=>'<li>'+esc(nom)+' · '+n(total)+'</li>').join('');
+    $('corpus-sft-apercu').innerHTML=bilan.apercu.map(({question,reponse})=>
+      '<details><summary>'+esc(question)+'</summary><pre class="log">'+esc(reponse)+'</pre></details>').join('');
+    estimer();
+  } catch(e) {
+    etat.textContent='Échec de la préparation du corpus.';
+    throw e;
+  }
+});
+const auditVue = {domaine:'general', catalogue:null, modele:null, rapport:null, requete:0};
+const auditProfil = ()=>$('audit-profil').value;
+const auditScore = m=>m.profils[auditProfil()]?.domaines[auditVue.domaine];
+const auditCout = v=>v==null?'—':(v>0&&v<.01?v.toExponential(2):n(v))+' $';
+const auditCompact = new Intl.NumberFormat('fr-FR',{notation:'compact',maximumFractionDigits:1});
+
+async function chargerAudits(){
+  auditVue.catalogue=await api('audits');
+  afficherAudits();
+}
+
+function afficherAudits(){
+  if(!auditVue.catalogue)return;
+  const {domaines,modeles,poids}=auditVue.catalogue;
+  htmlSiChange($('audit-domaines'),Object.entries(domaines).map(([id,titre])=>
+    '<button type="button" data-domaine="'+esc(id)+'" aria-pressed="'+(auditVue.domaine===id)+'">'+esc(titre)+'</button>').join(''));
+  const evalues=modeles.filter(auditScore);
+  const meilleur=evalues.filter(m=>m.vram_estimee!=null&&m.vram_estimee<=12*2**30)
+    .sort((a,b)=>auditScore(b).score-auditScore(a).score||a.vram_estimee-b.vram_estimee)[0];
+  const tri=$('audit-tri').value;
+  const desc=tri==='score'||tri==='tokens_seconde';
+  const valeur=m=>tri==='vram'?m.vram_estimee:auditScore(m)[tri];
+  evalues.sort((a,b)=>(valeur(a)??(desc?-Infinity:Infinity))-(valeur(b)??(desc?-Infinity:Infinity))||auditScore(b).score-auditScore(a).score);
+  const lignes=evalues.map(m=>{
+    const d=auditScore(m);
+    return '<div class="audit-ligne"><button type="button" data-audit-modele="'+esc(m.id)+'" aria-pressed="'+(m.id===auditVue.modele)+'">'+
+      esc((meilleur===m?'★ ':'')+m.nom)+' <small>'+esc(typeCourt(m))+'</small></button>'+
+      '<div class="audit-barre"><div class="meter" aria-hidden="true"><div style="width:'+d.score+'%"></div></div><strong>'+n(d.score)+' / 100</strong></div>'+
+      '<span>'+n(d.secondes_tache)+' s/tâche · '+n(d.tokens_seconde)+' tok/s</span>'+
+      '<span>'+esc(gio(m.vram_estimee))+' VRAM est. · '+esc(auditCout(d.cout_tache))+' / tâche</span></div>';
+  });
+  const manquants=modeles.filter(m=>!auditScore(m));
+  if(manquants.length)lignes.push('<details><summary>'+manquants.length+' checkpoint(s) sans résultat pour ce protocole</summary><ul>'+
+    manquants.map(m=>'<li>'+esc(m.nom)+' · '+esc(typeCourt(m))+'</li>').join('')+'</ul></details>');
+  htmlSiChange($('audit-classement'),lignes.join('')||'<p class="hint">Aucun checkpoint disponible.</p>');
+  const methode=auditVue.domaine==='general'
+    ? 'Pondération · '+Object.entries(poids).map(([k,v])=>domaines[k]+' '+v+' %').join(' · ')
+    : auditVue.domaine==='sciences'
+      ? 'Les échecs incluent les erreurs factuelles, les abstentions et les réponses hors format.'
+      : 'Le score mesure le respect des critères de la suite locale.';
+  texteSiChange($('audit-methodologie'),methode+
+    ' Les durées sont mesurées sur CPU. La VRAM estimée comprend les poids FP32, le cache KV et 1 Gio de marge. Le coût indicatif applique le tarif saisi lors de l’audit.');
+  dessinerAudit(evalues,meilleur);
+  afficherDetailAudit();
+}
+
+function dessinerAudit(modeles, meilleur){
+  const date=$('audit-axe').value==='date';
+  const valeur=m=>date?(m.date==null?NaN:Date.parse(m.date.replace('_','T').replace(/T(\d\d)-(\d\d)-(\d\d)/,'T$1:$2:$3'))):m.tokens??NaN;
+  const points=modeles.map(m=>({m,abscisse:valeur(m)})).filter(p=>Number.isFinite(p.abscisse));
+  const absentes=modeles.length-points.length;
+  const svg=$('audit-carte');
+  svg.hidden=!points.length;
+  texteSiChange($('audit-carte-note'),points.length?
+    (date?'Date issue du nom du run.':'Le compteur provient du checkpoint. Pour un SFT, il peut couvrir la phase d’adaptation seule.')+
+    (absentes?' '+absentes+' modèle(s) sans abscisse renseignée.':''):'Aucun résultat avec cette abscisse.');
+  if(!points.length){htmlSiChange(svg,'');return;}
+  const debut=Math.min(...points.map(p=>p.abscisse)), fin=Math.max(...points.map(p=>p.abscisse));
+  const x=v=>debut===fin?400:60+660*(v-debut)/(fin-debut);
+  const y=v=>234-2.08*v;
+  const formater=v=>date?new Date(v).toLocaleDateString('fr-FR'):auditCompact.format(v);
+  const traces=[0,25,50,75,100].map(v=>'<line x1="60" x2="720" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="48" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>');
+  for(const v of (debut===fin?[debut]:[debut,(debut+fin)/2,fin])){
+    const align=v===debut&&debut!==fin?'start':v===fin&&debut!==fin?'end':'middle';
+    traces.push('<text x="'+x(v)+'" y="260" text-anchor="'+align+'">'+esc(formater(v))+'</text>');
+  }
+  for(const {m,abscisse} of [...points].reverse()){
+    const sft=typeCourt(m)==='SFT', score=auditScore(m).score;
+    const label=m.nom+' · '+typeCourt(m)+' · '+formater(abscisse)+' · '+n(score)+' / 100'+(m===meilleur?' · meilleur modèle estimé compatible 12 Gio':'');
+    traces.push('<g transform="translate('+x(abscisse)+' '+y(score)+')" class="audit-point '+(sft?'audit-sft':'')+
+      '" tabindex="0" role="button" data-audit-modele="'+esc(m.id)+'" aria-label="'+esc(label)+'"><title>'+esc(label)+'</title>'+
+      (m===meilleur?'<circle class="audit-halo" r="13"/>':'')+
+      (sft?'<path d="M 0 -7 L 7 0 L 0 7 L -7 0 Z"/>':'<circle r="6"/>')+'</g>');
+  }
+  htmlSiChange(svg,traces.join(''));
+}
+
+function afficherDetailAudit(){
+  const m=auditVue.catalogue?.modeles.find(m=>m.id===auditVue.modele);
+  const r=auditVue.rapport, d=r?.domaines[auditVue.domaine];
+  $('audit-detail').hidden=!m||!d;
+  if(!m||!d)return;
+  texteSiChange($('audit-detail-titre'),m.nom+' · '+auditVue.catalogue.domaines[auditVue.domaine]);
+  htmlSiChange($('audit-scores'),tiles([['Réussite',n(d.score)+' / 100'],['Réponses',n(d.taches)],
+    ['Temps',n(d.secondes_tache)+' s/tâche'],['Débit',n(d.tokens_seconde)+' tok/s'],
+    ...(d.taux_echec!=null?[['Taux d’échec',n(d.taux_echec)+' %']]:[]),
+    ...(d.scores_graines?[['Stabilité par graine',Object.entries(d.scores_graines).map(([g,s])=>g+' → '+n(s)).join(' · ')],
+      ['IC 95 % indicatif',d.intervalle95?d.intervalle95.map(n).join(' à ')+' · bootstrap sur graines':'Disponible en audit Complet']]:[])]));
+  htmlSiChange($('audit-exemples'),r.exemples.filter(e=>auditVue.domaine==='general'||e.domaine===auditVue.domaine).map(e=>
+    '<details class="panel example"><summary>'+esc((e.correct?'✓':'×')+' '+e.prompt+' · graine '+e.graine)+
+    '</summary><pre class="log">'+esc(e.texte||'(réponse vide)')+'</pre><p class="hint">'+
+    esc('Critère '+e.controle+' · '+JSON.stringify(e.attendu))+'</p></details>').join(''));
+}
+
+async function choisirAudit(id){
+  auditVue.modele=id;
+  auditVue.rapport=null;
+  const requete=++auditVue.requete;
+  afficherAudits();
+  if(!auditVue.catalogue?.modeles.some(m=>m.id===id&&m.profils[auditProfil()]))return;
+  const q=new URLSearchParams({modele:id,profil:auditProfil()});
+  const rapport=await api('audit/detail?'+q);
+  if(requete!==auditVue.requete)return;
+  auditVue.rapport=rapport;
+  afficherDetailAudit();
+}
+
+$('audit-domaines').onclick=e=>{
+  const bouton=e.target.closest('[data-domaine]');
+  if(!bouton)return;
+  auditVue.domaine=bouton.dataset.domaine;
+  afficherAudits();
+  $('audit-domaines').querySelector('[aria-pressed="true"]')?.focus();
+};
+function ouvrirAudit(e){
+  const bouton=e.target.closest('[data-audit-modele]');
+  if(bouton)choisirAudit(bouton.dataset.auditModele).catch(message);
+}
+$('audit-classement').onclick=$('audit-carte').onclick=ouvrirAudit;
+$('audit-carte').onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();ouvrirAudit(e);}
+};
+$('audit-tri').onchange=$('audit-axe').onchange=afficherAudits;
+$('audit-profil').onchange=()=>choisirAudit(auditVue.modele).catch(message);
+async function lancerAudit(profil){
+  const modele=modeleActif(), tarif=$('audit-tarif');
+  if(!tarif.reportValidity())return;
+  const boutons=[$('auditer-express'),$('auditer-complet')];
+  boutons.forEach(b=>b.disabled=true);
+  try{
+    texteSiChange($('audit-state'),'Mise en file de l’audit…');
+    const job=await api('audit',{modele,profil,tarif_horaire:tarif.value===''?null:Number(tarif.value)});
+    await suivreJob(job.id,j=>texteSiChange($('audit-state'),[j.etat,j.progression].filter(Boolean).join(' · ')));
+    $('audit-profil').value=profil;
+    await chargerAudits();
+    await choisirAudit(modele);
+  }catch(e){texteSiChange($('audit-state'),e.message);throw e;}
+  finally{boutons.forEach(b=>b.disabled=false);}
+}
+action('auditer-express',()=>lancerAudit('express'));
+action('auditer-complet',()=>lancerAudit('complet'));
+function planifierFiche(){
+  const version=++ficheSequence;clearTimeout(ficheTimer);
+  if(pageActive()){$('card').textContent=limiteINT4;return;}
+  ficheTimer=setTimeout(async()=>{
+    if(!$('models').value){$('card').textContent='Sélectionne un checkpoint.';return;}
+    $('card').textContent='Lecture des métadonnées…';
+    try{const r=await api('hf/fiche',{modele:modeleActif(),repo_id:$('repo-id').value,quantification:$('gguf-quant').value,format:$('hf-format').value});if(version===ficheSequence)$('card').textContent=r.markdown;}
+    catch(e){if(version===ficheSequence)$('card').textContent=e.message;}
+  },280);
+}
+$('repo-id').oninput=$('hf-format').onchange=$('gguf-quant').onchange=planifierFiche;
+action('exporter',async()=>{
+  const job=await api('hf/export',{modele:modeleActif(),repo_id:$('repo-id').value});
+  const r=await suivreJob(job.id,j=>texteSiChange($('hf-state'),j.etat+' · '+(j.progression||'')));
+  $('hf-state').textContent=r.dossier+' · '+r.poids+' · '+Object.keys(r.fichiers).length+' fichiers publics contrôlés (SHA-256).';
+});
+
+action('exporter-gguf',async()=>{
+  const etat=$('gguf-state'), fichiers=$('gguf-fichiers');
+  fichiers.replaceChildren();
+  etat.textContent='Préparation de l’export…';
+  try {
+    const job=await api('hf/gguf',{modele:pageActive()?.id||modeleActif(),quantification:$('gguf-quant').value,repo_id:$('repo-id').value});
+    const resultat=await suivreJob(job.id,j=>texteSiChange(etat,j.etat+' · '+(j.progression||'')));
+    etat.textContent='Fichiers prêts · '+resultat.dossier;
+    for(const nom of Object.keys(resultat.fichiers)){
+      const lien=document.createElement('a');
+      lien.className='button subtle';
+      lien.href='/api/jobs/'+job.id+'/fichiers/'+encodeURIComponent(nom);
+      lien.download=nom;
+      lien.textContent=nom.endsWith('.gguf')?'Télécharger le GGUF · '+gio(resultat.fichiers[nom]):nom;
+      fichiers.append(lien);
+    }
+  } catch(e) {
+    etat.textContent='L’export a échoué.';
+    throw e;
+  }
+});
+
+function afficherContexteMachine(){
+  const label=contexteHote.distant?"À distance · "+(contexteHote.hote||"Studio"):"Station locale";
+  texteSiChange($('machine-contexte'),label);
+  texteSiChange($('rail-state'),label);
+  document.body.classList.toggle('contexte-distant',contexteHote.distant);
+}
+
+// Le parcours partage le formulaire et les calculs du simulateur.
+const etapesPlan=['Objectif','Modèle','Données','Budget','Bilan'];
+const ordrePlan=[0,1,2,3,4];
+const titresPlan=['Que doit savoir faire le modèle ?','Choisir le modèle de départ','Définir les exemples à apprendre','Dimensionner l’entraînement','Vérifier avant de lancer'];
+const buts={
+  texte:{titre:'Écrire en français',detail:'Compléter et reformuler des textes',domaine:'francais',profil:'fr-texte',
+    socle:'Expose le modèle à des textes français variés. Garde des documents entiers à part pour mesurer la prédiction du texte.',
+    sft:'Prépare des paires consigne–réponse de correction et de reformulation. Vérifie que le sens, les noms et les chiffres restent fidèles.',
+    test:'Sur 30 textes inédits, compte les reformulations qui préservent les faits et respectent la longueur demandée.'},
+  dialogue:{titre:'Suivre des consignes',detail:'Répondre et tenir une conversation',domaine:'agents',profil:'fr-texte',
+    socle:'Vérifie que la base complète des phrases cohérentes et comprend le vocabulaire des demandes.',
+    sft:'Montre le ton, les formats et les limites attendus. Pour les relances, inclus des dialogues à plusieurs tours avec un contexte utile.',
+    test:'Sur 30 demandes inédites, mesure le respect du format et la pertinence. Ajoute des relances qui changent une contrainte.'},
+  raisonnement:{titre:'Raisonner',detail:'Combiner des indices et vérifier un résultat',domaine:'raisonnement',profil:'fr-raisonnement',
+    socle:'Vérifie les prérequis séparément, par exemple lire un horaire et additionner des minutes. En pré-entraînement, le mélange proposé ajoute des problèmes résolus en anglais au texte français.',
+    sft:'Commence par une opération, puis combine deux contraintes. Alterne réponse courte et justification vérifiable. Varie les nombres, l’ordre des indices et les formulations.',
+    test:'Réserve 30 problèmes inédits dont 10 avec une structure absente du corpus. Compare le nombre de résultats exacts, puis change une donnée et vérifie que la réponse suit.'},
+  python:{titre:'Programmer',detail:'Écrire des fonctions Python',domaine:'code',profil:'fr-code',
+    socle:'Utilise du code et sa documentation. Sépare les dépôts d’apprentissage et de test pour limiter les doublons.',
+    sft:'Associe les demandes à des fonctions correctes. Inclus les entrées vides, les limites et les erreurs prévues.',
+    test:'Sur 30 exercices inédits, compte les fonctions qui passent tous les tests dans un environnement isolé. L’audit intégré vérifie seulement la structure du code.'}
+};
+const objectifs=new Set(['texte']);
+let pagePlan=0, mesuresPlan=null, versionPlan=0;
+$('parcours').innerHTML=ordrePlan.map((i,rang)=>'<button type="button" data-page="'+i+'"><span>'+(rang+1)+'</span>'+etapesPlan[i]+'</button>').join('');
+$('objectifs').innerHTML=Object.entries(buts).map(([id,v])=>'<button data-but="'+id+'"><b>'+v.titre+'</b><small>'+v.detail+'</small></button>').join('');
+function objectifsPlan(){
+  const choix=Object.keys(buts).filter(k=>objectifs.has(k));
+  const code=objectifs.has('python'), raisonnement=objectifs.has('raisonnement');
+  const domaines=choix.flatMap(k=>k==='raisonnement'?['raisonnement','maths']:[buts[k].domaine]);
+  const profil=choix.length===1?buts[choix[0]].profil:
+    raisonnement?(code?'fr-code-raisonnement':'fr-texte-raisonnement'):code?'fr-code':'fr-texte';
+  const conseil=cle=>choix.map(k=>buts[k][cle]).join(' ');
+  return {titre:choix.map(k=>buts[k].titre).join(' · '),profil,domaines,
+    socle:conseil('socle'),sft:conseil('sft'),test:conseil('test')};
+}
+function melangeConseille(){
+  const code=objectifs.has('python'), raisonnement=objectifs.has('raisonnement');
+  orientationCorpus.value=code&&raisonnement?'mixte':raisonnement?'raisonnement':
+    code?(objectifs.size>1?'equilibre':'python'):'texte';
+  orientationCorpus.onchange();appliquerOrientation.click();
+}
+function choisirBut(id){
+  if(id){
+    if(!objectifs.has(id))objectifs.add(id);
+    else if(objectifs.size>1)objectifs.delete(id);
+  }
+  const g=objectifsPlan();
+  for(const b of $('objectifs').children){
+    const actif=objectifs.has(b.dataset.but);
+    b.setAttribute('aria-pressed',String(actif));
+    b.setAttribute('aria-disabled',String(actif&&objectifs.size===1));
+  }
+  $('aide-objectifs').textContent=objectifs.size===1?'Plusieurs choix possibles. Garde au moins une compétence.':
+    objectifs.size+' compétences sélectionnées. Clique à nouveau pour retirer un choix.';
+  const conseils=Object.keys(buts).filter(k=>objectifs.has(k)).map(k=>{
+    const v=buts[k];
+    const contenu=[['Socle',v.socle],['Adaptation supervisée (SFT)',v.sft],['Évaluation',v.test]]
+      .map(([t,d])=>'<p><b>'+t+'</b> '+d+'</p>').join('');
+    return objectifs.size===1?contenu:'<details><summary>'+v.titre+'</summary>'+contenu+'</details>';
+  }).join('');
+  $('itineraire').innerHTML='<h3>Parcours conseillé</h3>'+conseils+
+    '<div class="actions"><button id="partir-socle">Créer une base</button><button id="partir-sft">Adapter le modèle actif</button></div><small class="hint">Ces raccourcis préparent les réglages. Continuer conserve ta configuration actuelle.</small>';
+  $('partir-socle').onclick=()=>{
+    regler({mode:'nouveau',base:'',etage_actif:-1,lr_auto:true,extension:false});
+    melangeConseille();allerEtape(1);
+  };
+  capacitesActives();
+  $('partir-sft').onclick=()=>{
+    if(!$('models').value){message(new Error('Sélectionne un modèle actif ou crée une base.'));return;}
+    regler({mode:'finetune',base:$('models').value,extension:false,lr_auto:true,etage_actif:-1,data:'',hf_dataset:'',train_file:'',val_file:''});
+    $('corpus-sft-profil').value=g.profil;$('corpus-sft-profil').onchange();
+    allerEtape(1);
+  };
+  estimer();
+}
+$('objectifs').onclick=e=>{const b=e.target.closest('[data-but]');if(b)choisirBut(b.dataset.but);};
+function allerEtape(i,focus=true){
+  pagePlan=i;
+  const rang=ordrePlan.indexOf(i);
+  document.querySelectorAll('#train [data-etape]').forEach(el=>el.hidden=+el.dataset.etape!==i);
+  for(const b of $('parcours').children)b.setAttribute('aria-current',+b.dataset.page===i?'step':'false');
+  $('titre-etape').textContent=titresPlan[i];$('numero-etape').textContent=(rang+1)+' / '+ordrePlan.length;
+  $('precedent').hidden=i===0;$('suivant').hidden=i===4;$('lancer').hidden=i!==4;
+  $('suivant').textContent=i===0?'Continuer →':'Suivant · '+(etapesPlan[ordrePlan[rang+1]]||'')+' →';
+  document.querySelector('#train .simulator').hidden=![1,3,4].includes(i);
+  document.querySelector('#train .explain').hidden=![1,3].includes(i);
+  if([3,4].includes(i)&&!$('aide-pas-sft').hidden){
+    $('aide-pas-sft').open=true;
+    const demande=demandePasSft(config());
+    if(demande&&mesurePasSft.cle!==JSON.stringify(demande))$('pas-sft-analyser').click();
+  }
+  estimer();
+  if(focus){$('titre-etape').focus({preventScroll:true});$('parcours').scrollIntoView({block:'start'});}
+  if(i===4){
+    const version=++versionPlan;
+    mesuresPlan=null;
+    api('audits').then(r=>{if(version===versionPlan){mesuresPlan=r.modeles;estimer();}}).catch(()=>{mesuresPlan=[];estimer();});
+  }
+}
+$('parcours').onclick=e=>{const b=e.target.closest('[data-page]');if(b)allerEtape(+b.dataset.page);};
+$('precedent').onclick=()=>allerEtape(ordrePlan[ordrePlan.indexOf(pagePlan)-1]);
+$('suivant').onclick=()=>allerEtape(ordrePlan[ordrePlan.indexOf(pagePlan)+1]);
+form.onsubmit=e=>e.preventDefault();
+function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes}){
+  const g=objectifsPlan(),base=c.mode==='nouveau'?null:b;
+  const strategie=c.construction_int4?(c.construction_int4.ajout?'Ajout de E':'Entraîner E')+c.construction_int4.actif+' · INT4'+(c.paliers?' · parcours RoPE':''):c.paliers?'Extension INT4 · '+n(c.paliers.length)+' palier(s) vers '+n(c.contexte)+' tokens':form.elements.mode.selectedOptions[0]?.textContent||'';
+  const donnees=c.hf_dataset||c.train_file||c.data;
+  const local=sft&&demandePasSft(c);
+  const etatMesure=local&&mesurePasSft.cle===JSON.stringify(local)?mesurePasSft:null;
+  const echec=etatMesure&&!etatMesure.encours&&!corpusSft&&etatMesure.etat;
+  const inconnu=(cycleSft||local)&&!corpusSft;
+  const budget=echec?'Corpus à corriger':inconnu?'À analyser':n(tokens)+' tokens';
+  const adaptation=sft&&!c.geler_llm;
+  const suggestion=$('suggerer-source');
+  suggestion.hidden=c.vision||Boolean(c.mode==='resume'&&base?.cycle_rejeu);
+  suggestion.textContent=adaptation?'Sélectionner le profil SFT conseillé':'Appliquer le mélange conseillé';
+  suggestion.onclick=()=>{
+    if(adaptation){
+      $('corpus-sft-profil').value=g.profil;
+      $('corpus-sft-profil').onchange();
+      $('preparer-sft').focus();
+    }else{
+      melangeConseille();
+    }
+  };
+  $('melange-brut').hidden=adaptation;
+  $('preparation-supervisee').hidden=!adaptation||c.vision;
+  const proposition=$('passage-recommande');
+  const batchPropose=corpusSft?Math.min(c.batch,Math.floor((corpusSft.fenetres-1)/PAS_MONTEE_LR_SFT)):0;
+  proposition.hidden=!adaptation||!batchPropose||cycleSft||c.mode!=='finetune';
+  if(!proposition.hidden){
+    const pas=Math.ceil(corpusSft.fenetres/batchPropose);
+    proposition.textContent='Prévoir un passage · batch '+batchPropose+' · '+n(pas)+' pas';
+    proposition.onclick=()=>{
+      form.elements.batch.value=batchPropose;form.elements.pas.value=pas;
+      $('pas-sft-passage').value='1';estimer();
+    };
+  }
+  const sourcePlan=c.recits!=null?'Récits B · fichiers locaux · '+c.recits+' % de scènes construites':donnees||'Aucune source sélectionnée';
+  const resume=c.reprise_pages&&c.stockage!=='standard'?'[INT4] '+c.reprise_pages:base?nomCourt(base):c.mode==='nouveau'?'Poids neufs':'Base à choisir';
+  const lignes=items=>'<dl class="stats">'+items.map(([t,d])=>'<div><dt>'+esc(t)+'</dt><dd>'+esc(d)+'</dd></div>').join('')+'</dl>';
+  const graphe=profils.map((p,i)=>'<span title="Étage '+i+' · '+p.couches+' couches" style="flex:'+p.couches+'">'+(profils.length<=8?'E'+i:'')+'</span>').join('');
+  htmlSiChange($('vue-plan'),'<p class="hint">'+esc(resume)+'</p><div class="schema-etages" aria-hidden="true">'+graphe+'</div><p class="hint">'+n(c.layers)+' couches · '+n(c.etages)+' étages · '+n(c.contexte)+' tokens de contexte</p>'+
+    lignes([['Paramètres',n(params/1e6)+' M'],['Actifs par token',n(actifs/1e6)+' M'],['Volume estimé',budget],['Mémoire GPU',c.device==='cpu'?'CPU':gio(vram)]])+
+    '<p class="hint">Les poids actifs indiquent le calcul par token. La réussite sur une tâche se mesure sur des exemples inédits.</p>');
+  const supervision=!adaptation?'Le pré-entraînement apprend à prédire la suite du texte.':corpusSft?.exemples!=null?
+    'Format conversationnel reconnu. La perte porte sur les réponses de l’assistant et la fin des échanges.':corpusSft?
+    'Texte brut détecté. La perte porte sur tout le texte. Pour travailler les consignes, fournis des échanges Human / Assistant.':
+    'Le SFT adapte les poids de la base aux réponses montrées. Le masquage des consignes dépend du format réel du corpus.';
+  const lecture=c.geler_llm?'Seul le projecteur visuel apprend. Le modèle de langue reste gelé.':supervision;
+  const aligne=objectifs.has('raisonnement')&&adaptation;
+  const attendu=c.geler_llm?'Vérifie la compréhension d’images sur des exemples absents du corpus.':
+    corpusSft?.profil==='fr-code-raisonnement'?'Exercices de dialogue court, de Python simple et de raisonnement. Évalue les trois domaines séparément.':
+    corpusSft?.profil==='fr-texte-raisonnement'?'Ce mélange travaille le dialogue en français, les horaires, les stocks et les relations d’ordre.':
+    corpusSft?.profil==='fr-raisonnement'?
+    'Le corpus entraîne trois tâches précises en français, les stocks, les horaires et les relations d’ordre. Il ne couvre ni les preuves générales ni les dialogues longs.':
+    corpusSft?.profil==='fr-texte'?'Les échanges courts en français ciblent les réponses brèves. Teste les relances séparément.':
+    corpusSft?.profil==='fr-code'?'Le corpus mélange instructions françaises et code. Vérifie les deux domaines après adaptation.':
+    corpusSft?.profil==='fr-court'?'Ce corpus privilégie des échanges courts et des fonctions Python simples.':
+    adaptation?'Examine quelques réponses du corpus pour vérifier que leur style et leur contenu correspondent au but choisi.':g.socle;
+  htmlSiChange($('conseil-corpus'),'<b>'+g.titre+'</b><p>'+esc(lecture)+'</p><p>'+esc(adaptation?g.sft:g.socle)+'</p>'+
+    (aligne?'<details><summary>Exemple et contrôle de généralisation</summary><p>Une séance commence à 9 h 45 et dure 35 minutes. Fin à 10 h 20. Vérifie ensuite le problème inverse en donnant l’heure de fin et la durée. Le profil local entraîne trois familles simples et ne démontre pas un raisonnement général.</p></details>':''));
+  const passages=corpusSft?.fenetres?c.pas*c.batch/corpusSft.fenetres:null;
+  const cible=corpusSft?.tokens_supervises;
+  const mesure=cible!=null?n(cible)+' tokens de réponse et de fin sur '+n(corpusSft.tokens)+' par passage ('+n(100*cible/corpusSft.tokens)+' %).':'';
+  const volume=c.paliers?n(c.pas)+' pas calculés pour '+n(c.paliers.length)+' palier(s). Le batch affiché est celui du dernier palier. Modifie le nombre de parcours dans Modèle.':echec?echec+' Vérifie le tokenizer et la longueur des consignes.':etatMesure?.encours?'Analyse du corpus en cours…':passages!=null?n(passages)+' passage(s) estimé(s)'+(cycle?' par étage':'')+'. '+mesure:adaptation?'Analyse le corpus local pour estimer les passages et contrôler la troncature.':!$('budget-flux').hidden?$('origine-volume').dataset.resume+' L’arrêt dépend du nombre de pas.':'Le volume dépend du batch, du contexte, du remplissage et des pas.';
+  const barre=cible==null?'':'<div class="meter"><div style="width:'+100*cible/corpusSft.tokens+'%"></div></div><small class="hint">En vert, les tokens supervisés. Le reste fournit le contexte.</small>';
+  htmlSiChange($('budget-guide'),'<b>'+budget+'</b><p>'+esc(volume)+'</p>'+barre+'<p>'+esc(c.paliers?'Les mesures de rappel apparaissent dans le journal après chaque palier si la sonde est activée.':adaptation?'Compare la validation et les réponses après un premier passage. Si la qualité baisse, garde le meilleur checkpoint et vérifie les exemples.':'Surveille les bits par octet (BPB) sur une validation fixe. Une baisse indique une meilleure prédiction du texte.')+'</p>');
+  if(pagePlan!==4)return;
+  texteSiChange($('bilan-automatismes'),(c.stockage!=='standard'?$('impact-int4').textContent+' '+(c.stockage==='ram'?'Sauvegarde toutes les '+n(c.sauvegarde_minutes)+' min en fin de paquet, puis à l’arrêt. ':'Sauvegarde après chaque paquet. '):cycle?'Consolidation · '+$('impact-consolidation').textContent+' ':'')+'Contrôleur · '+$('impact-controleur').textContent);
+  const manques=[];
+  if(!donnees.trim())manques.push('Choisis une source à l’étape Données.');
+  if(c.mode!=='nouveau'&&!base)manques.push('Choisis une base à l’étape Modèle.');
+  if(cycleSft&&inconnu)manques.push('Analyse le corpus à l’étape Budget pour calculer les pas du cycle SFT.');
+  if(corpusSft?.tronques)manques.push(n(corpusSft.tronques)+' échanges tronqués. Vérifie que la réponse finale est conservée.');
+  if(corpusSft?.ignorees)manques.push(n(corpusSft.ignorees)+' exemples ou fenêtres ignorés au comptage.');
+  if(passages>2)manques.push('Ce budget répète beaucoup les mêmes données. Compare un passage plus court et surveille les réponses mémorisées.');
+  if(corpusSft&&corpusSft.exemples==null)manques.push('Le texte brut entraîne aussi les consignes. Vérifie le format avant de lancer un SFT conversationnel.');
+  if(adaptation&&!corpusSft)manques.push('La proportion de réponses supervisées reste inconnue.');
+  if(aligne&&!corpusSft?.profil?.endsWith('-raisonnement'))manques.push('Contrôle la présence de problèmes, de solutions correctes et de variantes inédites dans le corpus choisi.');
+  if(objectifs.has('python')&&!(adaptation?/fr-(code|court)/.test(corpusSft?.profil||''):/python|codeparrot/i.test(donnees)))
+    manques.push('Vérifie que la source retenue contient des exemples Python.');
+  if(objectifs.size>1&&adaptation&&corpusSft?.profil==='fr-raisonnement')
+    manques.push('Ce corpus ne contient que des problèmes. Utilise le profil combiné pour travailler aussi les autres compétences.');
+  if(objectifs.has('raisonnement')&&!adaptation&&!/gsm8k|openmathinstruct/i.test(donnees))manques.push('Vérifie que la source contient des problèmes résolus. Le choix de l’objectif seul ne modifie pas les données.');
+  const scores=mesuresPlan?.find(m=>m.id===base?.id)?.profils?.complet?.domaines;
+  const domaines=g.domaines;
+  const reference=!base?'Enregistre une première mesure dès le premier checkpoint.':!mesuresPlan?'Recherche des audits…':scores?
+    domaines.map(d=>d+' · '+n(scores[d]?.score)+' / 100').join(' · ')+' sur la base, protocole complet.':'Aucun score complet disponible pour cette version de la base.';
+  $('audit-plan').hidden=!base;
+  $('audit-plan').onclick=()=>{
+    auditVue.domaine=g.domaines[0];$('audit-profil').value='complet';
+    if($('models').value!==base.id){$('models').value=base.id;$('models').onchange();}
+    auditVue.modele=null;
+  };
+  htmlSiChange($('bilan-plan'),'<div class="guide"><b>'+g.titre+'</b><p>'+esc(lecture)+'</p><p>'+esc(attendu)+'</p></div>'+
+    lignes([['Stratégie',strategie],...efficacite.lignes(c),...(c.experience?[['Expérience',c.experience+' · 1 832 lots figés · 128 fenêtres de validation']]:[]),['Correction',c.profondeur===1?'Locale':c.profondeur===0?'Globale':'Groupes de '+c.profondeur+(c.rotation?' · décalés':'')],['Base',resume],['Exécution',placement?(placement.mode==='pagine'?'Global paginé · un étage à la fois':'Global résident · tous les étages'):c.stockage!=='standard'?'Un étage après l’autre par paquet':$('etage-actif').selectedOptions[0]?.textContent],['Accélération GPU',$('kernel-mode').selectedOptions[0].textContent+(c.kernels.ordonnanceur?' · préchargement adaptatif':'')],['Stockage',c.stockage==='standard'?'Standard':$('stockage').selectedOptions[0].textContent+' · '+(c.reprise_pages||'nouveau')],['Optimiseur',c.stockage!=='standard'?'Lion INT4 + AdamW':form.elements.moteur.selectedOptions[0].textContent+(c.adam8bit?' · AdamW 8 bits':'')],['Attention',$('bilan-long').textContent],['Fenêtres par étage',c.attention_config.fenetres?.join(' / ')||'Complète'],['Pages distantes',c.attention_config.distantes?.join(' / ')||'Aucune'],['Source',sourcePlan],...(c.collectif?[['Arbitre',(c.collectif.contextuel?'Statistique + contextuel D'+c.collectif.dimension+' · ':'Statistique · ')+c.collectif.k+' candidats · '+(c.collectif.memoire?'mémoire active':'vote sans retour')+(c.collectif.continu?' · continu sur '+c.device+' · '+n(c.collectif.positions)+' positions/pas':' · calibration CPU tous les 500 pas et à la fin')]]:[]),...(c.atelier_corpus?[['Fenêtres',c.atelier_corpus.packing?'Textes regroupés · EOS':'Un seul document par fenêtre'],['Répartition',c.atelier_corpus.unite+' · '+Object.keys(c.atelier_corpus.etages).length+' recettes spécifiques'],['Langue',c.atelier_corpus.langue]]:[]),['Graine aléatoire',String(c.seed)],['Batch',n(c.batch)],['Pas'+(cycle?' par étage':''),inconnu?'À calculer':n(c.pas)],['Volume estimé',budget],...(cycle? [['Lecture du corpus',inconnu?'À calculer':n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' tokens']]:[]),['Durée estimée',inconnu?'À calculer':duree],['Hypothèse de débit',c.stockage!=='standard'&&!(+$('reference').value>0)?'À mesurer sur ce volume':debitPrevisionnel(comparaisonPretrain(c,actifs)?.reference).origine],['Coût estimé',inconnu?'À calculer':prix]])+
+    '<h3>Points à vérifier</h3><p>'+esc(volume)+'</p><ul class="warnings">'+[...new Set([...manques,...alertes])].map(a=>'<li>'+esc(a)+'</li>').join('')+'</ul>'+
+    '<h3>Comment mesurer le résultat ?</h3><p>'+esc(reference)+'</p><p>'+esc(g.test)+'</p><p class="hint">Compare la base et le modèle obtenu avec le même audit complet, puis vérifie aussi le français et le suivi des consignes. L’audit ne contient que cinq tâches par domaine, répétées avec trois graines.</p>');
+}
+
+const assistantGuide=creerAssistantGuide();
+navigation();source('hf');actualiserEtagesActifs();choisirBut();allerEtape(0,false);
+api('contexte').then(c=>{
+  contexteHote=c;planChat();
+  if(!c.melange_v2){
+    $('graine-generation').disabled=true;
+    $('graine-generation').value=123;
+    $('graine-explication').textContent='Ce serveur utilise la graine fixe 123. Redémarre le Studio après le run pour débloquer le tirage aléatoire.';
+    $('corpus-legacy-server').hidden=false;
+    $('corpus-recycle').disabled=true;
+  }
+  afficherContexteMachine();
+}).catch(message);
+Promise.all([chargerProfils().then(p=>{presets=p;filtrerPresets();estimer();
+  const profil=new URLSearchParams(location.search).get('profil');
+  if(profil&&(!location.hash||location.hash==='#train')&&[...choixPreset.options].some(o=>o.value===profil)){
+    choixPreset.value=profil;
+    actualiserFichePreset();
+    allerEtape(1);
+  }
+}),poll()]).catch(message);
+setInterval(poll,2000);
+
+action('abc-generer',async()=>{
+  const zone=$('abc-resultat'),prompt=$('abc-texte').value.trim(),seed=+$('abc-seed').value;
+  const liste=await api('modeles'),ref=liste.find(m=>m.id===$('models').value);
+  if(!prompt||ref?.gradient?.pas!==1832||!ref.gradient.experience)throw Error('Sélectionne un essai A, B ou C terminé et saisis une amorce.');
+  const memes=m=>m.gradient?.pas===1832&&m.gradient.sha===ref.gradient.sha&&m.gradient.validation===ref.gradient.validation&&
+    m.empreintes?.train===ref.empreintes.train&&m.empreintes?.validation===ref.empreintes.validation;
+  const choix=['A','B','C'].map(id=>ref.gradient.experience===id?ref:liste.find(m=>m.gradient?.experience===id&&memes(m)));
+  if(!choix.every(Boolean))throw Error('Il faut les trois expériences terminées avec les mêmes empreintes de données.');
+  for(let i=2;i>0;i--){const j=Math.floor(Math.random()*(i+1));[choix[i],choix[j]]=[choix[j],choix[i]];}
+  const textes=[];
+  for(const m of choix){
+    zone.textContent='Génération sur CPU · '+(textes.length+1)+' / 3';
+    const r=await api('generation',{modele:m.id,prompt,brut:true,appareil:'cpu',temperature:.8,top_p:.9,repetition_penalty:1.1,maximum:250,graine_generation:seed});
+    textes.push(r.texte);
+  }
+  zone.innerHTML='<p>'+esc(prompt)+' · graine '+seed+'</p>'+textes.map((t,i)=>{
+    const mots=t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    const suites=mots.slice(3).map((_,k)=>mots.slice(k,k+4).join(' '));
+    const rep=suites.length?n(100*(1-new Set(suites).size/suites.length))+' %':'—';
+    return '<fieldset><legend>Suite '+(i+1)+'</legend><p style="white-space:pre-wrap">'+esc(t||'Fin immédiate')+'</p><small>Groupes de quatre mots répétés · '+rep+'</small>'+
+      ['Personnages cohérents','Objets et lieu préservés','Intention respectée','Pas de boucle'].map(x=>'<label class="check"><input type="checkbox"> '+x+'</label>').join('')+'</fieldset>';
+  }).join('')+'<button type="button" id="abc-voir">Révéler les modèles</button>';
+  $('abc-voir').onclick=()=>{
+    zone.querySelectorAll('fieldset').forEach((el,i)=>{
+      el.querySelector('legend').textContent=nomCourt(choix[i])+' · '+el.querySelectorAll('input:checked').length+'/4';
+      el.querySelectorAll('input').forEach(c=>c.disabled=true);
+    });
+    $('abc-voir').hidden=true;
+  };
+});
+
+installerSondesDomaines('live');
+installerSondesDomaines('banc');

@@ -1,0 +1,15 @@
+# Python 3.14.4 · CUDA PyTorch 13.2
+torch==2.15.0
+tokenizers==0.23.3
+datasets==5.2.0
+fastapi==0.167.0
+uvicorn==0.56.0
+numpy==2.5.5
+pydantic==2.14.4
+requests==2.34.2
+transformers==5.27.1
+safetensors==0.8.0
+matplotlib==3.11.2
+triton==3.9.0
+huggingface_hub==2.7.0
+bitsandbytes==0.51.0
