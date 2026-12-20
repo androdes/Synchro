@@ -322,6 +322,16 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--repo` | default=`DEPOT_DEFAUT` | Dépôt Hugging Face du classifieur qualité |
 | `--json` | action=`store_true` | Une ligne JSON sur la sortie standard |
 
+### `python windows_studio.py`
+
+| Argument | Déclaration | Aide |
+|---|---|---|
+| `--device` | choices=`['auto', 'cpu', 'cuda']` · default=`auto` |  |
+| `--install-only` | action=`store_true` |  |
+| `--update` | action=`store_true` |  |
+| `--no-browser` | action=`store_true` |  |
+| `--port` | type=`int` · default=`7861` |  |
+
 ### `python worker.py`
 
 | Argument | Déclaration | Aide |
@@ -1063,7 +1073,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[efficacite.py](efficacite.py)** Options du pré-entraînement texte. Aucune connexion par défaut.
   - `Options`, `verifier`, `preparer`, `empreinte`, `Strategie`, `creer`
 - **[entrainement.py](entrainement.py)** Boucle d'entraînement sur N étages (en VRAM ou séquentiel RAM <-> VRAM).
-  - `pic_consolidation`, `plan_consolidation`, `entrainer_paquet_phase`, `entrainer`, `entrainer_cycle_etages`, `entrainer_cycle_sft`, `preparer_et_entrainer`
+  - `protection_sft`, `suivre_sft`, `pic_consolidation`, `plan_consolidation`, `entrainer_paquet_phase`, `entrainer`, `entrainer_cycle_etages`, `entrainer_cycle_sft`, `preparer_et_entrainer`
 - **[evaluation.py](evaluation.py)** Génération de texte avec KV-cache, lecture des métriques et tracé des courbes.
   - `mode_modele`, `runs_essais`, `fiche_modele`, `lire_resultats`, `tracer_courbes`, `charger_inference`, `charger`, `continuer`, `repondre_conversation`, `choisir_modele`, `chat_terminal`
 - **[evaluer_genesis.py](evaluer_genesis.py)** Évaluation fixe de la sortie complète, indépendante du routage de sortie du Studio.
@@ -1161,5 +1171,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `entropie`, `supervision`, `entropie_supervisee`, `synchroniser`, `observer_charge`, `compter_routes`, `pourcentages_charges`, `valider`, `valider_phase`, `bilan_validation`, `valider_distant`
 - **[vision.py](vision.py)** Extraction des patchs SigLIP et préparation du marqueur image.
   - `projecteur`, `charger_encodeur`, `extraire_patchs`, `preparer_prompt_image`
+- **[windows_studio.py](windows_studio.py)** Install and start Studio on Windows without Bash or PowerShell scripts.
+  - `main`
 - **[worker.py](worker.py)** Worker HTTP d'un étage Syncro, avec loss locale et relais optionnel.
   - `Worker`, `main`

@@ -28,6 +28,18 @@ Lion. Le contrôleur de sortie combine les distributions de tous les étages.
 
 ## Installation
 
+### Windows 10 et 11 · x64 natif
+
+1. Installe [Python 3.12 pour Windows](https://www.python.org/downloads/windows/) avec le lanceur Python. La version 3.11 convient aussi.
+2. Choisis **Code → Download ZIP**, décompresse dans un dossier court et accessible en écriture comme `C:\Synchro`, puis double-clique sur **Synchro.cmd**.
+3. Laisse la console ouverte. Le Studio s’ouvre dans le navigateur dès qu’il est prêt. Réutilise le même fichier au prochain démarrage.
+
+Le premier lancement installe les dépendances dans un environnement local. Le lanceur choisit CUDA 12.6 si `nvidia-smi` est présent, sinon le CPU. Dans PowerShell, force le CPU avec `.\Synchro.cmd --device cpu` ou passe au GPU avec `.\Synchro.cmd --device cuda` après mise à jour des pilotes NVIDIA. Le choix reste enregistré. Utilise `--update` pour réinstaller les dépendances et `--port 7865` si le port est occupé.
+
+Demande un **arrêt propre** dans le Studio et attends la sauvegarde avant de fermer la console. Dans les exemples de commandes, utilise `.\venv\Scripts\python.exe`. Les tests Windows automatisés utilisent le CPU. Les performances NVIDIA, les kernels Triton facultatifs et les moteurs externes demandent des vérifications séparées.
+
+### Linux
+
 Télécharge et décompresse le dépôt, puis ouvre un terminal à sa racine.
 
 ```bash

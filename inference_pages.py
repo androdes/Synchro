@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from pickle import UnpicklingError
 
+import os
 import torch
 from tokenizers import Tokenizer
 from torch import nn
@@ -101,7 +102,7 @@ def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper):
     def ouvrir(nom):
         path = fichier(dossier, f"page-{generation}-{nom}.pt")
         # Les pages restent adossées aux fichiers. Aucun moment Lion/AdamW n'est copié.
-        return torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+        return torch.load(path, weights_only=True, map_location="cpu", mmap=os.name != "nt")
 
     def installer(modules, poids):
         modules.load_state_dict(poids, strict=True, assign=True)

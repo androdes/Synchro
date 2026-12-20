@@ -24,6 +24,18 @@ What happens if you give a language model one more layer of thinking? In Synchro
 
 ## Get started
 
+### Windows 10 and 11 · native x64
+
+1. Install [Python 3.12 for Windows](https://www.python.org/downloads/windows/) with the Python launcher. Python 3.11 also works.
+2. Choose **Code → Download ZIP**, extract the folder to a short writable path such as `C:\Synchro` and double-click **Synchro.cmd**.
+3. Leave the console open. Studio opens in your browser when ready. Double-click the same file next time.
+
+The first run installs dependencies in a local virtual environment. The launcher selects NVIDIA CUDA 12.6 when it finds `nvidia-smi`, otherwise CPU. In PowerShell, use `.\Synchro.cmd --device cpu` for CPU or `.\Synchro.cmd --device cuda` after updating NVIDIA drivers. The choice is saved. Use `--update` to reinstall dependencies or `--port 7865` if the default port is busy.
+
+Use **Stop** in Studio and wait for the checkpoint before closing the console. For CLI examples use `.\venv\Scripts\python.exe`. The Windows CI exercises CPU paths. NVIDIA performance, optional Triton kernels and custom runtimes need separate hardware checks.
+
+### Linux
+
 On Linux, install **Python 3.11 or newer** and Bash. Download this repository using **Code → Download ZIP** and extract it, or clone it with Git. Open a terminal in the project folder and run
 
 ```bash

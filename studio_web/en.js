@@ -3339,5 +3339,6 @@ window.synEnglish = {
   "SFT · réponses supervisées": "SFT · supervised answers",
   "Adaptation sur texte brut": "Fine-tuning on plain text",
   "SFT · format à vérifier": "SFT · check data format",
-  "Compare la validation et les réponses sur des questions inédites. Vérifie les relances avec et sans historique.": "Compare validation and answers to unseen questions. Test follow-ups with and without chat history."
+  "Compare la validation et les réponses sur des questions inédites. Vérifie les relances avec et sans historique.": "Compare validation and answers to unseen questions. Test follow-ups with and without chat history.",
+  "En SFT masqué local sur tous les étages, les meilleurs poids sont conservés dans meilleur.pt. Trois validations consécutives sans baisse du BPB arrêtent ce SFT. Le dernier checkpoint garde l’optimiseur pour la reprise. Le pré-entraînement reste libre de continuer.": "Local masked SFT across all stages saves the best weights to meilleur.pt. Three consecutive checks without lower validation BPB stop this SFT run. The latest checkpoint keeps the optimizer for resuming. Pretraining is unaffected."
 };

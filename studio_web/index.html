@@ -853,6 +853,7 @@
                 <h3>Optimisation</h3><div id="optimisation" class="fields"></div>
                 <details id="aide-pas-sft" class="aide-pas" hidden>
                   <summary>Budget SFT · passages et validation</summary>
+                  <p class="hint" id="sft-garde" hidden>En SFT masqué local sur tous les étages, les meilleurs poids sont conservés dans meilleur.pt. Trois validations consécutives sans baisse du BPB arrêtent ce SFT. Le dernier checkpoint garde l’optimiseur pour la reprise. Le pré-entraînement reste libre de continuer.</p>
                   <div id="sft-auto-zone">
                     <label class="check"><input type="checkbox" id="sft-auto" checked> Calculer les pas et la fréquence de validation à partir du corpus</label>
                     <p class="hint">Commence par un passage. Chaque pas traite un batch de fenêtres, chacune pouvant regrouper plusieurs échanges. Décoche pour régler les pas et la validation manuellement.</p>

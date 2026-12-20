@@ -56,7 +56,7 @@ class Worker:
         self.opt = adamw(self.params, self.device, self.args.adam8bit or p.get("adam8bit", False))
         etat = p
         if "reprise" in p:
-            etat = torch.load(self.chemin_eclat(p["reprise"]), map_location="cpu", weights_only=True, mmap=True)
+            etat = torch.load(self.chemin_eclat(p["reprise"]), map_location="cpu", weights_only=True, mmap=os.name != "nt")
             if (etat["etage"], etat["step"]) != (self.args.etage, p["step"]):
                 raise ValueError("Éclat de reprise désynchronisé.")
         if "bloc" in etat:
@@ -245,7 +245,7 @@ def main():
                     donnees = decoder(self.rfile.read(taille))
                     if self.path == "/eclat":
                         etat = torch.load(worker.chemin_eclat(donnees), map_location="cpu",
-                                          weights_only=True, mmap=True)
+                                          weights_only=True, mmap=os.name != "nt")
                         with TemporaryFile(dir=worker.args.out) as flux:
                             torch.save({k: etat[k] for k in ("etage", "step", "bloc", "norme")}, flux)
                             self.entetes(flux.tell())

@@ -4,6 +4,7 @@ import json
 import math
 from uuid import uuid4
 
+import os
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -374,7 +375,7 @@ def calibrer(f, mode, options, texte=None, blocs=None, progression=lambda msg: N
             if mode != "int4"
             else f.parent / f"page-{json.loads(f.read_text())['generation']}-token.pt"
         )
-        etat = torch.load(fichier, map_location="cpu", weights_only=True, mmap=True)[
+        etat = torch.load(fichier, map_location="cpu", weights_only=True, mmap=os.name != "nt")[
             "jury_continu"
         ]
     cache = None

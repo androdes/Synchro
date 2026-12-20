@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from time import perf_counter
 from pathlib import Path
+import os
 import torch
 
 from config import champs_largeurs, CHAMPS_LARGEURS
@@ -206,6 +207,11 @@ def tenseurs_etat(objet, vus):
 
 def ecrire_checkpoint(dossier, mode, checkpoint, result):
     debut = perf_counter()
+    historique = checkpoint.get("history") or []
+    suivi = historique[-1].get("suivi_sft") if historique else None
+    if checkpoint.get("sft_masque") and suivi and suivi["pas"] == checkpoint["step"]:
+        meilleur = {k:v for k,v in checkpoint.items() if k not in ("opt_state", "optimiseurs_cycle", "jury_continu")}
+        ecrire_atomique(dossier / "meilleur.pt", meilleur)
     ecrire_atomique(dossier / f"{mode}.pt", checkpoint)
     ecrire_atomique(dossier / f"{mode}.json", result, json_format=True)
     from suivi_collectif import publier_checkpoint
@@ -310,7 +316,7 @@ def metadata(dossier, mode):
     chemin = chemin_checkpoint(dossier, mode)
     if chemin.suffix == ".json":
         return lire_manifest(chemin)
-    return torch.load(chemin, map_location="cpu", weights_only=True, mmap=True)
+    return torch.load(chemin, map_location="cpu", weights_only=True, mmap=os.name != "nt")
 
 
 def ecrire_atomique(chemin, contenu, *, json_format=False):
@@ -348,7 +354,7 @@ def lire_eclat(manifest, info, i, temporaire):
         from transport_etages import telecharger_eclat
         chemin = temporaire / f"distant_{i}.pt"
         telecharger_eclat(info["url"], info, chemin)
-    eclat = torch.load(chemin, map_location="cpu", weights_only=True, mmap=True)
+    eclat = torch.load(chemin, map_location="cpu", weights_only=True, mmap=os.name != "nt")
     if (eclat["etage"], eclat["step"]) != (i, info["step"]):
         raise ValueError(f"Éclat {i} désynchronisé.")
     return eclat

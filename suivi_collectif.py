@@ -98,13 +98,17 @@ def suivre(dossier, pid, identifiant, depart):
     options = json.loads(f.with_suffix(".json").read_text())["recette_run"]["collectif"]
     fait = None
     while True:
-        actif = Path(f"/proc/{pid}").exists()
+        if os.name == "nt":
+            import psutil
+            actif = psutil.pid_exists(pid)
+        else:
+            actif = Path(f"/proc/{pid}").exists()
         source = depart or f
         try:
             rev = revision(source)
             if rev != fait:
                 meta = torch.load(
-                    source, map_location="cpu", weights_only=True, mmap=True
+                    source, map_location="cpu", weights_only=True, mmap=os.name != "nt"
                 )
                 pas = meta["step"]
                 del meta

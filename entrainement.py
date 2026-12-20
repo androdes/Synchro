@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from uuid import uuid4
+import os
 import torch
 
 from config import champs_largeurs
@@ -30,6 +31,26 @@ from sauvegarde import (
     greffe_vision, metadata, metadata_finetune, metriques, sauver_eclate, sauver_run,
 )
 from validation import entropie_supervisee, supervision, synchroniser, valider, valider_distant
+
+def protection_sft(args, phase):
+    """Uniquement une adaptation conversationnelle locale, jamais un pré-entraînement."""
+    return bool(getattr(args, "sft_masque", False)
+                and (getattr(args, "finetune", None) or getattr(args, "resume_sft", False))
+                and phase == -1 and not getattr(args, "worker", None)
+                and not getattr(args, "vision", False) and not getattr(args, "cycle_sft_passages", None)
+                and not getattr(args, "efficacite", None))
+
+
+def suivre_sft(row, precedent):
+    score = row["validation_bpb"]
+    if not math.isfinite(score):
+        raise ValueError("Validation SFT non finie, vérifie le taux d’apprentissage.")
+    avant = precedent.get("suivi_sft") if precedent.get("empreintes", {}).get("validation") == row["empreintes"]["validation"] else None
+    if not avant or score < avant["bpb"]:
+        return dict(bpb=score, pas=row["step"], sans_gain=0, arret=False)
+    attente = avant["sans_gain"] + 1
+    return dict(bpb=avant["bpb"], pas=avant["pas"], sans_gain=attente, arret=attente >= 3)
+
 
 def _lr(step, total_steps, lr_base):
     return lr_base * min(step / 100, 1.0) * (0.25 + 0.75 * (1 + math.cos(math.pi * step / total_steps)) / 2)
@@ -264,7 +285,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
         if reprise.get("format"):
             racine = chemin_checkpoint(args.resume, mode).parent
             eclat = torch.load(racine / reprise["eclats"][0]["path"], map_location="cpu",
-                               weights_only=True, mmap=True)
+                               weights_only=True, mmap=os.name != "nt")
             if (eclat["etage"], eclat["step"]) != (0, reprise["step"]):
                 raise ValueError("Éclat maître désynchronisé.")
             charger_token_reprise(model, eclat["token"]["weight"])
@@ -440,6 +461,8 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                                      decharger=offload or phase >= 0, opt=opt)
         return pool_controleur.submit(sortie.calibrer, observations, octets_sonde, model.nb_etages)
 
+    surveiller = protection_sft(args, phase)
+
     def relever(step):
         nonlocal lots_routage, controleur
         try:
@@ -503,6 +526,8 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
             row["controleur"] = controleur["bilan"]
         if sft_masque:
             row.update(sft_masque=True, validation_tokens_assistant=nb_tokens_val)
+        if surveiller and step > 0:
+            row["suivi_sft"] = suivre_sft(row, histoire[-1] if histoire else {})
         histoire.append(row)
         print(mode, json.dumps(row), flush=True)
         sommes_routage.zero_()
@@ -753,6 +778,10 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                     temps += time.perf_counter() - debut
                     relever(step)
                     sauvegarder_etape(step)
+                    if surveiller and histoire[-1]["suivi_sft"]["arret"]:
+                        print(f"Arrêt SFT au pas {step} après trois validations sans amélioration. "
+                              f"Meilleurs poids au pas {histoire[-1]['suivi_sft']['pas']} dans meilleur.pt.", flush=True)
+                        break
                     if cible_tokens and tokens >= cible_tokens:
                         print(f"Objectif atteint · {tokens} tokens au pas {step}.", flush=True)
                         break
@@ -974,6 +1003,15 @@ def preparer_et_entrainer(args):
     from collectif import finaliser
     from evaluation import lire_resultats, tracer_courbes
     arret = threading.Event()
+    if os.name == "nt" and os.getenv("SYNCRO_DIRECT"):
+        # TerminateProcess ne permet pas de terminer une sauvegarde en cours.
+        stop = Path(os.environ["SYNCRO_DIRECT"]).with_suffix(".stop")
+        def attendre_arret():
+            while not arret.wait(.25):
+                if stop.exists():
+                    arret.set()
+                    return
+        threading.Thread(target=attendre_arret, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: arret.set())
     signal.signal(signal.SIGINT, lambda *_: arret.set())
     if getattr(args,"collectif",None):

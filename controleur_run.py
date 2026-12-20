@@ -23,14 +23,14 @@ def enregistrer_token_hf(token):
         temporaire = Path(fichier.name)
         try:
             fichier.write(token.encode("ascii"))
-            fichier.flush()
+            fichier.close()
             temporaire.replace(chemin)
         finally:
             temporaire.unlink(missing_ok=True)
 
 
 def environnement_run(direct=None):
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     if direct is not None:
         env["SYNCRO_DIRECT"] = str(direct.resolve())
     try:
@@ -68,7 +68,10 @@ class ControleurRun:
                 return False
             if not run["stop"]:
                 try:
-                    run["process"].terminate()
+                    if os.name == "nt":
+                        run["fichier_direct"].with_suffix(".stop").touch()
+                    else:
+                        run["process"].terminate()
                 except ProcessLookupError:
                     return False
                 run["stop"] = True
@@ -98,6 +101,7 @@ class ControleurRun:
                     direct = json.loads(run["fichier_direct"].read_text(encoding="utf-8"))
                 else:
                     run["fichier_direct"].unlink(missing_ok=True)
+                    run["fichier_direct"].with_suffix(".stop").unlink(missing_ok=True)
             except (OSError, ValueError):
                 pass
             return {k: v for k, v in run.items() if k not in ("process", "fichier_direct")} | {

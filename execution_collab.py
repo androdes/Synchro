@@ -2,6 +2,8 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -59,7 +61,10 @@ def projet_fabrique(dossier, params, gpu):
         (dossier/"moteurs").mkdir()
         for nom in ("qualite", "embeddings"):
             if (moteurs/nom).is_dir():
-                (dossier/"moteurs"/nom).symlink_to((moteurs/nom).resolve(), target_is_directory=True)
+                if os.name == "nt":
+                    shutil.copytree(moteurs/nom, dossier/"moteurs"/nom)
+                else:
+                    (dossier/"moteurs"/nom).symlink_to((moteurs/nom).resolve(), target_is_directory=True)
     return c
 
 

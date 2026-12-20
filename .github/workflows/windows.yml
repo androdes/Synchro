@@ -1,0 +1,24 @@
+name: Windows Studio
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      OMP_NUM_THREADS: '1'
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install using the Windows launcher
+        shell: cmd
+        run: call Synchro.cmd --device cpu --install-only
+      - name: Studio, checkpoints, SFT and INT4 on CPU
+        run: .\venv\Scripts\python.exe -m unittest -v test_windows test_protection_sft test_sondes_progressives test_execution_collab
+      - name: Browser logic
+        run: node --test test_budget_sft.cjs test_source_reprise.cjs test_competences.cjs

@@ -11,3 +11,4 @@ matplotlib>=3.9.0
 huggingface_hub>=0.27.0
 jsonschema>=4.20,<5
 pyarrow>=16
+psutil>=5.9; sys_platform == "win32"

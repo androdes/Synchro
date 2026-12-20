@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from itertools import islice
 from pathlib import Path
 
+import os
 import torch
 from torch import nn
 
@@ -121,7 +122,7 @@ class Atelier:
         from arbitre_continu import actif, Continu
         self.jury = None
         if actif(c.get("collectif")):
-            ancien=torch.load(self.chemin("token"),map_location="cpu",weights_only=True,mmap=True).get("jury_continu") if self.pas else None
+            ancien=torch.load(self.chemin("token"),map_location="cpu",weights_only=True,mmap=os.name != "nt").get("jury_continu") if self.pas else None
             self.jury=Continu(c["collectif"],c["width"],self.device,ancien)
         self.opt_token = None
         self.dernier_pas_sauve = self.pas

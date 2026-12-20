@@ -58,6 +58,11 @@ def champs_repartition(objet):
 
 def memoire_disponible(proc=Path("/proc"), cgroups=Path("/sys/fs/cgroup")):
     """Budget conservateur en octets, incluant la limite souple du conteneur et le cache facturé."""
+    import sys
+    if sys.platform == "win32" and proc == Path("/proc"):
+        import psutil
+        ram = psutil.virtual_memory()
+        return dict(total=ram.total, libre=ram.available, conteneur=False)
     try:
         champs = dict(l.split(":", 1) for l in (proc / "meminfo").read_text().splitlines())
         total, libre = (int(champs[n].split()[0])*1024 for n in ("MemTotal", "MemAvailable"))

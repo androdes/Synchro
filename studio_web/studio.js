@@ -1331,6 +1331,7 @@ function ajusterBudgetSft(c,cycle){
     },350);
   }
   const bilan=demande&&mesurePasSft.cle===cle&&mesurePasSft.bilan;
+  $('sft-garde').hidden=!(actif&&bilan?.exemples!=null&&!cycle&&c.etage_actif===-1&&!c.workers?.trim());
   const pas=bilan&&calculPasSft(c,bilan).pas;
   if(suivi&&pas&&pas<=Number(champs.pas.max)){
     ancienBudgetSft??={pas:c.pas,report:c.report};
@@ -2144,7 +2145,7 @@ function filtrerPresets(){
   const groupes=new Map();
   const principaux=['moe_3060_7b','fil_fr_60m','syncro1370_pre','fondamental','sft','contexte',new URLSearchParams(location.search).get('profil')];
   for(const id of Object.keys(presets)){
-    if(!mots.length&&!$('profils-tous').checked&&($('profils-tous').dataset.sft==='true'
+    if(!presets[id].profil_local&&!mots.length&&!$('profils-tous').checked&&($('profils-tous').dataset.sft==='true'
       ?presets[id].mode!=='finetune'&&id!=='sft':!principaux.includes(id)))continue;
     const [categorie,titre,objectif,note]=fichePreset(id);
     const fiche=texteRecherche([id,categorie,titre,objectif,note||''].join(' '));
@@ -2176,6 +2177,13 @@ $('preset-appliquer').onclick=async()=>{
     const valeurs={etage_actif:-1,lr_auto:true,...presets[id]};
     const remplissage=valeurs.remplissage ?? (['syncro420_pre','syncro160_pre'].includes(id)?100:null);
     if(remplissage!==null)$('fill').value=remplissage;
+    if(valeurs.profil_local){
+      if(!catalog.some(m=>m.id===valeurs.base))throw Error('Checkpoint introuvable dans le catalogue.');
+      if(dossierChoisi&&!confirm('Remplacer le corpus actif par les dialogues du profil SFT local ?'))return;
+      if(dossierChoisi)conserverDossier('');
+      $('sft-auto').checked=true;
+      $('pas-sft-passage').value='1';
+    }
     if(valeurs.base_preset)valeurs.base=baseCompatible(valeurs.base_preset);
     if(id==='sft'&&estSft(config())&&form.elements.base.value)valeurs.base=form.elements.base.value;
     if(valeurs.etage_actif>=0)valeurs.workers='';
