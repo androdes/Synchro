@@ -32,6 +32,43 @@ class Studio(unittest.TestCase):
             self.assertEqual(first["x"].sum().item(), 8)
             self.assertEqual(metadata(d, "avec")["x"].sum().item(), 0)
 
+    def test_stop_resume(self):
+        from controleur_run import ControleurRun
+        with tempfile.TemporaryDirectory(prefix="Données été ") as tmp:
+            d = Path(tmp)
+            for name in ("train", "validation"):
+                (d / (name + ".txt")).write_text("Bonjour le monde. Le soleil brille sur la rivière. " * 100, encoding="utf-8")
+            out = d / "Modèle test"
+            out.mkdir()
+            cmd = [sys.executable, "app.py", "entrainer", "--device", "cpu",
+                   "--data", str(d), "--out", str(out), "--modes", "avec", "--width", "64",
+                   "--layers", "2", "--etages", "2", "--experts", "0", "--top-k", "1",
+                   "--context", "64", "--batch-size", "2", "--vocab-size", "512", "--refresh", "2"]
+            control = ControleurRun()
+            control.demarrer(lambda: (cmd + ["--train-tokenizer", "--steps", "10000", "--report", "20"], out))
+            child = control._run["process"]
+            try:
+                for _ in range(600):
+                    state = control.etat()
+                    self.assertIsNone(state["code"], state["contenu"][-1200:])
+                    if state["nb_saves"]:
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail(state["contenu"][-1200:])
+                self.assertTrue(control.arreter())
+                self.assertEqual(child.wait(timeout=60), 0, control.etat()["contenu"][-1200:])
+                self.assertIn("ARRET", control.etat()["contenu"])
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+            first = metadata(out, "avec")["step"]
+            self.assertTrue(0 < first < 10000)
+            subprocess.run(cmd + ["--resume", str(out), "--steps", "2"], check=True, timeout=90)
+            self.assertEqual(metadata(out, "avec")["step"], first + 2)
+            self.assertFalse((out / "meilleur.pt").exists())
+
     def test_studio(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
