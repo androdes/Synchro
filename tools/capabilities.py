@@ -84,8 +84,6 @@ def profiles(tree, js):
                     template = expr(pattern)[2:-1]
                     names.update(template.replace("{" + n.target.elts[0].id + "}", str(k)) for k in keys)
     names.update(re.findall(r"\bliste\.(\w+)\s*=\s*\{", js))
-    if "liste['gradient_'+id]" in js:
-        names.update("gradient_" + key for key in re.findall(r"\['(\w+)',\d+,'[^']+'\]", js))
     names.update(re.findall(r"\bregler\(([A-Z_]+)\)", js))
     return sorted(names)
 
@@ -131,6 +129,13 @@ def generate(root=ROOT):
                 trees[path.relative_to(root).as_posix()] = ast.parse(path.read_text(encoding="utf-8"), str(path))
     controls = Controls()
     controls.feed((root/"studio_web/index.html").read_text(encoding="utf-8"))
+    # Controls created by the bilingual skills panels at runtime.
+    skills = (root/"studio_web/competences.js").read_text(encoding="utf-8")
+    for tag, key in re.findall(r'<(button|select) [^>]*?id="(skill-[a-z-]+)', skills):
+        if key=="skill-pick-":
+            controls.controls["audit"].update({key+str(i):tag for i in range(2)})
+        else:
+            controls.controls["run" if key=="skill-freq" else "chat"][key]=tag
     js = "\n".join(f.read_text(encoding="utf-8") for f in sorted((root/"studio_web").glob("*.js")))
     commands, routes, models, modules = [], [], [], []
     legacy = [k.value for n in trees["profils.py"].body if isinstance(n, ast.Assign)

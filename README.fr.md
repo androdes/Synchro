@@ -82,6 +82,10 @@ correctement avant de lancer un entraînement plus long.
 
 ---
 
+## Ton modèle garde-t-il le fil ?
+
+Dans le **Banc d’essai**, lance le parcours français. Un détail change et la bonne réponse s’inverse. Observe les erreurs corrigées ou introduites par les étages et les arbitres. **Évaluation** compare les résultats complets sur cinq axes. **Télémétrie** peut suivre les sauvegardes tous les 500 ou 2 000 pas tant que le Studio est ouvert. L’historique reste dans le navigateur. Teste aussi la génération libre. En cas de répétition, rejoue la question sans historique avec la même graine.
+
 ## Retrouver ou partager un corpus
 
 Dans la Fabrique, choisis une version enregistrée et vérifie les nombres de documents d’entraînement et de validation. Tu peux aussi importer un corpus Parquet Synchro avec son identifiant Hugging Face.

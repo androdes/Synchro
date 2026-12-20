@@ -228,12 +228,14 @@ function config(){
   if(o.profondeur===1)o.auxiliaire=0;
   if(o.profondeur<2||o.profondeur>=o.etages)o.rotation=false;
   if($("jury-auto").checked&&o.etages>=2&&!o.vision&&!o.workers.trim())o.collectif=jury.options();
-  if($('corpus-on').checked){
+  if(dossierChoisi)Object.assign(o,donneesChoisies());
+  else if(estSft(o)){o.recits=null;o.experience=null;}
+  else if($('corpus-on').checked){
     o.atelier_corpus=atelierCorpus.lire(o);
     if(o.hf_dataset)o.streaming=true;
   }
   if(o.recits!=null)o.hf_dataset=mixRecits(o.recits);
-  efficacite.lire(o);
+  if(!estSft(o))efficacite.lire(o);
   return o;
 }
 // A deliberate local selection takes precedence over a checkpoint recipe.
@@ -241,11 +243,27 @@ let dossierChoisi='';
 function conserverDossier(chemin){
   dossierChoisi=chemin.trim();
   $('corpus-choix').hidden=!dossierChoisi;
+  if(typeof pagePlan!=='undefined'&&pagePlan===2)$('titre-etape').textContent=dossierChoisi?'Données sélectionnées':'Définir les exemples à apprendre';
   $('corpus-chemin').textContent=dossierChoisi;
+  const parties=dossierChoisi.split(/[\\/]/).filter(Boolean);
+  $('corpus-nom-actif').textContent=parties.at(-3)==='pret'?parties.slice(-2).join(' · '):parties.at(-1)||'';
+  $('corpus-confirme').hidden=!dossierChoisi;
+  $('donnees-libres').hidden=!!dossierChoisi||recitsActifs;
+  afficherEffectifs();
+
   $('source').disabled=!!dossierChoisi;
   form.elements.data.readOnly=!!dossierChoisi;
   if(dossierChoisi)sessionStorage.setItem('synchro.corpus.local',dossierChoisi);
   else sessionStorage.removeItem('synchro.corpus.local');
+}
+let exportsConnus=[];
+function afficherEffectifs(){
+  const choix=exportsConnus.find(x=>x.chemin===dossierChoisi);
+  $('corpus-effectifs').hidden=!choix;
+  if(!choix)return;
+  $('corpus-nom-actif').textContent=choix.depot||choix.export.split('/').join(' · ');
+  $('corpus-ntrain').textContent=n(choix.documents.train);
+  $('corpus-nval').textContent=n(choix.documents.validation);
 }
 function donneesChoisies(){
   return {data:dossierChoisi,train_file:'',val_file:'',hf_dataset:'',hf_config:'',
@@ -258,18 +276,19 @@ function utiliserDossier(chemin){
 }
 function verifierDossier(c){
   if(dossierChoisi&&(c.data!==dossierChoisi||c.hf_dataset||c.train_file||c.val_file||
-      c.recits!=null||c.experience||c.cycle_memes_lots||c.cycle_sft_passages!=null||
-      c.vision||c.mode==='finetune'||c.reprise_pages||c.parcours_int4))
-    throw Error('La source ne correspond plus au corpus choisi. Vérifie les données ou déverrouille la source.');
+      c.recits!=null||c.experience||Object.keys(c.atelier_corpus?.etages||{}).length||c.cycle_memes_lots||c.cycle_sft_passages!=null||
+      c.vision||c.mode==='finetune'||(c.mode==='resume'&&estSft(c))||c.reprise_pages||c.parcours_int4))
+    throw Error('La source ne correspond plus au corpus choisi. Vérifie les données ou clique sur « Changer de source ».');
 }
-$('corpus-liberer').onclick=()=>{conserverDossier('');allerEtape(2);};
+$('corpus-liberer').onclick=()=>{conserverDossier('');if(estSft(config()))regler(sourceSftVide());allerEtape(2);};
 form.elements.data.addEventListener('change',()=>{
-  if($('source').value==='data'&&form.elements.mode.value!=='finetune'&&form.elements.data.value.trim()){
+  if($('source').value==='data'&&!estSft(config())&&form.elements.data.value.trim()){
     form.elements.data.value=form.elements.data.value.trim();
     conserverDossier(form.elements.data.value);
   }
 });
 function source(valeur) {
+  if(dossierChoisi)valeur='data';
   $('source').value=valeur;
   document.querySelectorAll('[data-source]').forEach(e=>e.hidden=e.dataset.source!==valeur);
 }
@@ -387,6 +406,7 @@ function quitterPages(){
   $('reprise-annuler').hidden=true;
 }
 function regler(values){
+  if(values.mode==='finetune'&&!values.data&&!values.train_file&&!values.hf_dataset)values={...sourceSftVide(),...values};
   if(dossierChoisi && (values.mode || 'hf_dataset' in values || 'data' in values || values.train_file)){
     values={...values,...donneesChoisies()};
   }
@@ -427,7 +447,7 @@ function regler(values){
     $('profil-etages').value=values.couches_etages||values.experts_etages||values.top_k_etages||dimensionsMoE.some(k=>values[k]?.length>1)?'personnalise':'uniforme';
     afficherEditeurEtages(values.couches_etages||values.experts_etages||values.top_k_etages||dimensionsMoE.some(k=>values[k]?.length>1)?values:null);
   }
-  if ('cycle_sft_passages' in values)$('pas-sft-passage').value=values.cycle_sft_passages;
+  if(values.mode||'cycle_sft_passages' in values)$('pas-sft-passage').value=values.cycle_sft_passages||1;
   if (values.hf_dataset) source('hf');
   else if (values.train_file&&!values.data) source('fichiers');
   else if ('data' in values) source('data');
@@ -1263,7 +1283,15 @@ $('profil-detail').onclick=()=>$('profil-dialog').showModal();
 
 let mesurePasSft = {cle:null, bilan:null, etat:''}, cleHypotheseSft, minuteurCycleSft;
 
+function sourceSftVide(){
+  recitsActifs=false;experienceGradient=null;
+  return {data:'',train_file:'',val_file:'',hf_dataset:'',streaming:false,atelier_corpus:null};
+}
+function estSft(c){
+  return c.mode==='finetune'||(c.mode==='resume'&&catalog.find(m=>m.id===c.base)?.type==='Fine-tuné');
+}
 function demandePasSft(c){
+  if(dossierChoisi)return null;
   if(!c.base||c.hf_dataset||c.vision||(!c.data&&!c.train_file))return null;
   return {base:c.base,mode:c.mode,data:c.data,train_file:c.train_file,val_file:c.val_file,
     text_field:c.text_field,contexte:c.contexte,extension:c.extension};
@@ -1278,6 +1306,53 @@ function calculPasSft(c, bilan){
   const pas=fenetres&&c.batch?Math.ceil(fenetres*fraction/c.batch):null;
   const tropCourt=pas!=null&&c.mode==='finetune'&&pas<=PAS_MONTEE_LR_SFT;
   return {fenetres,fraction,pas,tropCourt};
+}
+
+let ancienBudgetSft=null, cleBudgetSft='', minuteurSft;
+function ajusterBudgetSft(c,cycle){
+  const actif=estSft(c)&&!c.vision&&!c.parcours_int4;
+  const demande=actif&&demandePasSft(c),cle=JSON.stringify(demande);
+  const auto=$('sft-auto'), champs=form.elements;
+  if(cleBudgetSft!==cle){
+    auto.checked=true;cleBudgetSft=cle;
+    clearTimeout(minuteurSft);minuteurSft=null;
+  }
+  $('sft-auto-zone').hidden=!demande||cycle;
+  const suivi=!!demande&&!cycle&&auto.checked;
+  if(!demande&&ancienBudgetSft){
+    for(const k of ['pas','report'])if(c[k]===ancienBudgetSft.applique[k])
+      c[k]=champs[k].value=ancienBudgetSft[k];
+    ancienBudgetSft=null;
+  }
+  if(demande&&!cycle&&mesurePasSft.cle!==cle&&!minuteurSft){
+    minuteurSft=setTimeout(()=>{
+      minuteurSft=null;
+      if(cleBudgetSft===cle&&mesurePasSft.cle!==cle)$('pas-sft-analyser').click();
+    },350);
+  }
+  const bilan=demande&&mesurePasSft.cle===cle&&mesurePasSft.bilan;
+  const pas=bilan&&calculPasSft(c,bilan).pas;
+  if(suivi&&pas&&pas<=Number(champs.pas.max)){
+    ancienBudgetSft??={pas:c.pas,report:c.report};
+    c.pas=champs.pas.value=pas;
+    c.report=champs.report.value=Math.max(1,Math.min(50,Math.floor(pas/3)));
+    ancienBudgetSft.applique={pas:c.pas,report:c.report};
+  }
+  champs.report.readOnly=suivi;
+  $('pas-sft-appliquer').hidden=suivi||cycle;
+  $('sft-guide').hidden=!actif;
+  $('sft-hf-brut').hidden=$('sft-pretrain').hidden=actif;
+  if(actif){
+    texteSiChange($('sft-etat'),dossierChoisi?'Ce corpus est réservé au pré-entraînement. Dans Données, clique sur « Changer de source » pour choisir des dialogues.':
+      bilan?.exemples!=null?'Seules les réponses et fins d’échange sont supervisées. Teste aussi une deuxième question dans le même fil.':
+      bilan?'Texte brut détecté. Le modèle apprendra aussi les questions.':
+      demande?(mesurePasSft.cle===cle&&mesurePasSft.etat||'Analyse du corpus en cours…'):
+      'Prépare des dialogues dans Données. Pour apprendre les relances, inclus des échanges à plusieurs tours.');
+    texteSiChange($('sft-volume'),bilan?[(bilan.exemples!=null?n(bilan.exemples)+' échanges':''),n(bilan.fenetres)+' fenêtres',n(c.pas)+' pas',n(c.pas*c.batch/bilan.fenetres)+' ×'].filter(Boolean).join(' · '):'');
+  }
+  const confirmation=$('sft-confirmer'),signature=JSON.stringify([cle,c.batch,c.pas,bilan?.fenetres]);
+  if(confirmation.dataset.cle!==signature){confirmation.checked=false;confirmation.dataset.cle=signature;}
+  return suivi;
 }
 
 function afficherAidePasSft(c, base){
@@ -1295,8 +1370,8 @@ function afficherAidePasSft(c, base){
   $('pas-sft-analyser').hidden=$('source').value==='hf';
   $('pas-sft-analyser').disabled=!demande||Boolean(mesure?.encours);
   $('pas-sft-manuel-label').hidden=Boolean(bilan);
-  actions.disabled=!pas||tropCourt||pas>Number(form.elements.pas.max);
-  actions.textContent=tropCourt?'Palier trop court':pas?'Appliquer '+n(pas)+' pas':'Appliquer les pas';
+  actions.disabled=!pas||pas>Number(form.elements.pas.max);
+  actions.textContent=pas?'Appliquer '+n(pas)+' pas':'Appliquer les pas';
   $('pas-sft-corpus-plus-grand').hidden=!tropCourt;
   texteSiChange($('pas-sft-mesure'),mesure?.etat||(bilan
     ? n(bilan.fenetres)+' fenêtres encodables · '+n(bilan.tokens)+' tokens'
@@ -1312,10 +1387,7 @@ function afficherAidePasSft(c, base){
   const decision=$('pas-sft-decision');
   decision.classList.toggle('danger',tropCourt);
   texteSiChange(decision,tropCourt
-    ? 'Palier déconseillé pour un premier SFT. Il faut dépasser '+PAS_MONTEE_LR_SFT+' pas pour sortir de la montée du LR. '+
-      (Math.ceil(fenetres*fraction)<=PAS_MONTEE_LR_SFT
-        ? 'Même au batch 1, ce budget est trop court. Choisis un corpus plus fourni.'
-        : 'Choisis un corpus plus fourni ou réduis le batch.')+' Le champ Pas reste éditable pour un test court.'
+    ? 'Essai court. Le taux d’apprentissage monte pendant 100 pas. Pour davantage de mises à jour, réduis le batch ou ajoute des dialogues variés. Évite de répéter les mêmes réponses.'
     : pas?'Ce budget dépasse la montée du LR pour un nouveau SFT. La qualité se vérifie sur des consignes inédites.':'');
   if(c.mode==='resume')texteSiChange(decision,'');
   texteSiChange($('pas-sft-note'),pas
@@ -1345,7 +1417,7 @@ $('pas-sft-analyser').onclick=async()=>{
 $('pas-sft-appliquer').onclick=()=>{
   const c=config(), mesure=mesurePasSft.cle===JSON.stringify(demandePasSft(c))?mesurePasSft.bilan:null;
   const {pas,tropCourt}=calculPasSft(c,mesure);
-  if(tropCourt||!Number.isSafeInteger(pas)||pas<1||pas>Number(form.elements.pas.max))return;
+  if(!Number.isSafeInteger(pas)||pas<1||pas>Number(form.elements.pas.max))return;
   form.elements.pas.value=pas;
   estimer();
 };
@@ -1516,8 +1588,9 @@ function estimer(){
     : c.cycle_memes_lots
     ? 'Le cycle lit un seul bloc en streaming et le rejoue à chaque étage. Le cycle suivant lit le bloc suivant.'
     : 'Le champ Pas s’applique à chaque étage. Studio avance dans le flux avant de passer au suivant.');
+  const suiviSft=ajusterBudgetSft(c,cycleSft);
   const corpusSft=afficherAidePasSft(c,b);
-  form.elements.pas.readOnly=cycleSft||!!c.parcours_int4;
+  form.elements.pas.readOnly=suiviSft||cycleSft||!!c.parcours_int4;
   form.elements.batch.readOnly=!!c.parcours_int4?.auto;
   for(const k of ['pas','batch']){
     const e=form.elements[k];
@@ -1595,7 +1668,7 @@ function estimer(){
   $('rotation').disabled=!hybride;
   $('auxiliaire').disabled=c.profondeur===1;
   $('gradient-protocole').hidden=!c.experience;
-  texteSiChange($('gradient-note'),!c.experience?'':'Expérience '+c.experience+' · données figées sur disque. Le mélange et la validation sont identiques pour A, B et C. Quitte le protocole pour modifier les données.');
+  texteSiChange($('gradient-note'),!c.experience?'':'Données figées sur disque. Quitte le protocole pour modifier les données.');
   htmlSiChange($('schema-gradient'),('<strong>'+(c.profondeur===1?'Local':hybride?'Hybride':'Global')+'</strong> ')+dessinerGradient(groupes)+(hybride&&c.rotation?'<br>Paquet suivant '+dessinerGradient(groupesGradient(c,c.etages,1)):'')+'<p>'+(c.profondeur===1?'Chaque étage corrige sa propre prédiction. La correction s’arrête à sa frontière.':rejoue?'Chaque flèche transmet le gradient complet, même après déchargement des poids.':'Les flèches montrent le trajet de la correction. Les étages d’un même groupe gardent leurs calculs en mémoire ensemble. Un groupe plus grand peut aider les premiers étages à préparer la prédiction finale.')+'</p><small>Pic simulé du modèle · '+gio(memoire.vram)+' · estimation prudente, à confirmer en télémétrie.</small>');
   const {vram,relaisRam}=memoire;
   mouvementStudio(c,profils,memoire,params);
@@ -1611,9 +1684,10 @@ function estimer(){
   const tokensParPhase=Math.round(tokensParPas*c.pas);
   const tokens=tokensParPhase*(cycle?c.etages:1);
   $('recits-plan').hidden=!recitsActifs;
-  $('donnees-libres').hidden=recitsActifs;
+  $('donnees-libres').hidden=!!dossierChoisi||recitsActifs;
   $('part-recits').disabled=!!(recitsActifs&&b?.recette?.recits!=null);
-  atelierCorpus.afficher(c,tokensParPhase);
+  if(dossierChoisi||estSft(c))$('corpus-plan').hidden=true;
+  else atelierCorpus.afficher(c,tokensParPhase);
   const gpu=c.device==='cpu'?null:telemetrie?.ressources?.gpu?.find(g=>g.index===Number(c.device.split(':')[1]||0));
   const disque=pagine&&c.volume_pages==='maison'?espacesPages.maison?.libre:telemetrie?.ressources?.disque?.libre;
   jauges(c,memoire,gpu,disque,besoinDisque);
@@ -1739,6 +1813,14 @@ function estimer(){
   }
   const sft=c.mode==='finetune'||recommandation?.strategie==='SFT'||(c.mode==='resume'&&b?.type==='Fine-tuné');
   afficherProfil(c,b,total,actifs,tokens,sft);
+  if(sft&&!c.vision){
+    texteSiChange($('profil-resume'),corpusSft?.exemples!=null?'SFT · réponses supervisées':corpusSft?'Adaptation sur texte brut':'SFT · format à vérifier');
+    texteSiChange($('profil-lecture'),'Compare la validation et les réponses sur des questions inédites. Vérifie les relances avec et sans historique.');
+  }
+  if($('profils-tous').dataset.sft!==String(sft)){
+    $('profils-tous').dataset.sft=String(sft);
+    filtrerPresets();
+  }
   if(!c.lr_auto&&sft&&c.lr>5e-5)
     alertes.push('LR trop élevé pour un fine-tuning. La validation BPB risque de remonter.');
   if(!c.lr_auto&&!sft&&c.lr>0&&c.lr<5e-5)
@@ -1844,6 +1926,7 @@ form.elements.mode.onchange=()=>{
     form.elements.mode.value='resume';$('ajouter-int4').click();return;
   }
   quitterPages();filtrerBases();
+  if(form.elements.mode.value==='finetune'&&!dossierChoisi)regler(sourceSftVide());
   $('lr-auto').checked=true;
   if(['greffe','ajouter_etage'].includes(form.elements.mode.value)&&!form.elements.base.value){
     const actif=catalog.find(m=>m.id===$('models').value);
@@ -2038,16 +2121,6 @@ async function chargerProfils(){
         'Reprend le 60 M du pas 18 311 (0788c) avec son optimiseur. Batch 16 × 1 024 × 18 311 pas supplémentaires, soit 300 007 424 tokens. Le nouveau mélange peut relire des textes.',
         'Les quatre étages continuent ensemble. Le vote statistique sert de référence au reclassement contextuel appris en continu. Compare les deux au dernier étage sur les mêmes récits.']};
   }
-  if(liste.reprise_fil_fr_60m_300m)for(const [id,profondeur,nom] of [['A',1,'Local'],['B',0,'Global'],['C',2,'Hybride par deux']]){
-    const p=liste.reprise_fil_fr_60m_300m;
-    liste['gradient_'+id]={...p,experience:id,profondeur,collectif:null,checkpointing:true,rotation:false,auxiliaire:0,refresh:10,pas:1832,report:250,
-      fiche:['Comparaison 60 M','60 M · '+id+' · '+nom+' · 30 M figés',
-      'Depuis 0788c, les trois variantes rejouent les mêmes 1 832 lots et la même validation. Aucun arbitre ni sortie anticipée.',
-      'Chaque groupe apprend par sa dernière prédiction. Compare le BPB final, le débit, le pic GPU et les sondes narratives au même nombre de pas.']};
-  }
-  if(liste.gradient_B)liste.recits_B={...liste.gradient_B,experience:null,recits:2,pas:12818,report:500,hf_dataset:mixRecits(2),
-    fiche:['Français · narration','Récits B · global · +210 M','Reprend B au pas 20 143. Les 12 818 lots complets ajoutent 210 010 112 tokens. Les données sont déjà sur disque.',
-    'Dans Données, choisis 0, 2 ou 5 % de scènes contrastées. Validation tous les 500 pas globaux et à la fin. Arbitre et sorties précoces désactivés.']};
   return liste;
 }
 const fichePreset = id => presets[id]?.fiche || cataloguePresets[id];
@@ -2069,9 +2142,10 @@ function filtrerPresets(){
   const ancien=choixPreset.value;
   const mots=texteRecherche($('preset-recherche').value).trim().split(/\s+/).filter(Boolean);
   const groupes=new Map();
-  const principaux=['moe_3060_7b','recits_B','fil_fr_60m','syncro1370_pre','fondamental','sft','contexte',new URLSearchParams(location.search).get('profil')];
+  const principaux=['moe_3060_7b','fil_fr_60m','syncro1370_pre','fondamental','sft','contexte',new URLSearchParams(location.search).get('profil')];
   for(const id of Object.keys(presets)){
-    if(!mots.length&&!$('profils-tous').checked&&!principaux.includes(id))continue;
+    if(!mots.length&&!$('profils-tous').checked&&($('profils-tous').dataset.sft==='true'
+      ?presets[id].mode!=='finetune'&&id!=='sft':!principaux.includes(id)))continue;
     const [categorie,titre,objectif,note]=fichePreset(id);
     const fiche=texteRecherche([id,categorie,titre,objectif,note||''].join(' '));
     if(!mots.every(mot=>fiche.includes(mot)))continue;
@@ -2103,15 +2177,11 @@ $('preset-appliquer').onclick=async()=>{
     const remplissage=valeurs.remplissage ?? (['syncro420_pre','syncro160_pre'].includes(id)?100:null);
     if(remplissage!==null)$('fill').value=remplissage;
     if(valeurs.base_preset)valeurs.base=baseCompatible(valeurs.base_preset);
+    if(id==='sft'&&estSft(config())&&form.elements.base.value)valeurs.base=form.elements.base.value;
     if(valeurs.etage_actif>=0)valeurs.workers='';
     if(id==='moe_3060_7b'){
       $('long-actif').checked=false;
       for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
-    }
-    if(id==='recits_B'){
-      const b=catalog.find(m=>m.nom.endsWith('· 3edf6')&&m.pas===20143&&m.gradient?.experience==='B');
-      if(!b)throw Error('Checkpoint B 3edf6 introuvable. Vérifie le catalogue et redémarre le Studio.');
-      valeurs.base=b.id;
     }
     if(id==='reprise_fil_fr_60m_300m'||valeurs.experience){
       const candidats=catalog.filter(m=>m.nom.endsWith('· 0788c')&&m.pas===18311&&m.params===59735040&&m.tokens_vus===300007424);
@@ -2132,7 +2202,7 @@ $('preset-appliquer').onclick=async()=>{
 };
 filtrerPresets();
 
-const nomCourt = m => (m.gradient?.experience?'['+m.gradient.experience+'] ':'')+(m.alias || 'Syncro ' + m.code);
+const nomCourt = m => (m.alias || 'Syncro ' + m.code);
 const tailleModele = m => m.params == null ? '—' :
   m.params >= 1e9 ? n(m.params/1e9)+' B' : n(m.params/1e6)+' M';
 const typeCourt = m => m.type === 'Fine-tuné' ? 'SFT' : 'Base';
@@ -2579,6 +2649,15 @@ action('lancer',async()=>{
   if(pagePlan!==4)return;
   const c=config();
   verifierDossier(c);
+  if(estSft(c)&&demandePasSft(c)){
+    const bilan=mesurePasSft.cle===JSON.stringify(demandePasSft(c))&&mesurePasSft.bilan;
+    if(!bilan&&$('sft-auto').checked){
+      allerEtape(3);throw Error('Budget SFT en attente. Vérifie la mesure ou passe au réglage manuel.');
+    }
+    if(bilan&&c.batch*c.pas>2*bilan.fenetres&&!$('sft-confirmer').checked){
+      allerEtape(4);throw Error('Confirme les relectures du corpus SFT dans le bilan.');
+    }
+  }
   if(c.atelier_corpus?.pedagogie==='domaine'&&!contexteHote.generaliste_v1)throw Error('Redémarre le Studio pour activer le lecteur multilingue.');
   if((c.efficacite||c.atelier_corpus?.pedagogie||c.atelier_corpus?.proches)&&!contexteHote.efficacite_v1)throw Error('Redémarre le Studio pour activer les options d’apprentissage.');
   const erreurEff=efficacite.erreur(c);
@@ -2588,7 +2667,7 @@ action('lancer',async()=>{
   if(c.recits!=null&&!contexteHote.recits_v1)throw Error('Redémarre le Studio pour utiliser les récits locaux.');
   const repriseGradient=catalog.find(m=>m.id===c.base)?.gradient;
   const deja=c.experience&&repriseGradient?.experience===c.experience?repriseGradient.pas:0;
-  if(c.experience&&(c.mode!=='resume'||(!deja&&!c.base.endsWith('· 0788c'))||c.pas!==1832-deja||c.batch!==16||c.refresh!==10||c.report!==250||c.seed!==19||c.profondeur!==({A:1,B:0,C:2})[c.experience]||c.auxiliaire||c.rotation||c.collectif||c.controleur_auto||!c.checkpointing||!c.lr_auto||!c.atelier_corpus?.packing||c.hf_dataset!==recetteNarrative||c.compile||c.offload||c.adam8bit||c.moteur!=='adamw'))throw Error('Le protocole a changé. Réapplique le profil '+c.experience+' ou quitte le protocole figé dans Budget.');
+  if(c.experience&&(c.mode!=='resume'||(!deja&&!c.base.endsWith('· 0788c'))||c.pas!==1832-deja||c.batch!==16||c.refresh!==10||c.report!==250||c.seed!==19||c.profondeur!==({A:1,B:0,C:2})[c.experience]||c.auxiliaire||c.rotation||c.collectif||c.controleur_auto||!c.checkpointing||!c.lr_auto||!c.atelier_corpus?.packing||c.hf_dataset!==recetteNarrative||c.compile||c.offload||c.adam8bit||c.moteur!=='adamw'))throw Error('Le protocole a changé. Quitte le protocole figé dans Budget.');
   if((c.profondeur!==1||c.experience)&&!contexteHote.gradient_groupes)throw Error('Redémarre le Studio pour activer le gradient partagé et les lots figés.');
   if(correctionsPages(c).length){
     afficherCorrectionsPages(c);
@@ -2762,6 +2841,7 @@ function cibleCourbes(run){
 let historiqueCourbes={cle:null,lignes:null}, derniereMesureCourbes={};
 function afficherCourbes(run){
   const {direct,modele}=cibleCourbes(run);
+  mesuresCompetences.suivre(modele,run);
   const cle=direct?'run:'+run?.id:JSON.stringify([modele?.id,modele?.pas]);
   texteSiChange($('courbes-source-info'),direct
     ? (run?'Courbes du run · '+(modele?libelleModele(modele,catalog):run.dossier.split('/').at(-1)):'Aucun run suivi dans cette session.')
@@ -2792,18 +2872,12 @@ function afficherCourbes(run){
   gradZone.hidden=!grad;
   if(grad){
     const mesure=derniereMesureCourbes.gradient||grad;
-    const comparables=mesure.experience?catalog.filter(m=>m.gradient?.experience&&m.gradient.sha===mesure.sha&&m.gradient.validation===mesure.validation):[];
-    const tableau=comparables.length?'<h3>Reprises du même corpus</h3>'+comparables.map(m=>{
-      const g=m.gradient;
-      return '<p><b>'+esc(nomCourt(m))+'</b> · +'+n(g.pas)+' pas · '+n(m.bpb)+' BPB · '+(g.secondes?n(g.tokens/g.secondes)+' tok/s':'—')+' · '+(g.pic_gpu?gio(g.pic_gpu):'CPU')+'</p>';
-    }).join('')+'<small>Dernière sauvegarde de chaque essai. Compare à pas égal. Le BPB mesure la prédiction du texte, pas le maintien du récit.</small>':'';
-
     const placement=grad.placement;
     const nomPlacement=({resident:'Global résident',pagine:'Global paginé',local:'Local',hybride:'Hybride'})[placement];
     const suivi=nomPlacement?'<p><strong>'+nomPlacement+'</strong> · '+esc(grad.raison||'choix de la profondeur')+'</p>'+
       (grad.resident_octets?'<small>Pics estimés · résident '+gio(grad.resident_octets)+' · paginé '+gio(grad.pagine_octets)+(grad.budget_gpu?' · budget '+gio(grad.budget_gpu):'')+'</small>':'')+
       (placement==='pagine'?'<p>Paquet · '+n(grad.recalculs||0)+' recalculs · '+gio(grad.relais_octets||0)+' de relais en RAM · '+n(grad.ecritures_etages||0)+' écritures d’étages sur disque</p><small>Aller '+temps(grad.aller_s||0)+' · perte finale et retour '+temps(grad.retour_s||0)+' · transferts inclus</small>':''):'';
-    htmlSiChange(gradZone,'<h2>Trajet de la correction '+(mesure.experience?'· expérience '+esc(mesure.experience):'')+'</h2>'+suivi+dessinerGradient(grad.groupes)+'<p>Poids intermédiaire · '+n(grad.auxiliaire)+(mesure.pic_gpu?' · pic GPU alloué '+gio(mesure.pic_gpu):'')+'</p>'+(mesure.sha?'<small>Lots figés SHA-256 · '+esc(mesure.sha)+'</small>':'')+tableau);
+    htmlSiChange(gradZone,'<h2>Trajet de la correction</h2>'+suivi+dessinerGradient(grad.groupes)+'<p>Poids intermédiaire · '+n(grad.auxiliaire)+(mesure.pic_gpu?' · pic GPU alloué '+gio(mesure.pic_gpu):'')+'</p>'+(mesure.sha?'<small>Lots figés SHA-256 · '+esc(mesure.sha)+'</small>':''));
   }
   const recit=(direct&&run?.direct?.recits)||derniereMesureCourbes.recits;
   const zoneRecits=$('recits-live');
@@ -3109,9 +3183,34 @@ $('chat-form').onsubmit=async ev=>{
     if(!champ.reportValidity())return;
     if(contexteHote.melange_v2)options.graine_generation=champ.value===''?null:champ.valueAsNumber;
     ajoutMessage('user',prompt);
-    const result=await api('generation',{...options,modele:id,prompt,brut,historique:brut?[]:conversation,temperature:+$('temperature').value,top_p:+$('top-p').value,controleur_appris,sortie_auto,seuil_sortie,stabilite,entropie_max,repetition_penalty:+$('penalty').value,maximum:+$('max-tokens').value,image:await encoderImage()});
+    const payload={...options,modele:id,prompt,brut,historique:brut?[]:conversation,temperature:+$('temperature').value,top_p:+$('top-p').value,controleur_appris,sortie_auto,seuil_sortie,stabilite,entropie_max,repetition_penalty:+$('penalty').value,maximum:+$('max-tokens').value,image:await encoderImage()};
+    const result=await api('generation',payload);
     if($('models').value!==id)return;
     ajoutMessage(brut?'brut':'assistant',result.texte,result);
+    if(!brut&&result.texte.trim()&&conversation.some(tour=>tour.role==='assistant'&&tour.content.trim()===result.texte.trim())){
+      const card=$('conversation').lastElementChild;
+      const note=document.createElement('p');
+      note.textContent='Réponse déjà donnée dans ce fil. Le modèle peut imiter ses réponses précédentes. Compare la même question sans historique pour isoler cet effet.';
+      card.append(note);
+      if(!payload.image&&result.graine_generation!=null){
+        const retry=document.createElement('button');
+        retry.type='button';retry.className='subtle';retry.textContent='Comparer sans historique · même graine';
+        const clean={...payload,historique:[],graine_generation:result.graine_generation};
+        retry.onclick=async()=>{
+          retry.disabled=true;
+          try{
+            const other=await api('generation',clean);
+            if(!card.isConnected)return;
+            const answer=document.createElement('pre');
+            answer.setAttribute('translate','no');answer.textContent=other.texte;
+            retry.replaceWith(answer);
+            note.textContent='Réponse sans historique, hors du fil de discussion';
+          }catch(e){message(e);retry.disabled=false;}
+        };
+        card.append(retry);
+      }
+      $('conversation').scrollTop=$('conversation').scrollHeight;
+    }
     if(!brut){conversation.push({role:'user',content:prompt},{role:'assistant',content:result.texte});conversation=conversation.slice(-60);}
     $('prompt').value='';
   } catch(e){message(e);}finally{b.disabled=false;$('chat-etat').textContent='';}
@@ -3389,6 +3488,7 @@ function objectifsPlan(){
     socle:conseil('socle'),sft:conseil('sft'),test:conseil('test')};
 }
 function melangeConseille(){
+  if(dossierChoisi)return;
   const code=objectifs.has('python'), raisonnement=objectifs.has('raisonnement');
   orientationCorpus.value=code&&raisonnement?'mixte':raisonnement?'raisonnement':
     code?(objectifs.size>1?'equilibre':'python'):'texte';
@@ -3434,7 +3534,7 @@ function allerEtape(i,focus=true){
   const rang=ordrePlan.indexOf(i);
   document.querySelectorAll('#train [data-etape]').forEach(el=>el.hidden=+el.dataset.etape!==i);
   for(const b of $('parcours').children)b.setAttribute('aria-current',+b.dataset.page===i?'step':'false');
-  $('titre-etape').textContent=titresPlan[i];$('numero-etape').textContent=(rang+1)+' / '+ordrePlan.length;
+  $('titre-etape').textContent=i===2&&dossierChoisi?'Données sélectionnées':titresPlan[i];$('numero-etape').textContent=(rang+1)+' / '+ordrePlan.length;
   $('precedent').hidden=i===0;$('suivant').hidden=i===4;$('lancer').hidden=i!==4;
   $('suivant').textContent=i===0?'Continuer →':'Suivant · '+(etapesPlan[ordrePlan[rang+1]]||'')+' →';
   document.querySelector('#train .simulator').hidden=![1,3,4].includes(i);
@@ -3479,9 +3579,12 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
     }
   };
   $('melange-brut').hidden=adaptation;
+  $('eff-options').hidden=adaptation;
+  $('corpus-confirme').querySelector('h3').hidden=adaptation;
+  $('corpus-confirme').querySelector('p').hidden=adaptation;
   $('preparation-supervisee').hidden=!adaptation||c.vision;
   const proposition=$('passage-recommande');
-  const batchPropose=corpusSft?Math.min(c.batch,Math.floor((corpusSft.fenetres-1)/PAS_MONTEE_LR_SFT)):0;
+  const batchPropose=corpusSft?Math.min(c.batch,corpusSft.fenetres):0;
   proposition.hidden=!adaptation||!batchPropose||cycleSft||c.mode!=='finetune';
   if(!proposition.hidden){
     const pas=Math.ceil(corpusSft.fenetres/batchPropose);
@@ -3491,7 +3594,7 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
       $('pas-sft-passage').value='1';estimer();
     };
   }
-  const sourcePlan=c.recits!=null?'Récits B · fichiers locaux · '+c.recits+' % de scènes construites':donnees||'Aucune source sélectionnée';
+  const sourcePlan=c.recits!=null?'Récits · fichiers locaux · '+c.recits+' % de scènes construites':donnees||'Aucune source sélectionnée';
   const resume=c.reprise_pages&&c.stockage!=='standard'?'[INT4] '+c.reprise_pages:base?nomCourt(base):c.mode==='nouveau'?'Poids neufs':'Base à choisir';
   const lignes=items=>'<dl class="stats">'+items.map(([t,d])=>'<div><dt>'+esc(t)+'</dt><dd>'+esc(d)+'</dd></div>').join('')+'</dl>';
   const graphe=profils.map((p,i)=>'<span title="Étage '+i+' · '+p.couches+' couches" style="flex:'+p.couches+'">'+(profils.length<=8?'E'+i:'')+'</span>').join('');
@@ -3529,6 +3632,8 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
   if(cycleSft&&inconnu)manques.push('Analyse le corpus à l’étape Budget pour calculer les pas du cycle SFT.');
   if(corpusSft?.tronques)manques.push(n(corpusSft.tronques)+' échanges tronqués. Vérifie que la réponse finale est conservée.');
   if(corpusSft?.ignorees)manques.push(n(corpusSft.ignorees)+' exemples ou fenêtres ignorés au comptage.');
+  $('alerte-relecture').hidden=!(passages>2);
+  if(passages>2)$('relectures-prevues').textContent=n(passages)+' ×';
   if(passages>2)manques.push('Ce budget répète beaucoup les mêmes données. Compare un passage plus court et surveille les réponses mémorisées.');
   if(corpusSft&&corpusSft.exemples==null)manques.push('Le texte brut entraîne aussi les consignes. Vérifie le format avant de lancer un SFT conversationnel.');
   if(adaptation&&!corpusSft)manques.push('La proportion de réponses supervisées reste inconnue.');
@@ -3549,11 +3654,12 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
     auditVue.modele=null;
   };
   htmlSiChange($('bilan-plan'),'<div class="guide"><b>'+g.titre+'</b><p>'+esc(lecture)+'</p><p>'+esc(attendu)+'</p></div>'+
-    lignes([['Stratégie',strategie],...efficacite.lignes(c),...(c.experience?[['Expérience',c.experience+' · 1 832 lots figés · 128 fenêtres de validation']]:[]),['Correction',c.profondeur===1?'Locale':c.profondeur===0?'Globale':'Groupes de '+c.profondeur+(c.rotation?' · décalés':'')],['Base',resume],['Exécution',placement?(placement.mode==='pagine'?'Global paginé · un étage à la fois':'Global résident · tous les étages'):c.stockage!=='standard'?'Un étage après l’autre par paquet':$('etage-actif').selectedOptions[0]?.textContent],['Accélération GPU',$('kernel-mode').selectedOptions[0].textContent+(c.kernels.ordonnanceur?' · préchargement adaptatif':'')],['Stockage',c.stockage==='standard'?'Standard':$('stockage').selectedOptions[0].textContent+' · '+(c.reprise_pages||'nouveau')],['Optimiseur',c.stockage!=='standard'?'Lion INT4 + AdamW':form.elements.moteur.selectedOptions[0].textContent+(c.adam8bit?' · AdamW 8 bits':'')],['Attention',$('bilan-long').textContent],['Fenêtres par étage',c.attention_config.fenetres?.join(' / ')||'Complète'],['Pages distantes',c.attention_config.distantes?.join(' / ')||'Aucune'],['Source',sourcePlan],...(c.collectif?[['Arbitre',(c.collectif.contextuel?'Statistique + contextuel D'+c.collectif.dimension+' · ':'Statistique · ')+c.collectif.k+' candidats · '+(c.collectif.memoire?'mémoire active':'vote sans retour')+(c.collectif.continu?' · continu sur '+c.device+' · '+n(c.collectif.positions)+' positions/pas':' · calibration CPU tous les 500 pas et à la fin')]]:[]),...(c.atelier_corpus?[['Fenêtres',c.atelier_corpus.packing?'Textes regroupés · EOS':'Un seul document par fenêtre'],['Répartition',c.atelier_corpus.unite+' · '+Object.keys(c.atelier_corpus.etages).length+' recettes spécifiques'],['Langue',c.atelier_corpus.langue]]:[]),['Graine aléatoire',String(c.seed)],['Batch',n(c.batch)],['Pas'+(cycle?' par étage':''),inconnu?'À calculer':n(c.pas)],['Volume estimé',budget],...(cycle? [['Lecture du corpus',inconnu?'À calculer':n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' tokens']]:[]),['Durée estimée',inconnu?'À calculer':duree],['Hypothèse de débit',c.stockage!=='standard'&&!(+$('reference').value>0)?'À mesurer sur ce volume':debitPrevisionnel(comparaisonPretrain(c,actifs)?.reference).origine],['Coût estimé',inconnu?'À calculer':prix]])+
+    lignes([['Stratégie',strategie],...efficacite.lignes(c),...(c.experience?[['Expérience','1 832 lots figés · 128 fenêtres de validation']]:[]),['Correction',c.profondeur===1?'Locale':c.profondeur===0?'Globale':'Groupes de '+c.profondeur+(c.rotation?' · décalés':'')],['Base',resume],['Exécution',placement?(placement.mode==='pagine'?'Global paginé · un étage à la fois':'Global résident · tous les étages'):c.stockage!=='standard'?'Un étage après l’autre par paquet':$('etage-actif').selectedOptions[0]?.textContent],['Accélération GPU',$('kernel-mode').selectedOptions[0].textContent+(c.kernels.ordonnanceur?' · préchargement adaptatif':'')],['Stockage',c.stockage==='standard'?'Standard':$('stockage').selectedOptions[0].textContent+' · '+(c.reprise_pages||'nouveau')],['Optimiseur',c.stockage!=='standard'?'Lion INT4 + AdamW':form.elements.moteur.selectedOptions[0].textContent+(c.adam8bit?' · AdamW 8 bits':'')],['Attention',$('bilan-long').textContent],['Fenêtres par étage',c.attention_config.fenetres?.join(' / ')||'Complète'],['Pages distantes',c.attention_config.distantes?.join(' / ')||'Aucune'],['Source',sourcePlan],...(c.collectif?[['Arbitre',(c.collectif.contextuel?'Statistique + contextuel D'+c.collectif.dimension+' · ':'Statistique · ')+c.collectif.k+' candidats · '+(c.collectif.memoire?'mémoire active':'vote sans retour')+(c.collectif.continu?' · continu sur '+c.device+' · '+n(c.collectif.positions)+' positions/pas':' · calibration CPU tous les 500 pas et à la fin')]]:[]),...(c.atelier_corpus?[['Fenêtres',c.atelier_corpus.packing?'Textes regroupés · EOS':'Un seul document par fenêtre'],['Répartition',c.atelier_corpus.unite+' · '+Object.keys(c.atelier_corpus.etages).length+' recettes spécifiques'],['Langue',c.atelier_corpus.langue]]:[]),['Graine aléatoire',String(c.seed)],['Batch',n(c.batch)],['Pas'+(cycle?' par étage':''),inconnu?'À calculer':n(c.pas)],['Volume estimé',budget],...(cycle? [['Lecture du corpus',inconnu?'À calculer':n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' tokens']]:[]),['Durée estimée',inconnu?'À calculer':duree],['Hypothèse de débit',c.stockage!=='standard'&&!(+$('reference').value>0)?'À mesurer sur ce volume':debitPrevisionnel(comparaisonPretrain(c,actifs)?.reference).origine],['Coût estimé',inconnu?'À calculer':prix]])+
     '<h3>Points à vérifier</h3><p>'+esc(volume)+'</p><ul class="warnings">'+[...new Set([...manques,...alertes])].map(a=>'<li>'+esc(a)+'</li>').join('')+'</ul>'+
     '<h3>Comment mesurer le résultat ?</h3><p>'+esc(reference)+'</p><p>'+esc(g.test)+'</p><p class="hint">Compare la base et le modèle obtenu avec le même audit complet, puis vérifie aussi le français et le suivi des consignes. L’audit ne contient que cinq tâches par domaine, répétées avec trois graines.</p>');
 }
 
+const mesuresCompetences=installerCompetences();
 const assistantGuide=creerAssistantGuide();
 navigation();source('hf');actualiserEtagesActifs();choisirBut();allerEtape(0,false);
 const dossierSession=sessionStorage.getItem('synchro.corpus.local');
@@ -3579,36 +3685,4 @@ Promise.all([chargerProfils().then(p=>{presets=p;filtrerPresets();estimer();
 }),poll()]).catch(message);
 setInterval(poll,2000);
 
-action('abc-generer',async()=>{
-  const zone=$('abc-resultat'),prompt=$('abc-texte').value.trim(),seed=+$('abc-seed').value;
-  const liste=await api('modeles'),ref=liste.find(m=>m.id===$('models').value);
-  if(!prompt||ref?.gradient?.pas!==1832||!ref.gradient.experience)throw Error('Sélectionne un essai A, B ou C terminé et saisis une amorce.');
-  const memes=m=>m.gradient?.pas===1832&&m.gradient.sha===ref.gradient.sha&&m.gradient.validation===ref.gradient.validation&&
-    m.empreintes?.train===ref.empreintes.train&&m.empreintes?.validation===ref.empreintes.validation;
-  const choix=['A','B','C'].map(id=>ref.gradient.experience===id?ref:liste.find(m=>m.gradient?.experience===id&&memes(m)));
-  if(!choix.every(Boolean))throw Error('Il faut les trois expériences terminées avec les mêmes empreintes de données.');
-  for(let i=2;i>0;i--){const j=Math.floor(Math.random()*(i+1));[choix[i],choix[j]]=[choix[j],choix[i]];}
-  const textes=[];
-  for(const m of choix){
-    zone.textContent='Génération sur CPU · '+(textes.length+1)+' / 3';
-    const r=await api('generation',{modele:m.id,prompt,brut:true,appareil:'cpu',temperature:.8,top_p:.9,repetition_penalty:1.1,maximum:250,graine_generation:seed});
-    textes.push(r.texte);
-  }
-  zone.innerHTML='<p>'+esc(prompt)+' · graine '+seed+'</p>'+textes.map((t,i)=>{
-    const mots=t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
-    const suites=mots.slice(3).map((_,k)=>mots.slice(k,k+4).join(' '));
-    const rep=suites.length?n(100*(1-new Set(suites).size/suites.length))+' %':'—';
-    return '<fieldset><legend>Suite '+(i+1)+'</legend><p style="white-space:pre-wrap">'+esc(t||'Fin immédiate')+'</p><small>Groupes de quatre mots répétés · '+rep+'</small>'+
-      ['Personnages cohérents','Objets et lieu préservés','Intention respectée','Pas de boucle'].map(x=>'<label class="check"><input type="checkbox"> '+x+'</label>').join('')+'</fieldset>';
-  }).join('')+'<button type="button" id="abc-voir">Révéler les modèles</button>';
-  $('abc-voir').onclick=()=>{
-    zone.querySelectorAll('fieldset').forEach((el,i)=>{
-      el.querySelector('legend').textContent=nomCourt(choix[i])+' · '+el.querySelectorAll('input:checked').length+'/4';
-      el.querySelectorAll('input').forEach(c=>c.disabled=true);
-    });
-    $('abc-voir').hidden=true;
-  };
-});
-
-installerSondesDomaines('live');
 installerSondesDomaines('banc');

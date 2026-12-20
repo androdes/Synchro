@@ -9,20 +9,22 @@
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
   <script defer src="/assets/guide.js?v=modele-direct-5"></script>
-  <script defer src="/assets/generaliste.js?v=1"></script>
-  <script defer src="/assets/corpus.js?v=multi1"></script>
+  <script defer src="/assets/generaliste.js?v=sondes2"></script>
+  <script defer src="/assets/corpus.js?v=sondes2"></script>
   <script defer src="/assets/collectif.js?v=vote-exact2"></script>
   <script defer src="/assets/efficacite.js?v=multi1"></script>
-  <script defer src="/assets/studio.js?v=multi3"></script>
+  <link rel="stylesheet" href="/assets/competences.css?v=1">
+  <script defer src="/assets/competences.js?v=1"></script>
+  <script defer src="/assets/studio.js?v=sondes2"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
-  <script defer src="/assets/grand_public.js?v=10"></script>
+  <script defer src="/assets/grand_public.js?v=local4-10"></script>
   <link rel="stylesheet" href="/assets/collab.css?v=3">
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
-  <script defer src="/assets/bibliotheque.js?v=2"></script>
-  <script defer src="/assets/en.js?v=library2"></script>
+  <script defer src="/assets/bibliotheque.js?v=3"></script>
+  <script defer src="/assets/en.js?v=sondes2"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -32,7 +34,7 @@
     <nav aria-label="Modules">
       <a href="#accueil"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg> Accueil</a><a href="#collab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM17 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 20v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1M15 15h2a3 3 0 0 1 3 3v2"/></svg> Collaborer</a><a href="#aide"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 1.7v.5M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg> Aide</a><a href="#train"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h3m4 0h9M10 4v4m6 2v4m-7 2v4"/></svg> Entraînement</a><a href="#run"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg> Télémétrie</a>
       <a href="#fabrique"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h18l-7 9v6l-4 2v-8z"/></svg> Fabrique du corpus</a>
-      <a href="#chat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2M8 9h8m-8 4h5"/></svg> Banc d’essai</a><a href="#audit"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/></svg> Qualité</a>
+      <a href="#chat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2M8 9h8m-8 4h5"/></svg> Banc d’essai</a><a href="#audit"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/></svg> Évaluation</a>
       <a href="#hf"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg> Publication</a>
     </nav>
     <div class="rail-bottom"><span class="dot"></span> <span id="rail-state">Station locale</span></div>
@@ -428,11 +430,14 @@
         </section>
 </div>
               <form id="formation">
+                <div id="sft-guide" class="guide" hidden>
+                  <strong>Adaptation SFT · apprendre à répondre</strong>
+                  <p id="sft-etat"></p><b id="sft-volume"></b>
+                </div>
                 <div id="corpus-choix" class="aide-pas" hidden>
-                  <strong>Corpus local conservé à la reprise</strong>
-                  <code id="corpus-chemin" style="overflow-wrap:anywhere" translate="no"></code>
-                  <small>Le checkpoint fournit les poids et l’optimiseur. Si le corpus change, sa lecture commence au début. Pour changer de source, déverrouille ce choix.</small>
-                  <button type="button" id="corpus-liberer">Déverrouiller la source</button>
+                  <div class="actions"><strong>Corpus actif</strong><b id="corpus-nom-actif" translate="no"></b>
+                    <button type="button" class="subtle" id="corpus-liberer">Changer de source</button>
+                  </div>
                 </div>
                 <section data-etape="1" id="modele-direct" hidden>
                 <h3>Point de départ</h3>
@@ -679,19 +684,30 @@
                 </details>
                 </section>
                 <section data-etape="2" hidden>
+                <div id="corpus-confirme" class="guide" hidden>
+                  <h3>Tout est prêt côté données</h3>
+                  <p>Seul ce corpus sera utilisé. Tu peux passer au budget. Changer de modèle ou reprendre un checkpoint conserve ce choix dans cet onglet.</p>
+                  <div class="fab-cartes" id="corpus-effectifs" hidden>
+                    <article><small>Documents d’entraînement</small><strong id="corpus-ntrain" translate="no"></strong></article>
+                    <article><small>Documents de validation</small><strong id="corpus-nval" translate="no"></strong></article>
+                  </div>
+                  <details class="pli"><summary>Voir le dossier utilisé</summary>
+                    <code id="corpus-chemin" style="overflow-wrap:anywhere" translate="no"></code>
+                  </details>
+                </div>
                 <div class="guide" id="recits-plan" hidden>
-                  <h3>Récits B · corpus local</h3>
+                  <h3>Récits · corpus local</h3>
                   <p>Le même personnage veut parfois se faire entendre et parfois rester discret. Deux histoires presque identiques lui font choisir des gestes opposés. Le but est de relier une action à son intention.</p>
                   <label>Part de scènes construites<select id="part-recits"><option value="0">0 % · témoin sans exercices</option><option value="2" selected>2 % · dose conseillée pour cet essai</option><option value="5">5 % · davantage de répétitions</option></select></label>
                   <div id="recits-mix"></div>
-                  <p>Plus d’exercices remplace une partie du Web. Une proportion élevée risque de faire imiter les tournures des canevas. Une partie des livres peut avoir été lue avant B.</p>
+                  <p>Plus d’exercices remplace une partie du Web. Une proportion élevée risque de faire imiter les tournures des canevas. Une partie des livres peut avoir été lue auparavant.</p>
                   <details><summary>Comment vérifier les progrès ?</summary>
-                    <p>Chaque validation rejoue les textes de B et mesure 24 paires réservées. Si le but change, la suite préférée doit changer aussi. Le score de départ de B est de 4/24 sur ces scènes. Vérifie également les générations libres du banc d’essai.</p>
+                    <p>Chaque validation mesure 24 paires de récits. Le modèle doit changer sa réponse quand un indice change.</p>
                     <p>Les fichiers sont locaux, déjà tokenisés. Les fenêtres de 1 024 tokens sont intercalées par source. Un séparateur marque chaque fin de document. La reprise conserve la proportion choisie et la position dans les fichiers.</p>
                   </details>
                   <button type="button" class="subtle" id="recits-libre">Revenir au choix libre des données</button>
                 </div>
-                <div id="donnees-libres">
+                <div id="donnees-libres"><div id="sft-hf-brut">
                 <div class="gp-hf-guide">
                   <h3>Démarrer avec un corpus prêt depuis Hugging Face</h3>
                   <p class="gp-long">Colle l’identifiant d’un dépôt public (par exemple <code>HuggingFaceFW/fineweb-edu</code>) ou choisis une suggestion. Studio écrit la recette et active la lecture en flux, sans syntaxe à apprendre.</p>
@@ -707,15 +723,9 @@
                   </div>
                   <p class="hint gp-hf-etat" role="status"></p>
                 </div>
-                <div id="conseil-corpus" class="guide"></div>
+                </div><div id="conseil-corpus" class="guide"></div>
                 <button id="suggerer-source" type="button" class="subtle"></button>
-                <details class="pli"><summary>Reproduire un essai avec la même graine</summary><h3>Reproductibilité</h3>
-                <div class="guide">
-                  <label>Graine aléatoire<input name="seed" type="number" value="19" min="0" max="4294967295" step="1" required></label>
-                  <p>Conserve la même graine pour comparer les architectures. Elle pilote l’initialisation et le tirage des données. Une source mise à jour peut changer les textes.</p>
-                  <p>Dans Télémétrie, compare les empreintes des lots et du tokenizer au même pas.</p>
-                </div>
-                </details><h3>Choix des données</h3>
+                <div id="sft-pretrain"><h3>Choix des données</h3>
                 <label class="check"><input type="checkbox" id="corpus-on"> Atelier de pré-entraînement · remplir les fenêtres et doser les sources</label>
                 <div class="guide" id="corpus-options" hidden>
                   <label class="check"><input type="checkbox" id="corpus-pack" checked> Regrouper plusieurs textes dans chaque fenêtre (sequence packing)</label>
@@ -782,7 +792,7 @@
                 </div>
                 <p id="orientation-corpus-info" class="hint" role="status">Choisis un mélange pour ton corpus, indépendamment du preset d’architecture.</p>
                 </div>
-                </details><div id="preparation-supervisee">
+                </details></div><div id="preparation-supervisee">
                 <div class="fields">
                   <label>Profil de corpus SFT<select id="corpus-sft-profil">
                     <option value="fr-texte-raisonnement">Dialogue FR + raisonnement</option>
@@ -819,6 +829,13 @@
                   <div id="hf-extraits" class="stack"></div>
                 </div>
                 </div>
+                <details class="pli"><summary>Reproduire un essai avec la même graine</summary><h3>Reproductibilité</h3>
+                <div class="guide">
+                  <label>Graine aléatoire<input name="seed" type="number" value="19" min="0" max="4294967295" step="1" required></label>
+                  <p>Conserve la même graine pour comparer les architectures. Elle pilote l’initialisation et le tirage des données. Une source mise à jour peut changer les textes.</p>
+                  <p>Dans Télémétrie, compare les empreintes des lots et du tokenizer au même pas.</p>
+                </div>
+                </details>
                 </section>
                 <section data-etape="3" hidden>
                 <div id="performance-guide"></div><div class="guide" id="faisabilite-pages" hidden></div>
@@ -835,7 +852,11 @@
                 <button type="button" class="subtle" id="passage-recommande" hidden></button>
                 <h3>Optimisation</h3><div id="optimisation" class="fields"></div>
                 <details id="aide-pas-sft" class="aide-pas" hidden>
-                  <summary>Aide pour choisir les pas SFT</summary>
+                  <summary>Budget SFT · passages et validation</summary>
+                  <div id="sft-auto-zone">
+                    <label class="check"><input type="checkbox" id="sft-auto" checked> Calculer les pas et la fréquence de validation à partir du corpus</label>
+                    <p class="hint">Commence par un passage. Chaque pas traite un batch de fenêtres, chacune pouvant regrouper plusieurs échanges. Décoche pour régler les pas et la validation manuellement.</p>
+                  </div>
                   <div class="stack">
                     <div class="fields">
                       <label>Passages sur le corpus<select id="pas-sft-passage">
@@ -1043,6 +1064,11 @@
               </form>
               <section data-etape="4" hidden>
                 <div id="bilan-guide"></div><p id="g-condition-etat" role="status"></p>
+                <div id="alerte-relecture" class="guide danger" role="status" hidden>
+                  <strong>Passages prévus sur le corpus SFT</strong> <b id="relectures-prevues"></b>
+                  <label class="check"><input type="checkbox" id="sft-confirmer"> Je confirme plus de deux passages sur ces données.</label>
+                  <p>Le modèle risque de répéter des réponses apprises. Réduis le nombre de pas ou ajoute des exemples variés, notamment des dialogues à plusieurs tours. Si la perte de validation remonte, compare les sauvegardes précédentes.</p>
+                </div>
                 <div id="bilan-plan"></div>
                 <p class="guide" id="bilan-automatismes"></p>
                 <div class="actions"><a href="#audit" id="audit-plan" class="button subtle">Ouvrir l’audit de la base ↗</a></div>
@@ -1360,7 +1386,7 @@
         <div id="gpu-suivi" class="fields"></div><div class="summary" id="run-direct" hidden></div>
         <section id="recits-live" class="panel" hidden></section>
         <section class="panel" id="eff-live" hidden></section>
-        <section id="corpus-live" class="panel" hidden></section><div id="sonde-live" class="panel"></div>
+        <section id="corpus-live" class="panel" hidden></section><div id="sonde-live" class="panel skills" translate="no"></div>
         <div id="mesures-pages" class="summary" hidden></div>
         <details class="panel" id="run-kernels" hidden><summary>Accélération GPU · <span id="kernel-statut"></span></summary>
           <div id="kernel-mesures"></div>
@@ -1431,20 +1457,18 @@
 
       <section id="chat" class="view" hidden>
         <div class="intro"><div><h1>Banc d’essai</h1><p>Teste le modèle actif avec une conversation ou une amorce de code.</p></div><button id="chat-reset">Nouveau fil</button></div>
-        <div class="workgrid">
-          <section class="panel chat-panel"><div id="sonde-banc" class="panel"></div><details class="pli"><summary>Tester le fil de la phrase et comparer les étages</summary>
+        <details class="panel" id="tests-banc"><summary>Tester la compréhension, le raisonnement et les étages</summary>
+          <div class="stack"><div id="parcours-banc" class="skills" translate="no"></div>
+            <div id="sonde-banc"></div>
+            <details class="pli"><summary>Tester le fil de la phrase et comparer les étages</summary>
               <p>Chaque scène existe en deux versions. Si la clé passe du tiroir au panier, la suite préférée doit changer aussi. On compare la probabilité des suites entières, ponctuation comprise. Une marge positive favorise la suite attendue. Les deux versions doivent réussir. On répète le test après une digression. Les arbitres calibrés sans réinjection sont inclus quand ils sont disponibles.</p>
               <label>Scènes à afficher<select id="sondes-choix"><option value="toutes">Les deux séries</option><option value="recits">Récits · 24 paires réservées</option><option value="initial">Historique · 24 paires</option></select></label>
-              <button type="button" id="corpus-probe">Évaluer le modèle actif sur CPU</button><div id="corpus-result" role="status"></div>
+              <button type="button" id="corpus-probe">Tester les récits sur le modèle actif</button><div id="corpus-result" role="status"></div>
             </details>
-            <details class="pli"><summary>Comparer A, B et C à l’aveugle</summary>
-              <p>Après les trois reprises complètes, choisis une expérience dans le catalogue. Le Studio vérifie les empreintes des lots et mélange les réponses. Chaque modèle utilise son dernier étage sur CPU, avec les mêmes réglages.</p>
-              <label>Amorce commune<textarea id="abc-texte" rows="3">Lina avait promis à Jules de ne pas réveiller leur petite sœur. La clé glissa de sa main et tomba sur le carrelage. Aussitôt, Lina</textarea></label>
-              <label>Graine<select id="abc-seed"><option>19</option><option>83</option><option>157</option></select></label>
-              <p>250 tokens au maximum · température 0,8 · Top-P 0,9 · pénalité de répétition 1,1. Essaie plusieurs amorces et graines avant de conclure.</p>
-              <button id="abc-generer" type="button">Générer trois suites</button>
-              <div id="abc-resultat" role="status"></div>
-            </details><div id="conversation" role="log" aria-live="polite"></div>
+          </div>
+        </details>
+        <div class="workgrid">
+          <section class="panel chat-panel"><div id="conversation" role="log" aria-live="polite"></div>
             <p id="chat-etat" role="status"></p><form id="chat-form"><label>Message ou amorce<textarea id="prompt" rows="4" required placeholder="Explique ce que fait une liste Python…"></textarea></label><button class="primary" id="envoyer">Générer</button></form>
           </section>
           <section class="panel settings"><h2>Génération</h2>
@@ -1535,9 +1559,10 @@
 
       <section id="audit" class="view" hidden>
         <div class="intro">
-          <div><h1>Qualité</h1><p>Compare les checkpoints sur la même suite de tâches et suis leur progression.</p></div>
+          <div><h1>Évaluation</h1><p>Compare les checkpoints sur la même suite de tâches et suis leur progression.</p></div>
           <div class="actions"><button id="auditer-express">Audit Express</button><button id="auditer-complet" class="primary">Audit Complet</button></div>
         </div>
+        <section id="parcours-audit" class="panel skills" translate="no"></section>
         <section class="panel stack">
           <div class="audit-controles">
             <label>Protocole comparé<select id="audit-profil"><option value="complet">Complet · 105 réponses</option><option value="express">Express · 14 réponses</option></select></label>

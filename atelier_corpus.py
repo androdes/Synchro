@@ -739,7 +739,8 @@ def apercu(options):
 
 
 @torch.inference_mode()
-def evaluer(model, tok, job, jury=None):
+def evaluer(model, tok, job, jury=None, *, parcours=False):
+    import math
     from collectif import EXCLUS, cible as proba_cible, reclasser, signaux, tete
 
     device = model.token.weight.device
@@ -886,6 +887,9 @@ def evaluer(model, tok, job, jury=None):
             )
     from sondes_recits import questions as contrastes
     questions.extend(contrastes())
+    if parcours:
+        from sondes_progressives import questions as progressives
+        questions = list(progressives())
     resultats = []
     model.eval()
     for nom, amorce, oui, non in questions:
@@ -934,6 +938,9 @@ def evaluer(model, tok, job, jury=None):
                     valeurs.append(perte(proba_cible(ids_top, v2, y, vrai)))
             scores.append(valeurs)
         if len(scores) == 2:
+            if parcours and (tok.encode(oui, add_special_tokens=False).ids == tok.encode(non, add_special_tokens=False).ids
+                             or not all(math.isfinite(z) for ligne in scores for z in ligne)):
+                continue
             resultats.append(
                 dict(
                     nom=nom,

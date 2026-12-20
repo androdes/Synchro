@@ -112,6 +112,7 @@ def charger_inference(dossier, nom, device="cpu"):
     chemin = chemin_checkpoint(dossier, nom)
     ckpt = metadata(chemin, nom)
     model = construire_modele(ckpt)
+    model.pas_evaluation = int(ckpt.get("step", 0))
     if chemin.suffix == ".json":
         with TemporaryDirectory(prefix="syncro-inference-") as tmp:
             model.load_state_dict(etat_eclate(chemin, ckpt, Path(tmp)), assign=True)

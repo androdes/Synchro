@@ -82,6 +82,7 @@
     if(t!==ticket)return;
     const wanted=key||current()?.export;
     exports=r.exports;versions=r.versions;
+    exportsConnus=exports;afficherEffectifs();
     el('select').replaceChildren(...exports.map(x=>new Option((x.depot||x.export.split('/')[0])+' · '+new Date(x.date*1000).toLocaleString()+' · '+x.export.split('/')[1].slice(-6),x.export)));
     if(exports.some(x=>x.export===wanted))el('select').value=wanted;
     choose();

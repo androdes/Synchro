@@ -68,7 +68,7 @@ function installerSondesDomaines(id){
   const zone=$('sonde-'+id);
   const domaines=['Français','Anglais','Espagnol','Allemand','Italien','Portugais','Chinois','Arabe','Russe','Japonais','Mathématiques','Sciences','Logique','Dialogue','JSON','XML','Markdown','Expressions régulières','SQL','HTML','CSS','Débogage','Python','JavaScript','TypeScript','Java','C','C++','C#','Go','Rust','PHP','Shell','PowerShell','Kotlin','CUDA'];
   zone.innerHTML='<details class="pli"><summary>Langues, code et connaissances · comparer les étages et les experts</summary>'+
-    '<p>Le test utilise la dernière sauvegarde '+(id==='live'?'de la source des courbes':'du modèle actif')+'. Choisis une seule compétence pour un contrôle rapide sur le périphérique auxiliaire. Le test complet peut ralentir un entraînement en cours.</p>'+
+    '<p>Le test utilise la dernière sauvegarde du modèle actif. Choisis une seule compétence pour un contrôle rapide sur le périphérique auxiliaire. Le test complet peut ralentir un entraînement en cours.</p>'+
     '<label>Compétence<select><option value="tous">Toutes · '+domaines.length+' paires</option>'+domaines.map(d=>'<option>'+esc(d)+'</option>').join('')+'</select></label>'+
     '<button type="button" class="subtle">Mesurer les compétences</button><div role="status"></div>'+
     '<p>Chaque paire inverse un indice. L’étage réussit si les deux suites attendues sont mieux classées. Ce test court sonde la prédiction, sans exécuter le code. Une préférence sur deux phrases ne prouve pas la maîtrise du domaine.</p>'+
@@ -77,7 +77,7 @@ function installerSondesDomaines(id){
   bouton.onclick=async()=>{
     bouton.disabled=true;
     try{
-      const m=id==='live'?cibleCourbes(telemetrie?.run).modele:unifie.find(x=>x.id===$('models').value);
+      const m=unifie.find(x=>x.id===$('models').value);
       if(!m)throw Error('Choisis un modèle sauvegardé ou attends le premier checkpoint.');
       const groupe=choix.value;
       sortie.textContent='Chargement du checkpoint…';
@@ -86,13 +86,13 @@ function installerSondesDomaines(id){
       if(!result.length)throw Error('Aucun contraste encodable dans cette fenêtre. Vérifie le contexte et le vocabulaire.');
       if(!result[0].charges)throw Error('Redémarre le Studio pour activer les tests par domaine.');
       const groupes=groupe==='tous'?domaines:[groupe];
-      sortie.innerHTML='<p><b>'+esc(m.alias||m.nom)+'</b> · '+esc(result[0].appareil||'cpu')+' · pas sélectionné '+n(m.pas)+' · '+result.length+' / '+(groupes.length*2)+' exemples encodés</p>'+
+      sortie.innerHTML='<p><b>'+esc(m.alias||m.nom)+'</b> · '+esc(result[0].appareil||'cpu')+' · pas sélectionné '+n(result[0].pas??m.pas)+' · '+result.length+' / '+(groupes.length*2)+' exemples encodés</p>'+
         groupes.map(nom=>{
           const paire=result.filter(r=>r.nom===nom);
           if(paire.length!==2)return '<p>'+esc(nom)+' · paire incomplète, exclue</p>';
           const etages=paire[0].marges.map((_,i)=>'E'+i+' '+paire.filter(r=>r.marges[i]>0).length+'/2');
           return '<details><summary>'+esc(nom)+' · '+etages.join(' · ')+'</summary>'+
-            paire.map(r=>'<p style="white-space:pre-wrap">'+esc(r.amorce)+'<b>'+esc(r.attendu)+'</b> · alternative '+esc(r.alternative)+'<br>Marges · '+r.marges.map((v,i)=>'E'+i+' '+(v>0?'+':'')+n(v)).join(' · ')+'</p>').join('')+
+            paire.map(r=>'<p translate="no" style="white-space:pre-wrap">'+esc(r.amorce)+'<b>'+esc(r.attendu)+'</b></p><small>Alternative · <span translate="no">'+esc(r.alternative)+'</span></small>'+expliquerMarges(r.marges,r.marges.map((_,i)=>'E'+i))).join('')+
             paire[0].charges.map((a,i)=>{
               if(!a.length)return '';
               const compte=a.map((v,j)=>v+paire[1].charges[i][j]),total=compte.reduce((a,b)=>a+b,0);

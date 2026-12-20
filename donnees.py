@@ -432,6 +432,8 @@ def mesurer_corpus_sft(data, train_file, val_file, text_field, contexte, tokeniz
             raise ValueError("Mesure SFT en mémoire indisponible pour ce volume. Utilise un échantillon.")
         train = (data / "train.txt").read_text(encoding="utf-8")
     else:
+        if train_file.stat().st_size >= 256 * 1024**2:
+            raise ValueError("Mesure SFT en mémoire indisponible pour ce volume. Utilise un échantillon.")
         textes = documents(train_file, text_field)
         if val_file is not None:
             if not val_file.is_file():

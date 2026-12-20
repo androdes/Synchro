@@ -157,7 +157,7 @@ function creerAtelierCorpus(){
       const parts=[['French Stories',55],['Gutenberg',15],['FineWeb',20-c.recits],['Wikipédia',10],['Scènes construites',c.recits]].map(([k,v])=>[k,v/100]);
       const contenu=barre(parts)+parts.map(([k,v])=>'<p>'+esc(k)+' · '+n(v*100)+' % · ≈ '+n(Math.round(v*volume))+' tokens</p>').join('');
       $('recits-mix').innerHTML=contenu;
-      plan.hidden=false;plan.innerHTML='<h3>Récits B · lecture locale</h3>'+contenu;
+      plan.hidden=false;plan.innerHTML='<h3>Récits · lecture locale</h3>'+contenu;
       return;
     }
     plan.hidden=$('corpus-options').hidden=$('corpus-random-label').hidden=!o;
@@ -223,7 +223,7 @@ function creerAtelierCorpus(){
           (s.indisponibles?.includes(i)?'<b style="color:#ffcb86">Source en attente ou filtrée</b>':'')+'</div></div>';
       }).join('')+
       (parts.length>10?'</details>':'')+
-      (s.recits?'<small>Lecture locale sans recyclage pendant cette reprise. Certains livres peuvent avoir été vus avant B.</small>':'<small>Une relecture réutilise des textes déjà vus. Si le compteur grimpe vite, baisse le poids de la source ou ajoute des récits différents. Les deux barres montrent le réel puis la cible.<br>Tokens par langue estimée · '+Object.entries(s.langues).map(([k,v])=>esc(k)+' '+n(v)).join(' · ')+'<br>Rejets · '+(Object.entries(s.rejets).map(([k,v])=>esc(k)+' '+n(v)).join(' · ')||'aucun')+'</small>');
+      (s.recits?'<small>Lecture locale sans recyclage pendant cette reprise. Certains livres peuvent avoir été vus auparavant.</small>':'<small>Une relecture réutilise des textes déjà vus. Si le compteur grimpe vite, baisse le poids de la source ou ajoute des récits différents. Les deux barres montrent le réel puis la cible.<br>Tokens par langue estimée · '+Object.entries(s.langues).map(([k,v])=>esc(k)+' '+n(v)).join(' · ')+'<br>Rejets · '+(Object.entries(s.rejets).map(([k,v])=>esc(k)+' '+n(v)).join(' · ')||'aucun')+'</small>');
   }
   action('corpus-probe',async()=>{
     const zone=$('corpus-result'),modele=pageActive()?.id||modeleActif();
@@ -240,13 +240,13 @@ function creerAtelierCorpus(){
       const choix=$('sondes-choix').value;
       const bloc=(recent,themes)=> {
         const ps=paires.filter(([x])=>nouveau(x)===recent);
-        return ligne(recent?'Récits · référence B 4/24':'Historique · référence B 17/24',ps,24)+
+        return ligne(recent?'Récits':'Historique',ps,24)+
           ['court','long'].map(d=>ligne(d,ps.filter(([x])=>x.nom.endsWith(d+' A')),12)).join('')+
           '<details><summary>Par thème</summary>'+themes.map(t=>ligne(t,ps.filter(([x])=>x.nom.startsWith(t+' ')),recent?4:6)).join('')+'</details>';
       };
       zone.innerHTML='<p>'+esc(modele.split('/').at(-1))+' · '+esc(result[0].appareil||'cpu')+'</p>'+(choix==='initial'?'':bloc(true,['But','Cause','Identité','Position','Engagement','État']))+(choix==='recits'?'':bloc(false,['Lieu','Personnage','Objet','Intention']))+
         '<small>Deux variantes justes sont nécessaires. Les égalités échouent. Un score de préférence ne garantit pas que le modèle inventera une suite cohérente.</small>'+
-        result.filter(x=>choix==='toutes'||nouveau(x)===(choix==='recits')).map(x=>'<details class="pli"><summary>'+esc(x.nom)+' · '+x.marges.map((m,i)=>esc(labels[i])+' '+(m>0?'+':'')+n(m)).join(' · ')+'</summary>'+esc(x.amorce)+'<p>Attendu · '+esc(x.attendu)+'<br>Alternative · '+esc(x.alternative)+'</p></details>').join('')+'<small>'+result.length+' / '+total+' exemples encodables au total.</small>';
+        result.filter(x=>choix==='toutes'||nouveau(x)===(choix==='recits')).map(x=>'<details class="pli"><summary>'+esc(x.nom.replace(/ ([AB])$/,(_,v)=>v==='A'?' · 1':' · 2'))+'</summary><span translate="no">'+esc(x.amorce)+'</span><p>Attendu · <span translate="no">'+esc(x.attendu)+'</span><br>Alternative · <span translate="no">'+esc(x.alternative)+'</span></p>'+expliquerMarges(x.marges,labels)+'</details>').join('')+'<small>'+result.length+' / '+total+' exemples encodables au total.</small>';
     }
     $('sondes-choix').onchange=afficherResultats;
     afficherResultats();

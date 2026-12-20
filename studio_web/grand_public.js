@@ -113,7 +113,7 @@
     }
     if (sft) {
       if (!sft.dataset.gpTexte) sft.dataset.gpTexte = sft.textContent;
-      const voulu = modeSimple ? 'Améliorer le modèle actif →' : sft.dataset.gpTexte;
+      const voulu = modeSimple ? 'Adapter le modèle actif en SFT →' : sft.dataset.gpTexte;
       if (sft.textContent !== voulu && sft.textContent !== window.synEnglish?.[voulu]) sft.textContent = voulu;
       const cache = modeSimple && modelesVides === true;
       if (sft.hidden !== cache) sft.hidden = cache;
@@ -160,6 +160,7 @@
   }
 
   function autoFillCorpus() {
+    if (document.getElementById("source")?.value !== "hf") return;
     const dataset = document.querySelector('[name="hf_dataset"]');
     const modeSelect = form()?.elements?.mode;
     if (!dataset || !modeSelect) return;

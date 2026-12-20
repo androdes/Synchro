@@ -897,7 +897,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             c.profondeur = 1 if local_requis else 0
         base, mode = (None, "avec" if c.contexte_direct else "sans")
         if c.recits is not None and (c.experience or c.mode!="resume" or c.profondeur!=0 or c.stockage!="standard" or c.batch!=16 or c.contexte!=1024 or c.collectif or c.auxiliaire or c.controleur_auto or not c.atelier_corpus or c.pas>12818 or c.extension or c.adam8bit or c.moteur!="adamw"):
-            raise ValueError("Réapplique Récits B · reprise globale, 16 × 1 024, AdamW sans arbitre ni contrôleur.")
+            raise ValueError("Reprise narrative globale, 16 × 1 024, AdamW sans arbitre ni contrôleur.")
         if c.efficacite:
             from efficacite import verifier
             o=c.efficacite
@@ -930,7 +930,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         if c.profondeur != 1 and local_requis:
             raise ValueError("Gradient partagé · sélectionne tous les étages simultanés, texte local sans offload classique, croissance ni parcours segmenté.")
         if c.experience and (c.mode!="resume" or c.stockage!="standard" or c.collectif or c.controleur_auto or c.workers.strip() or c.cycle_etages or c.etage_actif!=-1 or c.offload or c.moteur!="adamw" or c.adam8bit or not c.checkpointing or not c.atelier_corpus):
-            raise ValueError("Réapplique le profil A/B/C pour retrouver le protocole commun.")
+            raise ValueError("Ce checkpoint utilise un ancien protocole figé. Quitte ce protocole pour modifier les réglages.")
         pagine=c.stockage!="standard"
         if c.placement_global != "auto" and (
             not pagine or c.etages < 2 or 0 < c.profondeur < c.etages
@@ -1516,29 +1516,43 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         modele=c.get("modele","")
         f=index_int4(modele)
         chemin,mode=(f.parent,None) if f else modele_perm(modele)
-        def sonder(model,tok,job):
+        def sonder(model,tok,job,rev,pas):
+            from collectif import revision
+            cible=f or chemin_checkpoint(chemin,mode)
+            if revision(cible)!=rev:
+                raise ValueError("Le checkpoint a changé pendant le chargement. Relance la mesure.")
+            if c.get("serie")=="progression":
+                from sondes_progressives import VERSION
+                jury=lire_jury(cible,rev)
+                lignes=evaluer(model,tok,job,jury,parcours=True)
+                for ligne in lignes:
+                    ligne.update(pas=pas,protocole=VERSION,revision=str(rev[0]),memoire=bool(jury and jury.get("memoire")))
+                return lignes
             if c.get("serie")=="domaines":
                 from sondes_domaines import mesurer
-                return mesurer(model,tok,job,c.get("groupe","tous"))
-            return evaluer(model,tok,job,lire_jury(f or chemin_checkpoint(chemin,mode)))
+                return [dict(x,pas=pas) for x in mesurer(model,tok,job,c.get("groupe","tous"))]
+            return evaluer(model,tok,job,lire_jury(cible,rev))
         def travail(job):
             def tester(device):
+                from collectif import revision
+                rev=revision(f or chemin_checkpoint(chemin,mode))
                 job.update(progression="Évaluation · "+device)
                 if f:
                     from inference_pages import charger_pages
-                    (model,tok,_),cache,_=charger_pages(chemin,device,0,1,False)
+                    (model,tok,_),cache,pas=charger_pages(chemin,device,0,1,False)
                     try:
-                        return sonder(model,tok,job)
+                        return sonder(model,tok,job,rev,pas)
                     finally:
                         cache.valeurs.clear()
                 model,tok,_=charger_inference(chemin,mode,device)
-                return sonder(model,tok,job)
+                return sonder(model,tok,job,rev,model.pas_evaluation)
             with calcul:
                 run=controleur.etat()
                 actif=run and run["code"] is None
                 device=cible_auxiliaire(ressources(racine)["gpu"],run.get("device","cuda:0") if actif else None,
                                         c.get("auxiliaire","cpu"))
-                if device!="cpu":
+                # nvidia-smi voit aussi les cartes masquées au processus PyTorch.
+                if device!="cpu" and torch.device(device).index < torch.cuda.device_count():
                     try:
                         with torch.cuda.device(device):
                             return [dict(x,appareil=device) for x in tester(device)]

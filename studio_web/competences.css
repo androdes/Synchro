@@ -1,0 +1,13 @@
+.skills{min-width:0;overflow-wrap:anywhere}
+.skills h2,.skills p,.skills article{margin:12px 0}
+.skills article{border-left:3px solid #65cebd;padding:2px 15px;background:#11202c}
+.skills details{margin:10px 0}
+.skills summary,#tests-banc>summary{cursor:pointer;color:#79e3ce;font-weight:600}
+.skill-stages>div{display:grid;grid-template-columns:minmax(105px,1fr) 2fr 55px;gap:12px;align-items:center;margin:8px 0}
+.skill-stages meter{width:100%;accent-color:#70e1ce}
+.skill-radar{display:grid;grid-template-columns:minmax(205px,1fr) minmax(260px,1.3fr);gap:18px;align-items:center}
+.skill-radar svg{width:100%;max-height:300px}
+.skill-radar td,.skill-radar th{text-align:left;padding:9px 5px;border-bottom:1px solid #324258}
+.skill-trend{display:flex;height:70px;gap:5px;align-items:end;border-bottom:1px solid #435568}
+.skill-trend span{background:#70e1ce;flex:1;max-width:38px;border-radius:4px 4px 0 0}
+@media(max-width:700px){.skill-radar{grid-template-columns:1fr}.skill-radar table{font-size:13px}}

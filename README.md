@@ -51,6 +51,10 @@ venv/bin/python app.py studio
 
 A tiny test checks that training, saving and generation work. Expect rough text. For a more revealing experiment, keep the same prompt and sampling settings as you train. Does the model remember the promise? Change *brother* to *dog* and see what changes.
 
+### Does your model follow the story?
+
+Open **Test bench** and run the French comprehension test. Change one clue and the right answer flips. See which stages fix a mistake and whether an arbiter helps. **Evaluation** compares complete results on five axes. **Telemetry** can track checkpoints every 500 or 2,000 steps while Studio is open. Results stay in this browser. Check free generation separately, especially when a chat repeats itself.
+
 ## What can my computer handle?
 
 Start on **Home**. The first estimate explores how large a paged mixture-of-experts model could fit on your machine. The second shows what your current training plan needs. The two numbers answer different questions.

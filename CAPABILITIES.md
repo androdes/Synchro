@@ -10,7 +10,7 @@ Inventaire statique des déclarations. Les options peuvent être conditionnelles
 
 Identifiants repérés dans [studio.py](studio.py) et [les scripts du Studio](studio_web/). Le Studio complète le catalogue de `GET /api/presets` côté navigateur.
 
-`ESSAI_RAPIDE`, `contexte`, `fil_fr_60m`, `fil_fr_60m_arbitre`, `fil_fr_60m_contextuel`, `fil_fr_60m_continu`, `fondamental`, `gradient_A`, `gradient_B`, `gradient_C`, `mini_comparaison_pyramidal`, `mini_comparaison_uniforme`, `moe_3060_7b`, `pyramide_decouverte`, `pyramide_fr_python`, `pyramide_sequentiel`, `recits_B`, `reprise_fil_fr_60m_300m`, `sft`, `syncro11500_pre`, `syncro135_pre`, `syncro135_sft`, `syncro1370_pre`, `syncro1370_sft`, `syncro160_pre`, `syncro2650_pre`, `syncro2650_sft`, `syncro35_pre`, `syncro420_pre`, `syncro420_repere_pre`, `syncro420_sft`, `syncro4460_pre`, `syncro62_pre`, `syncro62_sft`, `vision`
+`ESSAI_RAPIDE`, `contexte`, `fil_fr_60m`, `fil_fr_60m_arbitre`, `fil_fr_60m_contextuel`, `fil_fr_60m_continu`, `fondamental`, `mini_comparaison_pyramidal`, `mini_comparaison_uniforme`, `moe_3060_7b`, `pyramide_decouverte`, `pyramide_fr_python`, `pyramide_sequentiel`, `reprise_fil_fr_60m_300m`, `sft`, `syncro11500_pre`, `syncro135_pre`, `syncro135_sft`, `syncro1370_pre`, `syncro1370_sft`, `syncro160_pre`, `syncro2650_pre`, `syncro2650_sft`, `syncro35_pre`, `syncro420_pre`, `syncro420_repere_pre`, `syncro420_sft`, `syncro4460_pre`, `syncro62_pre`, `syncro62_sft`, `vision`
 
 Profils de [profils.py](profils.py) · `Personnalisé`, `1. Test rapide (2M · vérification technique)`, `2. Léger FR (35M · RTX 3060 rapide)`, `3. Moyen FR (120M · bonne cohérence)`, `4. Grand FR (600M · GPU ou Offload RAM)`, `5. SFT Assistant style Claude (reprise courte)`, `Pré-entraînement Bilingue FR + Code + EN`, `SFT Assistant Dev FR/Code (conversationnel)`
 
@@ -913,7 +913,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### train
 
-- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `seed`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `cible-tokens`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
+- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
 - Menu `preset-choix` · voir Studio
 - Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `base` · voir Studio
@@ -984,13 +984,13 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `chart-axe` · `global`, `phase`
 - Menu `chart-cycle` · voir Studio
 - Menu `routage-etage` · voir Studio
+- Menu `skill-freq` · voir Studio
 - button · `pause`, `stop`, `resume`, `refine`, `voir-validation-hf`
 
 ### chat
 
 - input · `temperature`, `graine-generation`, `top-p`, `jury-poids`, `jury-seuil`, `jury-memoire-chat`, `jury-contexte-chat`, `seuil-sortie`, `stabilite-sortie`, `entropie-sortie`, `penalty`, `max-tokens`, `chat-image`, `chat-auto`, `int4-groupe`, `int4-cache`, `int4-anticiper`, `api-tools`
 - Menu `sondes-choix` · `toutes`, `recits`, `initial`
-- Menu `abc-seed` · voir Studio
 - Menu `chat-mode` · `assistant`, `brut`
 - Menu `politique-sortie` · `auto`, `complet`, `appris`, `manuel`, `vote`, `arbitre`, `contextuel`, `adaptatif`
 - Menu `jury-k-chat` · voir Studio
@@ -998,8 +998,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `jury-appareil` · `auto`, `cpu`
 - Menu `chat-device` · `auto`, `cpu`
 - Menu `api-protocole` · `openai`, `ollama`
-- textarea · `abc-texte`, `prompt`, `jury-texte`, `controleur-texte`
-- button · `chat-reset`, `corpus-probe`, `abc-generer`, `envoyer`, `jury-calibrer`, `controleur-entrainer`, `api-copier`
+- textarea · `prompt`, `jury-texte`, `controleur-texte`
+- button · `chat-reset`, `corpus-probe`, `envoyer`, `jury-calibrer`, `controleur-entrainer`, `api-copier`, `skill-run`
 
 ### audit
 
@@ -1007,6 +1007,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `audit-profil` · `complet`, `express`
 - Menu `audit-tri` · `score`, `secondes_tache`, `tokens_seconde`, `vram`, `cout_tache`
 - Menu `audit-axe` · `date`, `tokens`
+- Menu `skill-pick-0` · voir Studio
+- Menu `skill-pick-1` · voir Studio
 - button · `auditer-express`, `auditer-complet`
 
 ### hf
@@ -1141,6 +1143,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `essai`
 - **[sondes_domaines.py](sondes_domaines.py)** Contrastes fixes pour le banc d’essai, séparés du flux d’entraînement.
   - `contrastes`, `mesurer`
+- **[sondes_progressives.py](sondes_progressives.py)** Parcours français v1. Un succès exige les deux variantes de chaque paire.
+  - `questions`
 - **[sondes_recits.py](sondes_recits.py)** Contrastes hors des canevas de fabrication du corpus.
   - `questions`, `mesurer`
 - **[studio.py](studio.py)** API locale de Syncro Studio.

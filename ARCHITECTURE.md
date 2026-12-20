@@ -77,7 +77,7 @@ Le relais restreint les routes au catalogue authentifié, à la réservation et 
 
 En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement par l’atelier en flux, avec remplissage des fenêtres si aucun réglage explicite n’est fourni. Le lecteur sépare les documents sur une ligne vide, conserve les fins de ligne normalisées et calcule l’empreinte par blocs. Le parcours standard et le parcours paginé partagent ce lecteur. Le SFT en mémoire et les gros fichiers individuels demandent un découpage préalable. Pour reprendre une collecte, le Studio peut relire les réglages de la base d’annotations en lecture seule. La restauration ne modifie ni les données ni les identifiants de connexion.
 
-À la reprise, le Studio conserve le dossier choisi explicitement dans la Fabrique ou saisi dans les données. Le verrou reste dans l’onglet jusqu’au déverrouillage. Les sources Hugging Face et les mélanges par étage de la recette précédente sont alors écartés. Le contrôle final refuse une source divergente avant l’envoi à l’API.
+À la reprise, le Studio conserve le dossier choisi explicitement dans la Fabrique ou saisi dans les données. Dans cet onglet, la sélection remplace les formulaires de sources par un récapitulatif jusqu’au clic sur « Changer de source ». Les sources Hugging Face et les mélanges par étage de la recette précédente sont alors écartés. Le contrôle final refuse une source divergente avant l’envoi à l’API.
 
 ## Fabrique et diffusion des corpus
 
@@ -92,3 +92,9 @@ La préparation accepte `mode=physical` par défaut ou `recipe`. Le serveur reca
 En mode recette, chaque ligne Parquet remplace le texte par sa référence de lecture et son empreinte SHA-256 exacte. Le rang commence à 1 ou vaut 0 pour les anciens exports sans rang. La révision consultée lors de l’audit ne certifie pas la version collectée. La sélection matérialisée conserve le résultat du filtrage sans réexécuter le juge. Seuls les documents qui passent les contrôles de qualité et de confidentialité sont référencés.
 
 À l’import, `reconstruire=true` autorise la lecture des flux d’origine avec `limite` lignes par configuration et champ (250 000 par défaut, un million au maximum). Un index SQLite temporaire sur disque réordonne les textes retrouvés. Toute empreinte exacte manquante bloque la création de l’export local. Les empreintes peuvent révéler l’appartenance d’un document au corpus.
+
+## Évaluation progressive FR-1
+
+`POST /api/competences` avec `serie=progression` évalue les 15 paires fixes de [sondes_progressives.py](sondes_progressives.py) sur la sauvegarde chargée, standard ou INT4 paginée. Le moteur additionne les log-probabilités des tokens de chaque suite à amorce égale. Il faut deux marges strictement positives pour gagner la paire. Les égalités échouent. Une variante hors contexte, inconnue ou non discriminable exclut la paire. La note par niveau utilise le dernier étage. Le vote statistique et le reclassement contextuel sont comparés séparément si disponibles et compatibles avec un passage sans réinjection.
+
+Le Banc d’essai donne les détails. La télémétrie peut déclencher une mesure sur le dernier checkpoint observé, tous les 500 ou 2 000 pas au minimum pendant qu’un onglet Studio est ouvert. Suivi désactivé initialement. Une évaluation charge un modèle supplémentaire sur l’appareil auxiliaire ou le CPU, sans modifier l’optimiseur. Le navigateur conserve les 100 derniers bilans complets et le radar compare les notes du dernier étage d’un même protocole. Les poids ne sont pas archivés. Toute modification des questions ou du calcul impose une nouvelle version. Le classement de suites n’évalue ni la génération libre ni la robustesse sur des problèmes inédits.
