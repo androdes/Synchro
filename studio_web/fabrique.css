@@ -32,3 +32,9 @@ body.mode-simple #lib-build .workgrid{grid-template-columns:1fr}
 #lib-build .gp-cartes{flex-wrap:wrap}
 #lib-build .gp-carte-mini{flex:1 1 190px}
 @media(max-width:750px){#lib-sources article{grid-template-columns:1fr}.lib-tabs button{flex:1 1 140px}}
+#lib-sources [data-risk],#lib-sources small{display:block}
+#lib-sources [data-risk=compatible]{color:#79e3bc}
+#lib-sources [data-risk=conditional]{color:#fbd389}
+#lib-sources [data-risk=uncertain]{color:#ffac73}
+#lib-sources [data-risk=incompatible]{color:#ff9898}
+#lib-sources article label{grid-column:1/-1}

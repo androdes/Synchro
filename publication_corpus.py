@@ -1,6 +1,8 @@
 """Bibliothèque locale, audit indicatif et diffusion volontaire d’exports de la Fabrique."""
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
+import sqlite3
+from typing import Literal
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +25,7 @@ class Selection(BaseModel):
 
 
 class Preparation(Selection):
+    mode: Literal["physical","recipe"] = "physical"
     audit: str = Field(pattern=r"^[a-f0-9]{64}$")
     sources: dict[str, str] = Field(min_length=1, max_length=100)
     taille: int = Field(default=128, ge=16, le=512)
@@ -31,6 +34,11 @@ class Preparation(Selection):
 
 class Depot(BaseModel):
     depot: str = Field(pattern=rf"^{NOM}/{NOM}$")
+
+
+class Importation(Depot):
+    reconstruire: bool = False
+    limite: int = Field(default=250000, ge=1, le=1000000)
 
 
 class Envoi(Depot):
@@ -93,13 +101,28 @@ def licence(api, nom):
         licences = (info.card_data or {}).get("license", [])
         if isinstance(licences, str):
             licences = [licences]
-        etiquette = ", ".join(licences) or "?"
-        motif = "review" if len(licences)==1 and etiquette in LICENCES else "unknown"
-        if info.gated or info.private or nom.startswith(("bigcode/", "codeparrot/", "wikimedia/", "HuggingFaceFW/")):
-            motif = "rights"
-        return dict(licence=etiquette, revision=info.sha, statut=motif)
+        codes = sorted(set(str(x).strip().lower() for x in licences))
+        etiquette = ", ".join(codes) or "?"
+        if not re.fullmatch(r"[a-z0-9.?_ +,-]{1,250}", etiquette):
+            etiquette = "?"
+        statut, motif = "uncertain", "unknown"
+        if len(codes)==1 and codes[0] in {"no-redistribution","no-redistribute","redistribution-prohibited"}:
+            statut, motif = "incompatible", "forbidden"
+        elif info.gated or info.private:
+            motif = "restricted"
+        elif len(codes)>1:
+            motif = "multiple"
+        elif codes == ["cc0-1.0"]:
+            statut, motif = "compatible", "cc0"
+        elif len(codes)==1 and codes[0] in LICENCES | {
+                "cc-by-3.0","cc-by-sa-3.0","cc-by-sa-4.0","cc-by-nc-4.0","cc-by-nc-sa-4.0",
+                "cc-by-nc-3.0","cc-by-nc-sa-3.0","odc-by","odbl-1.0"}:
+            statut, motif = "conditional", "terms"
+        if not info.sha:
+            statut, motif = "uncertain", "offline"
+        return dict(licence=etiquette, revision=info.sha, statut=statut, motif=motif)
     except Exception:
-        return dict(licence="?", revision=None, statut="offline")
+        return dict(licence="?", revision=None, statut="uncertain", motif="offline")
 
 
 def annotations(dossier, suivi):
@@ -169,8 +192,14 @@ def fiche(meta):
                    "Pattern checks for sensitive content are incomplete. Review examples before use.",
                    "", "## Statistics", "", "~~~json", json.dumps(stats, indent=2, ensure_ascii=False), "~~~",
                    "", "## Sources", "", "Each source retains its own terms. Links identify the cards consulted during review, not necessarily the revision collected."])
+    if meta.get("mode")=="recipe":
+        lignes[lignes.index("# Synchro corpus")] = "# Synchro reconstruction recipe (no document text)"
+        lignes.insert(lignes.index("## Statistics"), "In Synchro Corpus Builder, import this repository and enable reconstruction. Review upstream terms and obtain access first. Read the upstream train split using source, subset and field via donnees.flux_huggingface. Match sha256 of UTF-8 bytes and keep the original Parquet order within each split. The selected fingerprints encode the filtering result. Current upstream streams may differ from collection. Missing exact matches stop the import. Fingerprints can reveal document membership.\n")
     for nom, src in meta["sources"].items():
-        lignes.extend(["", f"- [{nom}](https://huggingface.co/datasets/{nom}/tree/{src['revision']}) · {src['licence']}",
+        url = f"https://huggingface.co/datasets/{nom}"
+        if src["revision"]:
+            url += "/tree/"+src["revision"]
+        lignes.extend(["", f"- [{nom}]({url}) · {src['licence']} · {src['statut']}",
                        "", "      " + src["notice"].replace("\n","\n      ")])
     return "\n".join(lignes)+"\n"
 
@@ -186,8 +215,11 @@ def preparer(base, c, audit, suivi):
     retenues = {}
     for nom, notice in c.sources.items():
         src = audit["sources"].get(nom)
-        if not src or src["statut"] != "review" or not src["revision"]:
+        verifier_depot(nom)
+        if not src or (c.mode=="physical" and (src["statut"] not in {"compatible","conditional"} or not src["revision"])):
             raise ValueError("Source exclue par l’audit.")
+        if c.mode=="recipe" and not notice.strip():
+            notice = "References only. Check upstream access and terms."
         if not 8 <= len(notice.strip()) <= 5000 or SECRET.search(notice) or re.search(r"/home/|/run/media/|[<>]",notice):
             raise ValueError("Vérifie les mentions publiques de chaque source.")
         retenues[nom] = dict(**src, notice=notice.strip())
@@ -237,12 +269,18 @@ def preparer(base, c, audit, suivi):
                 continue
             langue = diagnostic(texte[:1200])[0]
             genre = {"texte":"text","maths":"math","sciences":"science"}.get(type_source(src),type_source(src))
-            lot.append(dict(text=texte, source=src[0], subset=src[1] or "", id=a["id"],
-                            language=langue, domain=genre, score=int(a["score"]), license=retenues[src[0]]["licence"]))
+            ligne = dict(source=src[0], subset=src[1] or "", id=a["id"],
+                            language=langue, domain=genre, score=int(a["score"]), license=retenues[src[0]]["licence"])
+            if c.mode=="recipe":
+                ligne.update(field=src[2], split="train", sha256=hashlib.sha256(texte.encode()).hexdigest(),
+                             rank=int(a.get("rang",0)), audit_revision=retenues[src[0]]["revision"] or "")
+            else:
+                ligne["text"]=texte
+            lot.append(ligne)
             for cle, val in (("documents",part),("languages",langue),("domains",genre),("repositories",src[0])):
                 stats[cle][val] += 1
             somme += int(a["score"])
-            poids = len(texte.encode())
+            poids = len(texte.encode()) if c.mode=="physical" else len(json.dumps(ligne))
             taille += poids
             tampon += poids
             if tampon >= 4*1024**2 or len(lot)>=256 or taille>=c.taille*1024**2:
@@ -255,7 +293,7 @@ def preparer(base, c, audit, suivi):
         if not all(stats["documents"][k] for k in PARTITIONS):
             raise ValueError("Sélection vide pour l’entraînement ou la validation.")
         stats["mean_score"]=round(somme/sum(stats["documents"].values()),2)
-        meta = dict(stats=stats, sources={k:v for k,v in retenues.items() if stats["repositories"][k]})
+        meta = dict(mode=c.mode, stats=stats, sources={k:v for k,v in retenues.items() if stats["repositories"][k]})
         (sortie/"README.md").write_text(fiche(meta),encoding="utf-8")
         fichiers = {f.relative_to(sortie).as_posix():dict(sha256=empreinte_fichier(f),size=f.stat().st_size)
                     for f in sorted(sortie.rglob("*")) if f.is_file()}
@@ -268,7 +306,7 @@ def preparer(base, c, audit, suivi):
 
 def resume(meta):
     return {k:meta[k] for k in ("paquet","export","stats")} | dict(
-        octets=sum(f["size"] for f in meta["fichiers"].values()), fichiers=len(meta["fichiers"]))
+        mode=meta.get("mode","physical"), octets=sum(f["size"] for f in meta["fichiers"].values()), fichiers=len(meta["fichiers"]))
 
 
 def verifier_depot(depot):
@@ -359,7 +397,34 @@ def envoyer(base, c, api, suivi):
     return dict(depot=c.depot,revision=sha,public=c.public)
 
 
-def recuperer(base, depot, api, suivi):
+def reconstituer(db, limite, suivi):
+    from donnees import flux_huggingface
+    db.execute("CREATE INDEX group_refs ON refs(repo,config,champ)")
+    for repo, config, champ, restant in db.execute("SELECT repo,config,champ,count(*) FROM refs GROUP BY repo,config,champ").fetchall():
+        verifier_depot(repo)
+        if Path(repo).exists():
+            raise ValueError("Version invalide.")
+        if not all(re.fullmatch(r"[a-zA-Z0-9_+./ -]{0,150}",x) and ".." not in x for x in (config,champ)):
+            raise ValueError("Version invalide.")
+        from itertools import islice
+        flux = flux_huggingface(repo,config or None,"train",champ)
+        for i, row in enumerate(islice(flux,limite)):
+            if i%100==0:
+                suivi("rebuild",i,limite)
+            t=row["texte"]
+            if not t:
+                continue
+            h=hashlib.sha256(t.encode()).hexdigest()
+            restant-=db.execute("UPDATE refs SET texte=? WHERE hash=? AND repo=? AND config=? AND champ=? AND texte IS NULL",
+                                (t,h,repo,config,champ)).rowcount
+            if not restant:
+                break
+        if restant:
+            raise ValueError(f"{repo} · {config} · {restant} · " + "Empreintes introuvables. Vérifie la source et la limite de lecture.")
+        db.commit()
+
+
+def recuperer(base, depot, api, suivi, reconstruire=False, limite=250000):
     """Lit uniquement les fragments Synchro d’une révision figée, sans script distant."""
     import pyarrow.parquet as pq
     from atelier_corpus import empreinte
@@ -383,14 +448,31 @@ def recuperer(base, depot, api, suivi):
         comptes=Counter()
         flux={k:stack.enter_context((dossier/(k+".txt")).open("wb")) for k in PARTITIONS}
         notes=stack.enter_context((dossier/"annotations.jsonl").open("w",encoding="utf-8"))
+        chemins=[]
+        db=stack.enter_context(closing(sqlite3.connect(str(Path(tmp)/"index.db"))))
+        db.execute("CREATE TABLE refs(hash TEXT PRIMARY KEY,repo TEXT,config TEXT,champ TEXT,texte TEXT)")
         for i,nom in enumerate(noms):
             suivi("download",i,len(noms))
-            part=nom.split("/")[1].split("-")[0]
             fichier=api.hf_hub_download(repo_id=depot,filename=nom,repo_type="dataset",revision=info.sha)
-            for batch in pq.ParquetFile(fichier).iter_batches(batch_size=128,columns=["text","id","score"]):
+            chemins.append((nom,fichier))
+            pf=pq.ParquetFile(fichier)
+            if ("text" not in pf.schema_arrow.names) != reconstruire:
+                raise ValueError("Vérifie le mode d’import. Une recette nécessite la reconstruction.")
+            if reconstruire:
+                for batch in pf.iter_batches(batch_size=512,columns=["source","subset","field","sha256","split"]):
+                    suivi("download",i,len(noms))
+                    for r in batch.to_pylist():
+                        if r["split"]!="train" or not re.fullmatch("[a-f0-9]{64}",r["sha256"]):
+                            raise ValueError("Version invalide.")
+                        db.execute("INSERT INTO refs VALUES(?,?,?,?,NULL)",(r["sha256"],r["source"],r["subset"],r["field"]))
+        if reconstruire:
+            reconstituer(db,limite,suivi)
+        for i,(nom,fichier) in enumerate(chemins):
+            part=nom.split("/")[1].split("-")[0]
+            for batch in pq.ParquetFile(fichier).iter_batches(batch_size=128,columns=["sha256" if reconstruire else "text","id","score"]):
                 suivi("download",i,len(noms))
                 for ligne in batch.to_pylist():
-                    texte=ligne["text"]
+                    texte=db.execute("SELECT texte FROM refs WHERE hash=?",(ligne["sha256"],)).fetchone()[0] if reconstruire else ligne["text"]
                     if not isinstance(texte,str) or empreinte(texte)!=ligne["id"]:
                         raise ValueError("Empreinte de document invalide.")
                     contenu=texte.encode()
@@ -449,10 +531,10 @@ def installer(app, racine, soumettre, environnement, annule, local):
         return dict(exports=catalogue(base), versions=sorted(versions,key=lambda v:v["date"],reverse=True))
 
     @app.post("/api/corpus/recuperer")
-    def importer(c:Depot,request:Request):
+    def importer(c:Importation,request:Request):
         local(request)
         api=HfApi(endpoint="https://huggingface.co",token=environnement().get("HF_TOKEN") or False)
-        return travail(lambda suivi:recuperer(racine(),c.depot,api,suivi))
+        return travail(lambda suivi:recuperer(racine(),c.depot,api,suivi,c.reconstruire,c.limite))
 
     @app.post("/api/corpus/licences")
     def licences(c:Selection,request:Request):

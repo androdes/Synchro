@@ -14,15 +14,15 @@
   <script defer src="/assets/collectif.js?v=vote-exact2"></script>
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <script defer src="/assets/studio.js?v=multi3"></script>
-  <link rel="stylesheet" href="/assets/fabrique.css?v=4">
+  <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
   <script defer src="/assets/grand_public.js?v=10"></script>
   <link rel="stylesheet" href="/assets/collab.css?v=3">
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
-  <script defer src="/assets/bibliotheque.js"></script>
-  <script defer src="/assets/en.js?v=library1"></script>
+  <script defer src="/assets/bibliotheque.js?v=2"></script>
+  <script defer src="/assets/en.js?v=library2"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -1130,6 +1130,11 @@
           <details class="pli" id="lib-import"><summary>Récupérer un corpus Synchro depuis Hugging Face</summary>
             <p>Copie la dernière version du dépôt sur cette machine. Les fichiers Parquet et les textes décompressés occupent de la place. Choisis un auteur de confiance.</p>
             <label>Dépôt source<input id="lib-from" placeholder="owner/dataset" autocomplete="off"></label>
+            <label class="check"><input type="checkbox" id="lib-rebuild">Reconstruire une recette depuis les sources originales</label>
+            <div id="lib-budget" hidden>
+              <label>Documents à lire au maximum par configuration<input id="lib-limit" type="number" min="1" max="1000000" value="250000"></label>
+              <small>Uniquement pour un dépôt de confiance. La reconstruction relit les sources en ligne et stocke temporairement les textes sur disque. Vérifie leurs conditions et ton accès. Si une empreinte manque, aucun corpus partiel ne sera ajouté.</small>
+            </div>
             <button id="lib-download">Télécharger les deux partitions</button>
           </details>
         </section>
@@ -1138,7 +1143,18 @@
           <p>Seuls les noms des dépôts sont consultés sur Hugging Face. Les textes restent ici. Une licence déclarée ne garantit pas les droits sur chaque document.</p>
           <button id="lib-audit">Examiner les licences</button>
           <div id="lib-review" class="stack" hidden>
-            <p class="fab-avis">Les sources incertaines sont exclues. Pour chaque source à examiner, lis sa fiche et vérifie les droits à la date de collecte. Indique les auteurs, crédits, modifications et notices nécessaires. Ces mentions seront publiques.</p>
+            <label>Que veux-tu partager ?
+              <select id="lib-mode"><option value="physical">Corpus physique · les textes</option><option value="recipe">Recette reproductible · les références</option></select>
+            </label>
+            <p id="lib-physical" class="fab-avis">Le lecteur reçoit les textes prêts à utiliser. Sélectionne les sources compatibles ou sous conditions après vérification des droits sur chaque contenu. Ajoute les crédits, modifications et notices nécessaires.</p>
+            <p id="lib-recipe" class="fab-avis" hidden>Les textes restent ici. Les références et empreintes permettent de retrouver les mêmes documents dans le même ordre si les sources sont encore accessibles et inchangées. Elles peuvent révéler la présence d’un document. Vérifie aussi les droits sur ces métadonnées.</p>
+            <details class="pli"><summary>Comment lire les quatre niveaux ?</summary>
+              <p>Compatible signifie que la licence déclarée permet en principe la copie. Sous conditions demande de vérifier notamment les crédits, le partage à l’identique et les restrictions commerciales.</p>
+              <p>Incertain indique une information insuffisante. Incompatible signale une interdiction explicite de redistribution. Dans ces deux cas, seules les références sont proposées.</p>
+              <p>La fiche consultée aujourd’hui peut différer de celle de la collecte. Une licence de dépôt ne couvre pas forcément chaque texte. Cet audit reste indicatif.</p>
+            </details>
+            <label class="check" id="lib-all-row" hidden><input type="checkbox" id="lib-all">Sélectionner toutes les références</label>
+            <div id="lib-counts" class="fab-cartes"></div>
             <div id="lib-sources"></div>
             <h2>2 · Préparer une copie locale</h2>
             <p>Les documents refusés, les alertes sensibles et certains motifs comme les adresses e-mail sont écartés. Le contrôle automatique peut manquer des données personnelles. Relis le contenu avant diffusion.</p>
@@ -1152,7 +1168,7 @@
           <div id="lib-send" class="stack" hidden>
             <h2>3 · Vérifier et envoyer</h2>
             <label>Version locale préparée<select id="lib-version" translate="no"></select></label>
-            <div id="lib-summary" class="fab-cartes"></div>
+            <strong id="lib-kind"></strong><div id="lib-summary" class="fab-cartes"></div>
             <details class="pli" open><summary>Fiche du dataset en anglais</summary><pre class="log" id="lib-card"></pre></details>
             <p>Seuls la fiche et les fichiers Parquet seront envoyés. Les annotations internes, réglages et clés restent sur la machine. Crée un nouveau dépôt pour chaque version. En cas de coupure, reprends la même version et le même dépôt.</p>
             <div class="fields">

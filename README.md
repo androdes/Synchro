@@ -89,7 +89,9 @@ Use **Corpus Builder** to prepare and filter text, or choose a Hugging Face data
 
 **Reuse a dataset or share your own.** Open Corpus Builder, pick a saved version and check the training and validation counts. You can also import a Synchro Parquet dataset by its Hugging Face repository ID.
 
-To share a copy, review the source licenses, add credits and preview the English dataset card. Unknown or unsupported licenses are excluded. Check redistribution rights yourself, including the underlying texts. Uploads require a write token and start in a new private repository. Public visibility is opt-in. If the connection drops, select the same prepared version and repository to resume.
+To share a copy, review the source licenses, add credits and preview the English dataset card. The four ratings are compatible, conditional, uncertain and incompatible. Physical exports accept only reviewed compatible or conditional sources. Check redistribution rights yourself, including the underlying texts. Uploads require a write token and start in a new private repository. Public visibility is opt-in. If the connection drops, select the same prepared version and repository to resume.
+
+**Share a recipe instead of text.** Choose **Reproducible recipe** to publish document references, exact fingerprints, scores and split order without distributing the original text. Check that sharing these references is permitted. To rebuild, open **My datasets**, enter the repository ID and enable reconstruction. The reader needs access to the original sources, network bandwidth and temporary disk space. If the source changed or the scan limit is too low, Synchro stops without adding an incomplete dataset.
 
 Already have a Synchro checkpoint? Place its folder under `essais/` and reload Studio. For compatible models, **Publish** offers export options including GGUF for the custom `ollama-syncro` runtime. Check compatibility before exporting. A GGUF file alone does not guarantee support in stock Ollama.
 

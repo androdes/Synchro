@@ -630,6 +630,7 @@ Hérite de BaseModel
 
 Hérite de Selection
 
+- `mode: Literal['physical', 'recipe'] = 'physical'`
 - `audit: str = Field(pattern='^[a-f0-9]{64}$')`
 - `sources: dict[str, str] = Field(min_length=1, max_length=100)`
 - `taille: int = Field(default=128, ge=16, le=512)`
@@ -640,6 +641,13 @@ Hérite de Selection
 Hérite de BaseModel
 
 - `depot: str = Field(pattern=f'^{NOM}/{NOM}$')`
+
+### Importation · [publication_corpus.py](publication_corpus.py)
+
+Hérite de Depot
+
+- `reconstruire: bool = False`
+- `limite: int = Field(default=250000, ge=1, le=1000000)`
 
 ### Envoi · [publication_corpus.py](publication_corpus.py)
 
@@ -953,8 +961,9 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### fabrique
 
-- input · `lib-from`, `lib-score`, `lib-target`, `lib-rights`, `lib-confirm`, `lib-name`, `lib-quota`, `nom`, `nombre`, `court`, `probabilites`, `apprentissage`, `amorcage`, `erreur`, `marge`, `audit`, `mutualiser`, `classifieur`, `semantique`, `similarite`, `hote`, `port`, `cle`, `autoriser_lan`, `modele`, `hors_ligne`, `taille_banc`, `comparer_court`, `seuil`, `validation`, `filtre`, `segment`, `plafond`
+- input · `lib-from`, `lib-rebuild`, `lib-limit`, `lib-all`, `lib-score`, `lib-target`, `lib-rights`, `lib-confirm`, `lib-name`, `lib-quota`, `nom`, `nombre`, `court`, `probabilites`, `apprentissage`, `amorcage`, `erreur`, `marge`, `audit`, `mutualiser`, `classifieur`, `semantique`, `similarite`, `hote`, `port`, `cle`, `autoriser_lan`, `modele`, `hors_ligne`, `taille_banc`, `comparer_court`, `seuil`, `validation`, `filtre`, `segment`, `plafond`
 - Menu `lib-select` · voir Studio
+- Menu `lib-mode` · `physical`, `recipe`
 - Menu `lib-size` · `32`, `128`, `256`, `512`
 - Menu `lib-version` · voir Studio
 - Menu `lib-visibility` · `private`, `public`
@@ -1123,7 +1132,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[progression_int4.py](progression_int4.py)** Extension progressive. Chaque séquence est découpée après tokenisation.
   - `memoire`, `etage_segment`, `flux_tokens`, `sonde`, `entrainer`
 - **[publication_corpus.py](publication_corpus.py)** Bibliothèque locale, audit indicatif et diffusion volontaire d’exports de la Fabrique.
-  - `Selection`, `Preparation`, `Depot`, `Envoi`, `identifiant`, `dossier_export`, `lire_json`, `catalogue`, `signature`, `etat`, `licence`, `annotations`, `auditer`, `lire_texte`, `empreinte_fichier`, `fiche`, `preparer`, `resume`, `verifier_depot`, `paquet_local`, `correspond`, `envoyer`, `recuperer`, `installer`
+  - `Selection`, `Preparation`, `Depot`, `Importation`, `Envoi`, `identifiant`, `dossier_export`, `lire_json`, `catalogue`, `signature`, `etat`, `licence`, `annotations`, `auditer`, `lire_texte`, `empreinte_fichier`, `fiche`, `preparer`, `resume`, `verifier_depot`, `paquet_local`, `correspond`, `envoyer`, `reconstituer`, `recuperer`, `installer`
 - **[recits_synthetiques.py](recits_synthetiques.py)** Des scènes contrastées. Les deux versions sont séparées avant le mélange.
   - `scenes`, `construire`
 - **[sauvegarde.py](sauvegarde.py)** Sauvegarde atomique, reprise de checkpoints et préparation du corpus.

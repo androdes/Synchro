@@ -84,6 +84,48 @@ class TestPublication(unittest.TestCase):
         self.audit=pub.auditer(self.d,self.api,suivi)
         self.c=pub.Preparation(export="demo/v1",audit=self.audit["audit"],sources={"demo/open":"Original authors, text filtered."})
 
+    def test_quatre_niveaux(self):
+        for valeur,niveau in [("cc0-1.0","compatible"),("cc-by-sa-4.0","conditional"),
+                ("other","uncertain"),(["mit","cc0-1.0"],"uncertain"),("no-redistribution","incompatible")]:
+            info=SimpleNamespace(card_data={"license":valeur},sha="a"*40,private=False,gated=False)
+            with patch.object(self.api,"dataset_info",return_value=info):
+                self.assertEqual(pub.licence(self.api,"wikimedia/example")["statut"],niveau)
+                self.assertEqual(pub.licence(self.api,"bigcode/example")["statut"],niveau)
+                info.gated=True
+                if niveau!="incompatible":
+                    self.assertEqual(pub.licence(self.api,"demo/open")["statut"],"uncertain")
+
+    def test_recette(self):
+        import pyarrow.parquet as pq
+        self.c.mode="recipe"
+        self.c.sources={"demo/open":""}
+        res=pub.preparer(self.base,self.c,self.audit,suivi)
+        self.assertEqual(res["mode"],"recipe")
+        d,_=pub.paquet_local(self.base,res["paquet"])
+        ligne=pq.read_table(d/"data/train-00000.parquet").to_pylist()[0]
+        self.assertNotIn("text",ligne)
+        self.assertEqual(ligne["field"],"text")
+        self.assertEqual(ligne["rank"],0)
+        self.assertNotIn("premier paragraphe",(d/"README.md").read_text())
+        c=pub.Envoi(depot="demo/new",paquet=res["paquet"],droits=True,confirmation="demo/new")
+        pub.envoyer(self.base,c,self.api,suivi)
+        with self.assertRaisesRegex(ValueError,"mode"):
+            pub.recuperer(self.base,c.depot,self.api,suivi)
+        textes=[part+" un premier paragraphe\n\nLa suite du texte." for part in reversed(pub.PARTITIONS)]
+        with patch("donnees.flux_huggingface",return_value=[{"texte":t.upper()} for t in textes]):
+            with self.assertRaisesRegex(ValueError,"Empreintes"):
+                pub.recuperer(self.base,c.depot,self.api,suivi,True)
+        self.assertEqual(len(pub.catalogue(self.base)),1)
+        with patch("donnees.flux_huggingface",return_value=[{"texte":t} for t in textes]):
+            cle=pub.recuperer(self.base,c.depot,self.api,suivi,True)["export"]
+        for part,t in zip(reversed(pub.PARTITIONS),textes):
+            self.assertEqual((self.base/"pret"/cle/(part+".txt")).read_text(),t+"\n\n")
+
+    def test_recette_incertitude(self):
+        self.c.mode="recipe"
+        self.c.sources={"demo/unknown":""}
+        self.assertEqual(pub.preparer(self.base,self.c,self.audit,suivi)["stats"]["repositories"],{"demo/unknown":2})
+
     def test_cycle(self):
         self.assertEqual(len(pub.catalogue(self.base)),1)
         res=pub.preparer(self.base,self.c,self.audit,suivi)

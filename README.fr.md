@@ -86,7 +86,9 @@ correctement avant de lancer un entraînement plus long.
 
 Dans la Fabrique, choisis une version enregistrée et vérifie les nombres de documents d’entraînement et de validation. Tu peux aussi importer un corpus Parquet Synchro avec son identifiant Hugging Face.
 
-Pour partager une copie, examine les licences des sources, ajoute les crédits et relis la fiche anglaise. Les licences inconnues ou non prises en charge sont exclues. Vérifie les droits de redistribution des textes eux-mêmes. L’envoi nécessite un jeton en écriture et crée un dépôt privé. La mise en public est facultative. Après une coupure, reprends la même version préparée et le même dépôt.
+Pour partager une copie, examine les licences des sources, ajoute les crédits et relis la fiche anglaise. L’audit distingue les sources compatibles, sous conditions, incertaines et incompatibles. Seules les deux premières catégories permettent de partager les textes après vérification. Vérifie les droits de redistribution des textes eux-mêmes. L’envoi nécessite un jeton en écriture et crée un dépôt privé. La mise en public est facultative. Après une coupure, reprends la même version préparée et le même dépôt.
+
+**Partager une recette sans les textes.** Choisis **Recette reproductible** pour partager références, empreintes exactes, scores et ordre des partitions. Vérifie que tu peux diffuser ces références. Dans **Mes corpus**, le lecteur saisit le dépôt et active la reconstruction. Prévoir un accès aux sources, du débit réseau et de l’espace temporaire. Si une source a changé ou si la limite de lecture est trop basse, Synchro refuse l’import incomplet.
 
 ## Crée ton assistant de code
 

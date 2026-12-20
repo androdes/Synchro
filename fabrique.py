@@ -190,7 +190,7 @@ def publier(db,c,sources,base):
         dossier.mkdir()
         with (dossier/"annotations.jsonl").open("w",encoding="utf-8",newline="") as annotations:
             for groupe in ("train","validation"):
-                flux=[iter(db.execute("SELECT id,texte,notes,score,decision FROM docs WHERE src=? AND groupe=? ORDER BY rang",
+                flux=[iter(db.execute("SELECT id,texte,notes,score,decision,rang FROM docs WHERE src=? AND groupe=? ORDER BY rang",
                                       (i,groupe))) for i in range(len(sources))]
                 tailles=[0]*len(flux)
                 actifs=set(range(len(flux)))
@@ -201,9 +201,9 @@ def publier(db,c,sources,base):
                         if ligne is None:
                             actifs.remove(i)
                             continue
-                        ident,t,notes,score,decision=ligne
+                        ident,t,notes,score,decision,rang=ligne
                         garder=bool(t) and (groupe=="validation" or decision=="ACCEPTER" and score>=c.seuil)
-                        print(json.dumps(dict(id=ident,source=sources[i],partition=groupe,retenu=garder,
+                        print(json.dumps(dict(id=ident,rang=rang,source=sources[i],partition=groupe,retenu=garder,
                                               octets=len(t.encode()) if garder else 0,
                                               modele=c.modele,decision=decision,score=score,segments=json.loads(notes)),ensure_ascii=False),file=annotations)
                         if groupe=="train" and decision not in exemples:
