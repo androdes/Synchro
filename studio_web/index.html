@@ -1167,6 +1167,9 @@
               <label>Projet<input id="nom" name="nom" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" maxlength="63" value="pilote"></label>
               <label>Documents par source<input id="nombre" name="nombre" type="number" min="1" max="1000000" value="1000" required></label>
             </div>
+            <button type="button" id="fab-restaurer">Restaurer les réglages du projet</button>
+            <small>Recharge les sources et le tri du projet nommé ci-dessus. Le quota et le seuil restent modifiables. Aucun calcul ne démarre.</small>
+            <p id="fab-differences" role="status"></p>
             <label>Mélange<select name="origine"><option value="profil">Généraliste · profil 1 B → 7 B</option><option value="atelier">Recette HF commune de l’atelier</option><option value="libre">Sélection personnalisée</option></select></label>
             <details class="pli"><summary>Consulter ou modifier les sources</summary>
               <textarea name="recette" rows="6" required spellcheck="false"></textarea>

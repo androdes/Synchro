@@ -3169,5 +3169,10 @@ window.synEnglish = {
   "Contribution envoyée.": "Contribution sent.",
   "File suspendue.": "Queue paused.",
   "Toutes les contributions ont été envoyées.": "All contributions sent.",
-  "File suspendue. {0}": "Queue paused. {0}"
+  "File suspendue. {0}": "Queue paused. {0}",
+  "Restaurer les réglages du projet": "Restore project settings",
+  "Recharge les sources et le tri du projet nommé ci-dessus. Le quota et le seuil restent modifiables. Aucun calcul ne démarre.": "Restore sources and filtering for the named project. You can still change the quota and threshold. This does not start processing.",
+  "Réglages restaurés": "Settings restored",
+  "Réglages déjà conformes.": "Settings already match.",
+  "Projet prêt à reprendre.": "Project ready to resume."
 };

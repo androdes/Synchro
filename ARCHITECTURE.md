@@ -72,3 +72,7 @@ Le relais restreint les routes au catalogue authentifié, à la réservation et 
 ### Fonctions proposées aux agents
 
 [Le protocole de fonctions](outils_chat.py) complète la route standard `/v1/chat/completions`. Le modèle propose un appel unique balisé, validé par schéma avant émission, y compris en flux. Le client choisit de l’exécuter et renvoie le résultat associé à son identifiant. Le Studio ne lance aucune commande pour cet appel. Le modèle doit maîtriser le format et disposer du contexte nécessaire aux schémas. Le moteur paginé garde son parcours de génération distinct.
+
+### Grands corpus locaux
+
+En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement par l’atelier en flux, avec remplissage des fenêtres si aucun réglage explicite n’est fourni. Le lecteur sépare les documents sur une ligne vide, conserve les fins de ligne normalisées et calcule l’empreinte par blocs. Le parcours standard et le parcours paginé partagent ce lecteur. Le SFT en mémoire et les gros fichiers individuels demandent un découpage préalable. Pour reprendre une collecte, le Studio peut relire les réglages de la base d’annotations en lecture seule. La restauration ne modifie ni les données ni les identifiants de connexion.

@@ -225,6 +225,39 @@ def publier(db,c,sources,base):
         return dict(dossier=str(chemin),documents=total,octets=octets,exemples=exemples)
 
 
+def reglages_reprise(cfg):
+    if cfg[0] != SYSTEME:
+        raise ValueError("Recette, consigne du juge incompatible avec cette version.")
+    sources = ", ".join(f"{repo}:{part or ''}:{col}={poids}" for repo, part, col, poids in cfg[2])
+    valeurs = dict(modele=cfg[1], recette=sources, validation=cfg[3], segment=cfg[4],
+                   plafond=cfg[5], filtre=cfg[6], mode="professeur", court=False,
+                   semantique=False, intervalle=1, probabilites=False)
+    for option in cfg[7:]:
+        if option == "logprobs":
+            valeurs["probabilites"] = True
+        elif option[0] == "echantillon":
+            valeurs["intervalle"] = option[1]
+        else:
+            valeurs.update(zip(("mode","court","semantique","similarite","classifieur","apprentissage"),
+                               option, strict=True))
+    return valeurs
+
+
+def lire_reprise(nom, base):
+    from contextlib import closing
+    import re
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}", nom):
+        raise ValueError("Nom de projet invalide.")
+    chemin = Path(base) / "annotations" / (nom + ".sqlite")
+    if chemin.is_symlink() or not chemin.is_file():
+        raise ValueError("Projet inconnu. Vérifie le nom.")
+    with closing(sqlite3.connect(chemin.resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        ligne = db.execute("SELECT config FROM meta").fetchone()
+        if not ligne:
+            raise ValueError("Aucune configuration enregistrée.")
+        return reglages_reprise(json.loads(ligne[0]))
+
+
 def construire(c, signal, publier_etat, base=RACINE, *, plages=None):
     from donnees import sources_huggingface,flux_huggingface
     from atelier_corpus import empreinte,score_adapte
@@ -261,8 +294,12 @@ def construire(c, signal, publier_etat, base=RACINE, *, plages=None):
         if c.probabilites and c.court:identite.append("logprobs")
         config=json.dumps(identite)
         precedent=db.execute("SELECT config FROM meta").fetchone()
-        if precedent and precedent[0]!=config:
-            raise ValueError("Recette, modèle ou découpage modifié. Choisis un nouveau nom ou rétablis la configuration initiale.")
+        if precedent and json.loads(precedent[0]) != json.loads(config):
+            attendu = reglages_reprise(json.loads(precedent[0]))
+            actuel = reglages_reprise(json.loads(config))
+            ecarts = [k for k in attendu.keys() | actuel.keys() if attendu.get(k) != actuel.get(k)]
+            raise ValueError("Recette, réglages différents · " + ", ".join(sorted(ecarts)) +
+                             ". Utilise « Restaurer les réglages du projet ».")
         if not precedent:
             db.execute("INSERT INTO meta VALUES(?)",(config,))
             db.commit()
@@ -503,6 +540,14 @@ def construire(c, signal, publier_etat, base=RACINE, *, plages=None):
 def installer(app,soumettre,environnement,annule):
     import subprocess
     import threading
+
+    @app.get("/api/fabrique/reprise/{nom}")
+    def reprise_fabrique(nom: str):
+        from fastapi import HTTPException
+        try:
+            return lire_reprise(nom, RACINE)
+        except (ValueError, sqlite3.Error, IndexError, TypeError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from None
 
     @app.get("/api/fabrique/archives")
     def projets_existants():

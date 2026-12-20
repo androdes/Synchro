@@ -64,6 +64,8 @@ def indices_validation(nombre, batch_size):
     return echantillon.split(batch_size)
 
 def documents(chemin, champ):
+    if chemin.stat().st_size >= 256 * 1024**2:
+        raise ValueError("Fichier trop grand pour la lecture intégrale. Pour le pré-entraînement, utilise un dossier train.txt et validation.txt en flux.")
     if chemin.suffix.lower() == ".txt":
         return [chemin.read_text(encoding="utf-8-sig")]
     if chemin.suffix.lower() != ".jsonl":
@@ -392,7 +394,17 @@ def separer_corpus(textes, conversations=False):
     seuil = int(0.9 * len(texte))
     return texte[:seuil], texte[seuil:]
 
+def gros_dossier(args):
+    return (not args.hf_dataset and getattr(args, "train_file", None) is None
+            and getattr(args, "data", None) and
+            sum((Path(args.data) / f"{nom}.txt").stat().st_size
+                for nom in ("train", "validation")) >= 256 * 1024**2)
+
+
 def charger_corpus(args):
+    if gros_dossier(args):
+        raise ValueError("Ce corpus nécessite une lecture en flux. Active l’atelier de pré-entraînement ou utilise des lots plus petits.")
+
     conversations = getattr(args, "sft", None) is not False and (
         getattr(args, "sft", None) or getattr(args, "finetune", None) or getattr(args, "resume_sft", False))
     if args.hf_dataset:
@@ -416,6 +428,8 @@ def mesurer_corpus_sft(data, train_file, val_file, text_field, contexte, tokeniz
     if data:
         if not (data / "validation.txt").is_file():
             raise ValueError("Le dossier doit contenir train.txt et validation.txt.")
+        if (data / "train.txt").stat().st_size >= 256 * 1024**2:
+            raise ValueError("Mesure SFT en mémoire indisponible pour ce volume. Utilise un échantillon.")
         train = (data / "train.txt").read_text(encoding="utf-8")
     else:
         textes = documents(train_file, text_field)
@@ -762,6 +776,13 @@ def preparer_donnees(args):
     if bpe is None and getattr(args,"enseignant",None):
         bpe=args.enseignant[1]
         args.vocab_size=bpe.get_vocab_size()
+    if (not getattr(args, "atelier_corpus", None) and not finetune
+            and not getattr(args, "sft", False) and not getattr(args, "resume_sft", False)
+            and gros_dossier(args)):
+        print("Grand corpus local · lecture en flux avec remplissage des fenêtres", flush=True)
+        args.atelier_corpus = dict(packing=True, recycler=True, unite="tokens", dedup=False,
+                                  qualite=False, langue="toutes", etages={}, proches=False,
+                                  pedagogie="non", seuil=0)
     if getattr(args,"atelier_corpus",None):
         from atelier_corpus import preparer
         return preparer(args,bpe)

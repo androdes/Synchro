@@ -98,11 +98,14 @@ class FluxHF:
             return dict(fige=args.empreinte_experience,batch=args.batch_size)
         sft = getattr(args, "sft_masque", False)
         if getattr(args,"atelier_corpus",None):
-            from atelier_corpus import sources as selection
+            from atelier_corpus import sources as selection, empreinte_locale
+            if not args.hf_dataset and not hasattr(self, "_empreinte_locale"):
+                print("Corpus local · vérification de l’empreinte par blocs", flush=True)
+                self._empreinte_locale = empreinte_locale(args.textes_locaux[0])
             return dict(sources=[list(s) for s in selection(args)],split=args.hf_split,
                         lignes=args.hf_rows,seed=args.seed,contexte=args.context,batch=args.batch_size,
                         atelier={k:v for k,v in args.atelier_corpus.items() if k!="etages" and not (k=="recycler" and v is True)},
-                        local=None if args.hf_dataset else hashlib.sha256(args.textes_locaux[0].encode()).hexdigest())
+                        local=None if args.hf_dataset else self._empreinte_locale)
         if "=" not in args.hf_dataset and not sft and not forcer:
             return None
         sources = sources_huggingface(args.hf_dataset, args.hf_config, args.text_field)

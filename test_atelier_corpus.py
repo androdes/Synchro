@@ -38,6 +38,21 @@ class TestAtelier(TestCase):
         )
         self.stop = Event()
 
+    def test_flux_local_frontiere_empreinte_et_reprise(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from atelier_corpus import documents, empreinte_locale
+        with TemporaryDirectory() as d:
+            chemin = Path(d) / "train.txt"
+            contenu = "é" * (256 * 1024 - 1) + "\n\nsuite\n\n\nfin"
+            chemin.write_bytes(contenu.replace("\n", "\r\n").encode())
+            self.args.textes_locaux = (chemin, "validation")
+            with patch.object(Path, "read_text", side_effect=AssertionError):
+                self.assertEqual(list(documents(self.args, None, False)), contenu.split("\n\n"))
+                self.assertEqual(list(documents(self.args, None, False, 1)), ["suite", "\nfin"])
+                self.assertEqual(empreinte_locale(chemin), hashlib.sha256(contenu.encode()).hexdigest())
+
     def test_frontieres_et_reprise(self):
         flux = lots(self.args, self.bpe, self.stop, 0, None, True)
         x, y, _, n, _, etat = next(flux)

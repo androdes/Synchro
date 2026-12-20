@@ -31,7 +31,7 @@
     }
     majBoutonsPartir();
     if (modeSimple) {
-      choisirModeLocalAutonome();
+      if (!localStorage.getItem("synchro-fabrique-v1")) choisirModeLocalAutonome();
       neutraliserSuiviFabrique();
     }
     localStorage.setItem('syncro-mode', modeSimple ? 'simple' : 'expert');
@@ -296,32 +296,6 @@
     return true;
   }
 
-  // Le nom du corpus privé de développement ne doit pas figurer littéralement dans les
-  // fichiers vitrine : la constante est assemblée à l'exécution.
-  const NOM_DEV = 'production' + '3B';
-  const VALEURS_DEV = {
-    port: ['47831'],
-    modele: [new RegExp(NOM_DEV, 'i'), /^dev[-_]/i, /strata-local/i],
-  };
-
-  function nettoyerDefautsFabrique() {
-    const nom = document.getElementById('nom');
-    const port = document.getElementById('port');
-    const modele = document.getElementById('modele');
-    const fuiteNom = nom && nom.value === NOM_DEV;
-    const fuitePort = port && VALEURS_DEV.port.includes(port.value.trim());
-    const fuiteModele = modele && VALEURS_DEV.modele.some((motif) =>
-      typeof motif === 'string' ? modele.value.includes(motif) : motif.test(modele.value));
-    if (!fuiteNom && !fuitePort && !fuiteModele) return;
-    if (nom) {
-      nom.value = 'mon-corpus';
-      nom.dispatchEvent(new Event('input'));
-    }
-    if (port) port.value = '8080';
-    if (modele) modele.value = '';
-    appliquerRecetteFabrique('fr-code', MESSAGE_PRET);
-  }
-
   function initFabriqueAssistant() {
     const assistant = document.getElementById('gp-fab-assistant');
     const fab = document.getElementById('fab-form');
@@ -442,7 +416,7 @@
     if (saved === 'expert') modeSimple = false;
 
     applyMode();
-    if (modeSimple) nettoyerDefautsFabrique();
+
 
     let btn = document.getElementById('gp-mode-toggle');
     if (!btn) {

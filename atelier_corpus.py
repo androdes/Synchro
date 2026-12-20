@@ -8,6 +8,7 @@ from collections import Counter, OrderedDict
 from copy import deepcopy
 from itertools import islice
 from threading import Event
+from pathlib import Path
 
 import torch
 
@@ -163,12 +164,48 @@ def libelle(src):
     return ":".join([src[0], src[1] or "", src[2]])
 
 
+def ouvrir_local(args):
+    """Les dossiers exportés restent sur disque, y compris pour la validation."""
+    if getattr(args, "train_file", None) is None:
+        return tuple(Path(args.data) / f"{nom}.txt" for nom in ("train", "validation"))
+    from donnees import charger_corpus
+    return charger_corpus(args)
+
+
+def blocs_locaux(texte):
+    if isinstance(texte, Path):
+        with texte.open(encoding="utf-8") as fichier:
+            yield from iter(lambda: fichier.read(256 * 1024), "")
+    else:
+        yield texte
+
+
+def empreinte_locale(texte):
+    # Même normalisation des fins de ligne et mêmes octets que read_text().encode().
+    h = hashlib.sha256()
+    for bloc in blocs_locaux(texte):
+        h.update(bloc.encode())
+    return h.hexdigest()
+
+
+def documents_locaux(texte):
+    reste = ""
+    for bloc in blocs_locaux(texte):
+        morceaux = (reste + bloc).split("\n\n")
+        reste = morceaux.pop()
+        if len(reste) > 8 * 1024 * 1024:
+            raise ValueError("Document trop long. Sépare les documents par une ligne vide.")
+        yield from (t for t in morceaux if t.strip())
+    if reste.strip():
+        yield reste
+
+
 def documents(args, src, validation, depart=0):
     from donnees import flux_huggingface
 
     if not args.hf_dataset:
         texte = args.textes_locaux[int(validation)]
-        yield from islice((t for t in texte.split("\n\n") if t.strip()), depart, None)
+        yield from islice(documents_locaux(texte), depart, None)
         return
     flux = flux_huggingface(src[0], src[1], args.hf_split, src[2])
     if depart:
@@ -490,7 +527,7 @@ def cache_atelier(spec, config, split, champ, lignes, seed, contexte, bpe, opt):
 
 
 def preparer(args, bpe):
-    from donnees import apprendre_bpe, charger_corpus, indices_validation, verifier_bpe
+    from donnees import apprendre_bpe, indices_validation, verifier_bpe
     from flux_donnees import FluxHF
 
     if (
@@ -504,7 +541,7 @@ def preparer(args, bpe):
         )
     args.sft_masque = False
     if not args.hf_dataset:
-        args.textes_locaux = charger_corpus(args)
+        args.textes_locaux = ouvrir_local(args)
     if bpe is None:
         exemples = []
         melange = sources(args)

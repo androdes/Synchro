@@ -174,6 +174,27 @@
       if(!banc)chemin='';$('fab-exemples').replaceChildren();livraison();retenir();suivre();
     }catch(err){occupe(false);etat.textContent=err.message;}
   }
+  $('fab-restaurer').onclick=async()=>{
+    const nom=e.nom.value, info=$('fab-differences');
+    if(!e.nom.reportValidity())return;
+    try{
+      const valeurs=await api('fabrique/reprise/'+encodeURIComponent(nom));
+      if(nom!==e.nom.value||e.nom.disabled)return;
+      const avant=lire(), changements=[];
+      const normaliser=s=>s.split(',').map(x=>x.trim().replace(/\.0$/,'')).join(',');
+      for(const [k,v] of Object.entries(valeurs)){
+        const champ=e.namedItem(k);
+        if(!champ)continue;
+        if(k==='recette'?normaliser(avant[k])!==normaliser(v):avant[k]!==v)
+          changements.push(champ.closest('label')?.firstChild?.textContent?.trim()||k);
+        if(champ.type==='checkbox')champ.checked=v;else champ.value=v;
+      }
+      e.origine.value='libre';
+      e.mode.onchange();retenir();
+      info.textContent=changements.length?'Réglages restaurés · '+changements.join(', '):'Réglages déjà conformes.';
+      etat.textContent='Projet prêt à reprendre.';
+    }catch(err){info.textContent=err.message;}
+  };
   f.onsubmit=evt=>{evt.preventDefault();lancer(false);};
   $('fab-banc').onclick=()=>lancer(false,true);
   $('fab-export').onclick=()=>lancer(true);

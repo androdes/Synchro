@@ -143,8 +143,8 @@ def entrainer(args, arret):
         if not args.atelier_corpus["packing"]:
             raise ValueError("Active le remplissage pour le contexte segmenté.")
         if not args.hf_dataset:
-            from donnees import charger_corpus
-            args.textes_locaux=charger_corpus(args)
+            from atelier_corpus import ouvrir_local
+            args.textes_locaux=ouvrir_local(args)
         lecture=Lecture(args,tok,arret)
     if (getattr(args,"collectif",None) or {}).get("continu"):
         from collectif import capturer

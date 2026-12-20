@@ -351,6 +351,7 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | POST | `/api/show` | [api_inference.py](api_inference.py) · `show` |
 | POST | `/api/chat` | [api_inference.py](api_inference.py) · `chat_ollama` |
 | POST | `/api/generate` | [api_inference.py](api_inference.py) · `generate` |
+| GET | `/api/fabrique/reprise/{nom}` | [fabrique.py](fabrique.py) · `reprise_fabrique` |
 | GET | `/api/fabrique/archives` | [fabrique.py](fabrique.py) · `projets_existants` |
 | GET | `/api/fabrique/capacites` | [fabrique.py](fabrique.py) · `capacites` |
 | POST | `/api/fabrique/installer-qualite` | [fabrique.py](fabrique.py) · `installer_qualite` |
@@ -921,7 +922,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `archive` · voir Studio
 - textarea · `recette`
-- button · `gp-installer-qualite`, `gp-lancer-annuler`, `gp-lancer-ok`, `gp-qualite-annuler`, `gp-qualite-ok`, `data-gp-recette=fr-code`, `data-gp-recette=maths`, `data-gp-recette=test`, `data-gp-taille=20`, `data-gp-taille=200`, `data-gp-taille=2000`, `gp-fab-passer-expert`, `gp-fab-lancer`, `fab-detect`, `fab-banc`, `fab-demarrer`, `fab-export`, `fab-stop`, `fab-utiliser`
+- button · `gp-installer-qualite`, `gp-lancer-annuler`, `gp-lancer-ok`, `gp-qualite-annuler`, `gp-qualite-ok`, `data-gp-recette=fr-code`, `data-gp-recette=maths`, `data-gp-recette=test`, `data-gp-taille=20`, `data-gp-taille=200`, `data-gp-taille=2000`, `gp-fab-passer-expert`, `gp-fab-lancer`, `fab-restaurer`, `fab-detect`, `fab-banc`, `fab-demarrer`, `fab-export`, `fab-stop`, `fab-utiliser`
 
 ### run
 
@@ -975,7 +976,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[arbitre_continu.py](arbitre_continu.py)** Apprentissage détaché sur les sorties du paquet courant, sans rejouer les étages.
   - `actif`, `reserve`, `Continu`, `validation`
 - **[atelier_corpus.py](atelier_corpus.py)** Lecture après tokenisation, objectifs de mélange et compteurs au dernier lot consommé.
-  - `diagnostic`, `score_document`, `signature_document`, `type_source`, `score_adapte`, `selection`, `empreinte`, `etage`, `specification`, `sources`, `libelle`, `documents`, `Lecture`, `lots`, `cache_atelier`, `preparer`, `bilan_segment`, `apercu`, `evaluer`
+  - `diagnostic`, `score_document`, `signature_document`, `type_source`, `score_adapte`, `selection`, `empreinte`, `etage`, `specification`, `sources`, `libelle`, `ouvrir_local`, `blocs_locaux`, `empreinte_locale`, `documents_locaux`, `documents`, `Lecture`, `lots`, `cache_atelier`, `preparer`, `bilan_segment`, `apercu`, `evaluer`
 - **[audit_qualite.py](audit_qualite.py)** Suite locale versionnée. Les réponses Python sont uniquement analysées en AST.
   - `normaliser`, `ast_conforme`, `objet_json`, `verifier`, `bilan`, `executer`, `principal`
 - **[banc_fabrique.py](banc_fabrique.py)** Comparaison hors apprentissage. Aucune écriture de texte ni mise à jour des poids.
@@ -1007,7 +1008,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[delegation.py](delegation.py)** Délégation et fusion SQLite transactionnelle sur NVMe avec verrouillage strict des plages.
   - `extraire_recette`, `preparer_kit`, `fusionner_bases`
 - **[donnees.py](donnees.py)** Chargement de corpus, tokenisation BPE et préparation mémoire légère.
-  - `morceaux`, `fenetres_encodees`, `encoder_corpus`, `construire_lot`, `plan`, `indices_validation`, `documents`, `sources_huggingface`, `texte_huggingface`, `conversations_oasst`, `flux_huggingface`, `construire_flux_huggingface`, `iterer_huggingface`, `texte_conversation`, `ouvrir_huggingface`, `est_conversation`, `exemples_sft`, `encoder_echange`, `fenetres_sft`, `bilan_sft_vide`, `encoder_sft`, `separer_corpus`, `charger_corpus`, `mesurer_corpus_sft`, `apprendre_bpe`, `CorpusSupervise`, `CorpusImages`, `images_lot`, `lire_images`, `charger_jsonl_images`, `encoder_images`, `preparer_images`, `verifier_bpe`, `preparer_greffe_etage0`, `preparer_extension_etages`, `preparer_donnees`, `indices_sft`, `finaliser_donnees`
+  - `morceaux`, `fenetres_encodees`, `encoder_corpus`, `construire_lot`, `plan`, `indices_validation`, `documents`, `sources_huggingface`, `texte_huggingface`, `conversations_oasst`, `flux_huggingface`, `construire_flux_huggingface`, `iterer_huggingface`, `texte_conversation`, `ouvrir_huggingface`, `est_conversation`, `exemples_sft`, `encoder_echange`, `fenetres_sft`, `bilan_sft_vide`, `encoder_sft`, `separer_corpus`, `gros_dossier`, `charger_corpus`, `mesurer_corpus_sft`, `apprendre_bpe`, `CorpusSupervise`, `CorpusImages`, `images_lot`, `lire_images`, `charger_jsonl_images`, `encoder_images`, `preparer_images`, `verifier_bpe`, `preparer_greffe_etage0`, `preparer_extension_etages`, `preparer_donnees`, `indices_sft`, `finaliser_donnees`
 - **[efficacite.py](efficacite.py)** Options du pré-entraînement texte. Aucune connexion par défaut.
   - `Options`, `verifier`, `preparer`, `empreinte`, `Strategie`, `creer`
 - **[entrainement.py](entrainement.py)** Boucle d'entraînement sur N étages (en VRAM ou séquentiel RAM <-> VRAM).
@@ -1025,7 +1026,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[export_hf.py](export_hf.py)** Construit un dépôt Hugging Face local à partir d'un checkpoint Syncro.
   - `lire_checkpoint`, `configuration`, `compter_parametres`, `mesures_run`, `noms_publics`, `model_card`, `titre_public`, `fiche_publique`, `verifier_export_public`, `previsualiser_hf`, `poids_inference`, `generer_exemples`, `exporter_hf`
 - **[fabrique.py](fabrique.py)** Fabrique locale. Le processus de lecture HF hérite du jeton du Studio.
-  - `Connexion`, `Projet`, `requete`, `modeles`, `NoteInvalide`, `noter`, `publier`, `construire`, `installer`
+  - `Connexion`, `Projet`, `requete`, `modeles`, `NoteInvalide`, `noter`, `publier`, `reglages_reprise`, `lire_reprise`, `construire`, `installer`
 - **[flux_donnees.py](flux_donnees.py)** Corpus Hugging Face en flux, validation bornée et prélecture en arrière-plan.
   - `documents_flux`, `fenetres_document`, `fenetres`, `FenetresHF`, `FluxHF`, `meme_flux`, `curseur_flux`, `RejeuLots`, `capacite_prefetch`, `ouvrir_lots`, `TransfertLotsCUDA`, `cache_validation`, `preparer_flux`, `empreinte_lot`, `signer_lot`, `apercu_hf`
 - **[fusion_int4.py](fusion_int4.py)** Branches paginées issues d’une base immuable et assemblage avant réalignement.

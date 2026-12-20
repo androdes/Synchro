@@ -36,8 +36,13 @@ class TestFabrique(unittest.TestCase):
             c.export_seul=True
             self.assertNotEqual(construire(c,lambda:False,etats.append,d)["dossier"],str(chemin))
             self.assertEqual(appel.call_count,100)
+            from fabrique import lire_reprise
+            retablis = lire_reprise(c.nom, d)
+            self.assertEqual(retablis["modele"], c.modele)
+            self.assertEqual(retablis["segment"], 500)
+            self.assertNotIn("cle", retablis)
             c.modele="autre"
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "modele"):
                 construire(c,lambda:False,etats.append,d)
 
     def test_json_invalide_isole(self):
