@@ -76,3 +76,5 @@ Le relais restreint les routes au catalogue authentifié, à la réservation et 
 ### Grands corpus locaux
 
 En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement par l’atelier en flux, avec remplissage des fenêtres si aucun réglage explicite n’est fourni. Le lecteur sépare les documents sur une ligne vide, conserve les fins de ligne normalisées et calcule l’empreinte par blocs. Le parcours standard et le parcours paginé partagent ce lecteur. Le SFT en mémoire et les gros fichiers individuels demandent un découpage préalable. Pour reprendre une collecte, le Studio peut relire les réglages de la base d’annotations en lecture seule. La restauration ne modifie ni les données ni les identifiants de connexion.
+
+À la reprise, le Studio conserve le dossier choisi explicitement dans la Fabrique ou saisi dans les données. Le verrou reste dans l’onglet jusqu’au déverrouillage. Les sources Hugging Face et les mélanges par étage de la recette précédente sont alors écartés. Le contrôle final refuse une source divergente avant l’envoi à l’API.

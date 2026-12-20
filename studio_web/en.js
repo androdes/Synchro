@@ -3174,5 +3174,9 @@ window.synEnglish = {
   "Recharge les sources et le tri du projet nommé ci-dessus. Le quota et le seuil restent modifiables. Aucun calcul ne démarre.": "Restore sources and filtering for the named project. You can still change the quota and threshold. This does not start processing.",
   "Réglages restaurés": "Settings restored",
   "Réglages déjà conformes.": "Settings already match.",
-  "Projet prêt à reprendre.": "Project ready to resume."
+  "Projet prêt à reprendre.": "Project ready to resume.",
+  "Corpus local conservé à la reprise": "Local corpus locked for resume",
+  "Déverrouiller la source": "Unlock source",
+  "Le checkpoint fournit les poids et l’optimiseur. Si le corpus change, sa lecture commence au début. Pour changer de source, déverrouille ce choix.": "The checkpoint supplies the weights and optimizer. A new corpus starts from the beginning. Unlock to switch sources.",
+  "La source ne correspond plus au corpus choisi. Vérifie les données ou déverrouille la source.": "The source no longer matches your corpus. Check the data or unlock the source."
 };

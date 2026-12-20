@@ -236,6 +236,39 @@ function config(){
   efficacite.lire(o);
   return o;
 }
+// A deliberate local selection takes precedence over a checkpoint recipe.
+let dossierChoisi='';
+function conserverDossier(chemin){
+  dossierChoisi=chemin.trim();
+  $('corpus-choix').hidden=!dossierChoisi;
+  $('corpus-chemin').textContent=dossierChoisi;
+  $('source').disabled=!!dossierChoisi;
+  form.elements.data.readOnly=!!dossierChoisi;
+  if(dossierChoisi)sessionStorage.setItem('synchro.corpus.local',dossierChoisi);
+  else sessionStorage.removeItem('synchro.corpus.local');
+}
+function donneesChoisies(){
+  return {data:dossierChoisi,train_file:'',val_file:'',hf_dataset:'',hf_config:'',
+    streaming:false,recits:null,experience:null,
+    atelier_corpus:{packing:true,dedup:true,langue:'toutes',unite:'tokens',recycler:true,etages:{}}};
+}
+function utiliserDossier(chemin){
+  conserverDossier(chemin);
+  regler(donneesChoisies());
+}
+function verifierDossier(c){
+  if(dossierChoisi&&(c.data!==dossierChoisi||c.hf_dataset||c.train_file||c.val_file||
+      c.recits!=null||c.experience||c.cycle_memes_lots||c.cycle_sft_passages!=null||
+      c.vision||c.mode==='finetune'||c.reprise_pages||c.parcours_int4))
+    throw Error('La source ne correspond plus au corpus choisi. Vérifie les données ou déverrouille la source.');
+}
+$('corpus-liberer').onclick=()=>{conserverDossier('');allerEtape(2);};
+form.elements.data.addEventListener('change',()=>{
+  if($('source').value==='data'&&form.elements.mode.value!=='finetune'&&form.elements.data.value.trim()){
+    form.elements.data.value=form.elements.data.value.trim();
+    conserverDossier(form.elements.data.value);
+  }
+});
 function source(valeur) {
   $('source').value=valeur;
   document.querySelectorAll('[data-source]').forEach(e=>e.hidden=e.dataset.source!==valeur);
@@ -354,6 +387,9 @@ function quitterPages(){
   $('reprise-annuler').hidden=true;
 }
 function regler(values){
+  if(dossierChoisi && (values.mode || 'hf_dataset' in values || 'data' in values || values.train_file)){
+    values={...values,...donneesChoisies()};
+  }
   if(values.mode){
     efficacite.restaurer(values.efficacite);
     form.elements.contexte_direct.checked=values.contexte_direct??true;
@@ -2542,6 +2578,7 @@ action('lancer',async()=>{
   }
   if(pagePlan!==4)return;
   const c=config();
+  verifierDossier(c);
   if(c.atelier_corpus?.pedagogie==='domaine'&&!contexteHote.generaliste_v1)throw Error('Redémarre le Studio pour activer le lecteur multilingue.');
   if((c.efficacite||c.atelier_corpus?.pedagogie||c.atelier_corpus?.proches)&&!contexteHote.efficacite_v1)throw Error('Redémarre le Studio pour activer les options d’apprentissage.');
   const erreurEff=efficacite.erreur(c);
@@ -3519,6 +3556,8 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
 
 const assistantGuide=creerAssistantGuide();
 navigation();source('hf');actualiserEtagesActifs();choisirBut();allerEtape(0,false);
+const dossierSession=sessionStorage.getItem('synchro.corpus.local');
+if(dossierSession)utiliserDossier(dossierSession);
 api('contexte').then(c=>{
   contexteHote=c;planChat();
   if(!c.melange_v2){

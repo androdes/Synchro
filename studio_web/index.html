@@ -13,9 +13,9 @@
   <script defer src="/assets/corpus.js?v=multi1"></script>
   <script defer src="/assets/collectif.js?v=vote-exact2"></script>
   <script defer src="/assets/efficacite.js?v=multi1"></script>
-  <script defer src="/assets/studio.js?v=multi2"></script>
+  <script defer src="/assets/studio.js?v=multi3"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=3">
-  <script defer src="/assets/fabrique.js?v=3"></script>
+  <script defer src="/assets/fabrique.js?v=4"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
   <script defer src="/assets/grand_public.js?v=9"></script>
   <link rel="stylesheet" href="/assets/collab.css?v=3">
@@ -427,6 +427,12 @@
         </section>
 </div>
               <form id="formation">
+                <div id="corpus-choix" class="aide-pas" hidden>
+                  <strong>Corpus local conservé à la reprise</strong>
+                  <code id="corpus-chemin" style="overflow-wrap:anywhere" translate="no"></code>
+                  <small>Le checkpoint fournit les poids et l’optimiseur. Si le corpus change, sa lecture commence au début. Pour changer de source, déverrouille ce choix.</small>
+                  <button type="button" id="corpus-liberer">Déverrouiller la source</button>
+                </div>
                 <section data-etape="1" id="modele-direct" hidden>
                 <h3>Point de départ</h3>
                 <div class="fields">

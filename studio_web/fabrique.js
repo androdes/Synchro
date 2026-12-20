@@ -206,7 +206,7 @@
     if(recitsActifs||experienceGradient||config().mode==='finetune'){
       etat.textContent='Quitte le protocole de reprise spécialisé ou le SFT avant d’importer ce corpus de pré-entraînement.';return;
     }
-    regler({data:chemin,train_file:'',val_file:'',streaming:false,atelier_corpus:{packing:true,dedup:true,langue:'toutes',unite:'tokens',recycler:true,etages:{}}});
+    utiliserDossier(chemin);
     location.hash='train';allerEtape(2);
   };
   e.archive.onchange=()=>{
