@@ -788,9 +788,32 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
 
     @app.get("/api/modeles/historique")
     def historique_modele(modele: str):
+        champs = ("step","tokens","stockage","perte_temoin","entrainement_nats","validation_bpb_etages",
+                  "validation_tokens","validation_octets","pertinence","suivi_sft","recits","efficacite",
+                  "gradient","debut_phase","validation_bpb","pertes_etages","charge_experts_etages",
+                  "charge_experts","controleur","consolidation","empreintes","corpus")
+        for volume in (["studio"] if distant else ["studio","maison"]):
+            root=volume_pages(volume).resolve()
+            dossier=Path(modele)
+            if dossier.is_symlink() or dossier.resolve().parent!=root:continue
+            manifeste=dossier/"hierarchie.json"
+            if manifeste.is_symlink() or not manifeste.is_file():continue
+            meta=json.loads(manifeste.read_text(encoding="utf-8"))
+            journal=dossier/"entrainement.log"
+            points={}
+            if journal.is_file() and not journal.is_symlink():
+                with journal.open(encoding="utf-8",errors="replace") as flux:
+                    for brut in flux:
+                        mode,_,texte=brut.partition(" ")
+                        if mode not in MODES or not texte.startswith("{"):continue
+                        try:ligne=json.loads(texte)
+                        except ValueError:continue
+                        pas=ligne.get("step")
+                        if isinstance(pas,int) and pas<=meta["step"] and "pertes_etages" in ligne:
+                            points[pas]={k:ligne[k] for k in champs if k in ligne}
+            return [points[i] for i in sorted(points)] or [{k:meta[k] for k in champs if k in meta}]
         chemin, mode = modele_perm(modele)
         ckpt = metadata(chemin, mode)
-        champs = ("step", "pertinence", "suivi_sft", "recits", "efficacite", "gradient", "debut_phase", "validation_bpb", "pertes_etages", "charge_experts_etages", "charge_experts", "controleur", "consolidation", "empreintes", "corpus")
         return [{k: ligne[k] for k in champs if k in ligne} for ligne in ckpt.get("history", [])]
 
     @app.post("/api/modeles/supprimer")
@@ -976,7 +999,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         return rep
 
     @app.post("/api/continuer")
-    def continuer(demande: RepriseDirecte):
+    def continuer_entrainement(demande: RepriseDirecte):
         etat=controleur.etat()
         if etat and etat.get("code") is None:
             raise HTTPException(409,"Un entraînement est déjà en cours.")
@@ -1311,7 +1334,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
 
     @app.get("/api/contexte")
     def contexte():
-        return {"continuation":True,"fabrique_placement":True,"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
+        return {"courbes_int4":True,"continuation":True,"fabrique_placement":True,"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
                 "racine_modeles": str(racine.resolve()) if distant else None}
 
     @app.get("/api/checkpoint/eclat")

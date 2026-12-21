@@ -1,3 +1,4 @@
+import math
 import tempfile
 import unittest
 
@@ -64,7 +65,13 @@ class TestGradient(unittest.TestCase):
                 pages = Atelier(dict(c, placement_global="pagine"), Path(d)/"pages")
                 for a in (ref, pages):
                     a.temoin = lots[0]
+                    a.octets_temoin = 48
                     s = a.paquet(lots)
+                    self.assertEqual(len(s["charge_experts_etages"]),3)
+                    for charges in s["charge_experts_etages"]:
+                        self.assertAlmostEqual(sum(charges),100)
+                    self.assertAlmostEqual(s["validation_bpb"],s["perte_temoin"][-1]*16/(48*math.log(2)))
+                    self.assertEqual(s["entrainement_nats"],s["pertes_etages"])
                     a.sauver_ram(final=True)
                 self.assertEqual(s["gradient"]["recalculs"], 4)
                 self.assertEqual(len(s["perte_temoin"]), 3)

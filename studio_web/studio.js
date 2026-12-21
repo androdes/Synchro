@@ -2999,57 +2999,7 @@ function cyclesMesures(historique){
   return cycles;
 }
 
-function tracer(histo){
-  let lignes=histo.filter(r=>Array.isArray(r.pertes_etages)&&r.pertes_etages.some(Number.isFinite));
-  const parPhase=$('chart-axe').value==='phase', choixCycle=$('chart-cycle');
-  $('chart-cycle-label').hidden=$('chart-phase-info').hidden=!parPhase;
-  if(parPhase){
-    const cycles=cyclesMesures(lignes);
-    const choix=choixCycle.value;
-    htmlSiChange(choixCycle,'<option value="">Dernier cycle</option>'+cycles.map((phases,i)=>
-      '<option value="'+i+'">Cycle '+(i+1)+' · pas '+n(phases[0].debut)+'</option>').join(''));
-    choixCycle.value=cycles[Number(choix)]?choix:'';
-    const phases=choixCycle.value===''?cycles.at(-1):cycles[Number(choixCycle.value)];
-    lignes=(phases||[]).flatMap(phase=>phase.lignes.map(m=>({...m,pas_phase:m.step-phase.debut})));
-  }
-  const signature=JSON.stringify([parPhase,lignes,[...masques]]);
-  if(signature===graphiqueSignature)return;
-  graphiqueSignature=signature;
-  if(!lignes.length){$('chart').innerHTML='<text x="50" y="125" fill="#a1adba">'+
-    (parPhase?'Aucune phase séquentielle dans cet historique':'En attente du premier relevé')+'</text>';$('legende').textContent='';return;}
-  const pertes=lignes.flatMap(r=>r.pertes_etages).filter(Number.isFinite);
-  const min=Math.min(...pertes),max=Math.max(...pertes);
-  const abscisse=r=>parPhase?r.pas_phase:r.step;
-  const s0=parPhase?0:lignes[0].step,s1=parPhase?Math.max(...lignes.map(abscisse)):lignes.at(-1).step;
-  const X=s=>54+636*(s-s0)/Math.max(1,s1-s0), Y=v=>240-210*(v-min)/Math.max(1e-5,max-min);
-  let svg='';
-  for(let i=0;i<5;i++){
-    const y=30+52.5*i, val=max-(max-min)*i/4;
-    svg+='<line x1="54" x2="690" y1="'+y+'" y2="'+y+'" stroke="#354250"/><text x="9" y="'+(y+4)+'" fill="#a1adba" font-size="12">'+n(val)+'</text>';
-  }
-  const axes=Math.max(...lignes.map(r=>r.pertes_etages.length));
-  $('legende').innerHTML='';
-  for(let i=0;i<axes;i++){
-    const couleur=palettes[i%palettes.length], bouton=document.createElement('button');
-    bouton.textContent='Étage '+i;bouton.style.color=couleur;bouton.setAttribute('aria-pressed',String(!masques.has(i)));
-    bouton.onclick=()=>{if(masques.has(i))masques.delete(i);else masques.add(i);tracer(histo);};
-    $('legende').append(bouton);
-    if(masques.has(i))continue;
-    let segment=[];
-    for(const r of [...lignes,null]){
-      if(r&&Number.isFinite(r.pertes_etages[i])){
-        segment.push(r);
-        continue;
-      }
-      if(segment.length>1)
-        svg+='<polyline fill="none" stroke="'+couleur+'" stroke-width="2.5" points="'+segment.map(p=>X(abscisse(p))+','+Y(p.pertes_etages[i])).join(' ')+'"/>';
-      for(const p of segment) svg+='<circle tabindex="0" data-info="'+esc((parPhase?'Pas dans l’étage '+n(p.pas_phase)+' · ':'')+'Pas global '+n(p.step)+' · étage '+i+' · '+p.pertes_etages[i].toFixed(4)+' BPB')+'" cx="'+X(abscisse(p))+'" cy="'+Y(p.pertes_etages[i])+'" r="4" fill="'+couleur+'"/>';
-      segment=[];
-    }
-  }
-  $('chart').innerHTML=svg+'<text x="54" y="268" fill="#a1adba" font-size="12">'+n(s0)+' pas</text><text x="690" y="268" fill="#a1adba" font-size="12" text-anchor="end">'+n(s1)+' pas</text>';
-  $('chart').querySelectorAll('circle').forEach(p=>{p.onmouseenter=p.onfocus=()=>texteSiChange($('chart-detail'),p.dataset.info);});
-}
+let dernierRoutage={};
 function afficherCharges(t){
   const mesures=t.charge_experts_etages||[], select=$('routage-etage');
   const indices=mesures.flatMap((charge,i)=>charge?.length?[i]:[]);
@@ -3058,9 +3008,9 @@ function afficherCharges(t){
   select.value=indices.some(i=>String(i)===valeur)?valeur:indices.at(-1)??'';
   $('routage-etage-label').hidden=!indices.length;
   const charges=mesures[select.value]||t.charge_experts||[], seuil=charges.length?50/charges.length:0;
-  htmlSiChange($('experts'),charges.length?charges.map((x,i)=>'<div class="expert '+(x<seuil?'off':'')+'"><span>E'+(i+1)+'</span><div class="meter"><div style="width:'+Math.min(100,Math.max(0,x*2))+'%"></div></div><span title="'+(x<seuil?'Sous la moitié de la part uniforme':'')+'">'+n(x)+' %</span></div>').join(''):'<p class="hint">Aucune mesure de routage.</p>');
+  htmlSiChange($('experts'),charges.length?charges.map((x,i)=>'<div class="expert '+(x<seuil?'off':'')+'"><span>E'+(i+1)+'</span><div class="meter"><div style="width:'+Math.min(100,Math.max(0,100*x/Math.max(...charges,1)))+'%"></div></div><span title="'+(x<seuil?'Sous la moitié de la part uniforme':'')+'">'+n(x)+' %</span></div>').join(''):'<p class="hint">Aucune mesure de routage.</p>');
 }
-$('routage-etage').onchange=()=>afficherCharges(derniereMesureCourbes);
+$('routage-etage').onchange=()=>afficherCharges(dernierRoutage);
 
 let cleSuiviChinchilla='';
 async function afficherSuiviChinchilla(modele){
@@ -3171,7 +3121,7 @@ function afficherCourbes(run){
     masques.clear();
     graphiqueSignature='';
     texteSiChange($('chart-detail'),'');
-    if(!direct&&modele?.int4){
+    if(!direct&&modele?.int4&&!contexteHote.courbes_int4){
       historiqueCourbes.lignes=run?.dossier===modele.id?run.historique?.filter(r=>r.step<=modele.pas):[];
       if(!historiqueCourbes.lignes?.length)texteSiChange($('chart-detail'),'Historique INT4 disponible uniquement pour le run suivi.');
     }else if(!direct&&modele){
@@ -3210,10 +3160,19 @@ function afficherCourbes(run){
   }
   jury.telemetrie(direct,modele,run);
   atelierCorpus.suivre((direct&&run?.direct?.corpus)||derniereMesureCourbes.corpus||(!direct&&modele?.corpus));
-  tracer(lignes||[]);
+  const int4=!!(modele?.int4||derniereMesureCourbes.stockage||lignes?.[0]?.stockage);
+  tracer(lignes||[],int4);
   afficherPertinence(lignes||[]);
   afficherEmpreintes(modele,derniereMesureCourbes);
-  afficherCharges(derniereMesureCourbes);
+  dernierRoutage=(lignes||[]).findLast(r=>r.charge_experts?.length||r.charge_experts_etages?.some(v=>v?.length))||{};
+  afficherCharges(dernierRoutage);
+  $('experts').hidden=int4&&dernierRoutage.step==null;
+  const t=trMateriel, croissance=derniereMesureCourbes.croissance||modele?.croissance;
+  const ancien=croissance?.dernier;
+  texteSiChange($('info-routage'),dernierRoutage.step!=null?
+    t('Pas ','Step ')+n(dernierRoutage.step)+t(' · part des choix sur la validation. Une faible part ne suffit pas à prouver qu’un expert est inutile.',' · share of validation routes. A small share alone does not mean an expert is useless.'):
+    int4?(ancien&&Number.isFinite(ancien.faibles)?n(ancien.faibles)+' / '+n(croissance.experts)+t(' experts sous la moitié de la part uniforme au dernier étage, pas ',' experts below half the uniform share in the last stage at step ')+n(ancien.pas)+'. ':'')+
+      t('Le détail par expert nécessite un relevé du nouveau moteur.','Per-expert shares require a reading from the updated engine.'):'');
   afficherControleur(modele?.int4&&modele.controleur?{step:modele.pas,controleur:modele.controleur}:derniereMesureCourbes);
   const joint=derniereMesureCourbes.consolidation;
   $('suivi-consolidation').hidden=!joint;
@@ -3222,7 +3181,7 @@ function afficherCourbes(run){
   afficherSuiviChinchilla(modele);
 }
 $('source-courbes').onchange=afficherRun;
-$('chart-axe').onchange=$('chart-cycle').onchange=()=>afficherCourbes(telemetrie?.run);
+$('zoom-pertes').onchange=$('unite-pertes').onchange=$('lissage-pertes').onchange=$('chart-axe').onchange=$('chart-cycle').onchange=()=>afficherCourbes(telemetrie?.run);
 
 function afficherEmpreintes(modele,mesure){
   const bouton=$('voir-validation-hf');
@@ -3324,7 +3283,7 @@ function afficherRun(){
   const mesures=r?.courant;
   const progression=mesures?.progression;
   $('mesures-pages').hidden=mesures?.pic_gpu==null&&!progression;
-  if(mesures?.pic_gpu!=null)htmlSiChange($('mesures-pages'),tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],['Perte témoin · dernier étage',n(mesures.perte_temoin?.at(-1))]]));
+  if(mesures?.pic_gpu!=null)htmlSiChange($('mesures-pages'),tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]));
   if(progression)htmlSiChange($('mesures-pages'),tiles([['Palier RoPE',n(progression.palier)+' / '+n(progression.cible)],['Position',n(progression.position)+' tokens'],['Parcours',n(progression.tour)+' / '+n(progression.tours)],['Segment',n(progression.segment)],['Documents terminés dans le lot',n(progression.documents_termines)],['Pic GPU',gio(mesures.pic_gpu)]]));
   afficherKernels(t.kernels,live?.anticipation_cuda,live?.copie_cuda_ms,live?.lots_copie);
   $('run-direct').hidden=!live;

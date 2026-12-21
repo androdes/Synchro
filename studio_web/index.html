@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Syncro Studio</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/studio.css?v=resume16">
+  <link rel="stylesheet" href="/assets/studio.css?v=mesures17">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
@@ -15,9 +15,10 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/conseils.js?v=resume16"></script>
-  <script defer src="/assets/decisions.js?v=resume16"></script>
-  <script defer src="/assets/studio.js?v=resume16"></script>
+  <script defer src="/assets/conseils.js?v=mesures17"></script>
+  <script defer src="/assets/decisions.js?v=mesures17"></script>
+  <script defer src="/assets/courbes.js?v=mesures17"></script>
+  <script defer src="/assets/studio.js?v=mesures17"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -26,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=resume16"></script>
+  <script defer src="/assets/en.js?v=mesures17"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -1467,15 +1468,23 @@
         </section>
         <section class="panel" id="dialogue-suivi" hidden translate="no"></section>
         <div class="workgrid telemetry">
-          <section class="panel"><div class="panel-title"><h2>Validation BPB</h2><span class="hint">Plus bas = meilleure prédiction</span></div>
+          <section class="panel"><div class="panel-title"><h2 id="titre-pertes" translate="no"></h2><span class="hint">Plus bas = meilleure prédiction</span></div>
             <div class="fields">
               <label>Axe horizontal<select id="chart-axe"><option value="global">Pas globaux</option><option value="phase">Pas dans chaque étage</option></select></label>
               <label id="chart-cycle-label" hidden>Cycle comparé<select id="chart-cycle"><option value="">Dernier cycle</option></select></label>
             </div>
             <p id="chart-phase-info" class="hint" hidden>Chaque courbe part du début de sa phase. Pour les anciens relevés, le premier point disponible sert d’origine.</p>
-            <div id="legende" class="legend"></div><svg id="chart" viewBox="0 0 720 280" role="img" aria-label="BPB par étage"></svg><div id="chart-detail" class="hint" aria-live="polite"></div>
+            <div class="fields" translate="no">
+              <label><span id="lbl-unite"></span><select id="unite-pertes"><option id="auto-pertes" value="auto"></option><option value="nats">Nats/token</option><option id="bpb-pertes" value="bpb"></option></select></label>
+              <label><span id="lbl-zoom"></span><select id="zoom-pertes"><option id="recent-pertes" value="auto"></option><option id="tout-pertes" value="tout"></option></select></label>
+              <label><span id="lbl-lissage"></span><select id="lissage-pertes"><option id="brut-pertes" value="1"></option><option id="court-pertes" value="5" selected></option><option id="long-pertes" value="20"></option></select></label>
+            </div>
+            <p id="cle-pertes" translate="no"></p>
+            <div id="legende" class="legend"></div><svg translate="no" id="chart" viewBox="0 0 720 280" role="img" aria-label="BPB par étage"></svg><div translate="no" id="chart-detail" class="hint" aria-live="polite"></div>
+            <p id="aide-pertes" translate="no" class="hint"></p>
+            <div id="pente" class="panel" translate="no"></div>
           </section>
-          <section class="panel"><h2>Équilibre MoE</h2><label class="inline" id="routage-etage-label" hidden>Étage observé<select id="routage-etage"></select></label><p class="hint">Répartition mesurée dans le dernier bloc MoE de l’étage choisi.</p><div id="experts"></div></section>
+          <section class="panel"><h2>Équilibre MoE</h2><label class="inline" id="routage-etage-label" hidden>Étage observé<select id="routage-etage"></select></label><p class="hint">Répartition mesurée dans le dernier bloc MoE de l’étage choisi.</p><p id="info-routage" class="hint" translate="no"></p><div id="experts"></div></section>
         </div>
         <section class="panel"><h2>Workers distants</h2><div id="worker-state" class="workers"></div></section>
         <section class="panel">

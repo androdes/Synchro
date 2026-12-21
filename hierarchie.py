@@ -1,6 +1,7 @@
 """Apprentissage texte Syncro par étages. Une génération validée par paquet."""
 
 import json
+import math
 from copy import deepcopy
 import shutil
 import time
@@ -20,7 +21,7 @@ from experts_pages import Banque, Cache
 from modele import Modele, entrainer_etage
 from pilotage import installer
 from sauvegarde import Sauvegardes, ecrire_atomique
-from validation import entropie_supervisee, supervision
+from validation import entropie_supervisee, supervision, pourcentages_charges
 
 
 def cpu(x):
@@ -140,7 +141,7 @@ class Atelier:
 
     def etage_temoin(self, i, h, ctx, y):
         # Observer uniquement le dernier routeur, hors padding et hors entraînement.
-        routes = self.model.routeurs(i) if i == self.c["etages"]-1 else []
+        routes = self.model.routeurs(i)
         if not routes:
             return self.model.executer_etage(i,h,ctx)
         r = routes[-1]
@@ -149,7 +150,10 @@ class Atelier:
         try:
             sortie = self.model.executer_etage(i,h,ctx)
             selection = r.routes[y.to(r.routes.device) != PAD].flatten()
-            self.charges_temoin = torch.bincount(selection, minlength=len(r.experts)).tolist()
+            comptes = torch.bincount(selection, minlength=len(r.experts)).tolist()
+            self.routes_temoin[i] = comptes
+            if i == self.c["etages"]-1:
+                self.charges_temoin = comptes
             return sortie
         finally:
             r.observe, r.routes = avant
@@ -402,12 +406,12 @@ class Atelier:
                         perte = entropie_supervisee(h,supervision(y,dev),m.normes_sortie[i],m.token.weight)
                     if self.jury:
                         self.jury.prendre(m,k,i,h,y)
+                    if corriger:
+                        pertes[i].append(float(perte.detach()))
                     if self.strategie and i==c["etages"]-1:
                         perte=self.strategie.corriger(perte,m,h,x,y,self.pas+k+1)
                     objectifs.append(perte)
                     routes.append(aux)
-                    if corriger:
-                        pertes[i].append(float(perte.detach()))
                 from gradients import objectif as perte_groupe
                 objectif = perte_groupe(objectifs,routes,1. if actif>=0 else c.get("auxiliaire",0.))
             if not torch.isfinite(objectif):
@@ -553,6 +557,8 @@ class Atelier:
             for g in self.opt_token.param_groups:
                 g["lr"] = c["lr"]
         self.stats = dict(cache_hits=0, octets_transmis=0, stockage=c["stockage"])
+        self.routes_temoin = [None]*c["etages"]
+        self.charges_temoin = None
         nb_tokens=sum(int((lot[1] != PAD).sum()) for lot in lots)
         if c.get("sft"):self.stats.update(sft_masque=True,tokens_supervises=nb_tokens)
         if self.strategie:
@@ -617,6 +623,14 @@ class Atelier:
         self.nouveau = None
         self.pas += len(lots)
         self.lus = getattr(self, "lus", 0) + nb_tokens
+        if self.stats.get("perte_temoin"):
+            pourcentages_charges(self.stats,self.routes_temoin)
+            octets = getattr(self,"octets_temoin",0)
+            if octets:
+                n = int((self.temoin[1]!=PAD).sum())
+                bpb = [v*n/(octets*math.log(2)) for v in self.stats["perte_temoin"]]
+                self.stats.update(validation_bpb_etages=bpb,validation_bpb=bpb[-1],
+                                  validation_octets=octets,validation_tokens=n)
         self.relever_croissance()
         if self.strategie:
             self.strategie.mesure(self.stats.get("perte_temoin"),self.pas)
@@ -630,7 +644,7 @@ class Atelier:
         self.curseur = curseur
         self.stats.update(
             step=self.pas,
-            pertes_etages=pertes,
+            pertes_etages=pertes, entrainement_nats=pertes,
             params=self.params,
             secondes=time.perf_counter() - t,
             kernels=self.pilote.bilan() if self.pilote else None,
@@ -710,7 +724,7 @@ def entrainer(args, arret):
     if args.lr_auto or not args.lr:
         args.lr_auto = False
         args.lr = 1e-5 if args.sft else 6e-5
-    ((train, tailles, _), (val, vt, _)), vocab, tok, indices, validation = preparer_donnees(args)
+    ((train, tailles, _), (val, vt, val_octets)), vocab, tok, indices, validation = preparer_donnees(args)
     source = {
         k: str(getattr(args, k, None))
         for k in (
@@ -832,6 +846,7 @@ def entrainer(args, arret):
         )
     b, l = plan(vt, validation[:1], val.device, args.context)[0]
     temoin = construire_lot(val, b, l)
+    a.octets_temoin = int(val_octets[b.cpu()].sum())
     debut = time.monotonic()
     lus = dernier.get("tokens", 0)
     suivi.demarrer()

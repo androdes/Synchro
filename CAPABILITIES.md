@@ -387,7 +387,7 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | GET | `/api/presets` | [studio.py](studio.py) · `presets` |
 | POST | `/api/lr` | [studio.py](studio.py) · `calibrage_lr` |
 | GET | `/api/stockage` | [studio.py](studio.py) · `espaces_pages` |
-| POST | `/api/continuer` | [studio.py](studio.py) · `continuer` |
+| POST | `/api/continuer` | [studio.py](studio.py) · `continuer_entrainement` |
 | POST | `/api/run` | [studio.py](studio.py) · `lancement` |
 | POST | `/api/run/{action}` | [studio.py](studio.py) · `arreter` |
 | GET | `/api/contexte` | [studio.py](studio.py) · `contexte` |
@@ -1003,6 +1003,9 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `croissance-limite` · `10`, `20`, `30`
 - Menu `chart-axe` · `global`, `phase`
 - Menu `chart-cycle` · voir Studio
+- Menu `unite-pertes` · `auto`, `nats`, `bpb`
+- Menu `zoom-pertes` · `auto`, `tout`
+- Menu `lissage-pertes` · `1`, `5`, `20`
 - Menu `routage-etage` · voir Studio
 - Menu `skill-freq` · voir Studio
 - button · `pause`, `stop`, `refine`, `voir-validation-hf`

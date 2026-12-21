@@ -149,3 +149,21 @@ test('La reprise directe dépend du pas durable, du matériel et du parcours',()
   assert.match(motif({...m,recette:null},carte,fr),/incomplets/);
   assert.match(motif({...m,progression:true},carte,en),/special run/);
 });
+const courbes=vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/studio_web/courbes.js','utf8')+
+  ';({releverPertes,moyenneMobile,bilanPente,tranchesTokens})');
+test('Anciennes pertes INT4 et standard séparées sans inventer de BPB',()=>{
+  const ancien=courbes.releverPertes({stockage:'ram',pertes_etages:[3],perte_temoin:[2.9]});
+  assert.equal(ancien.train[0],3);
+  assert.equal(ancien.validation[0],2.9);
+  assert.equal(ancien.bpb.length,0);
+  const standard=courbes.releverPertes({pertes_etages:[1],validation_tokens:10,validation_octets:30});
+  assert.equal(standard.bpb[0],1);
+  assert.equal(standard.validation[0],3*Math.LN2);
+  assert.equal(standard.train.length,0);
+});
+test('Lissage causal, tendance et bornes des tranches de tokens',()=>{
+  assert.equal(courbes.moyenneMobile([[1,4],[2,2],[3,1]],2)[2][1],1.5);
+  assert.equal(courbes.bilanPente([1]),null);
+  assert.equal(courbes.bilanPente([...Array(10).fill(2),...Array(10).fill(1)]).gain,50);
+  assert.equal(courbes.tranchesTokens([[1e8,2],[1e8+1,1]]).length,2);
+});

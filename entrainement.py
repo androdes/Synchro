@@ -104,12 +104,12 @@ def plan_consolidation(args, model, phase, device):
     return min(args.steps, max(1, (budget + 10) // 20))
 
 
-def entrainer_paquet_phase(model, paquet, etage, device, opt, args, premier_pas, lr_du_pas, suivi=None):
+def entrainer_paquet_phase(model, paquet, etage, device, opt, args, premier_pas, lr_du_pas, suivi=None, observer_perte=None):
     debut_joint = getattr(args, "debut_consolidation", None)
     if debut_joint and premier_pas < debut_joint < premier_pas + len(paquet):
         coupure = debut_joint - premier_pas
-        return (entrainer_paquet_phase(model, paquet[:coupure], etage, device, opt, args, premier_pas, lr_du_pas, suivi)
-                + entrainer_paquet_phase(model, paquet[coupure:], etage, device, opt, args, debut_joint, lr_du_pas, suivi))
+        return (entrainer_paquet_phase(model, paquet[:coupure], etage, device, opt, args, premier_pas, lr_du_pas, suivi, observer_perte)
+                + entrainer_paquet_phase(model, paquet[coupure:], etage, device, opt, args, debut_joint, lr_du_pas, suivi, observer_perte))
     joint = bool(debut_joint and premier_pas >= debut_joint and etage > 0)
     premier = etage - int(joint)
     bloc, norme = model.etages[etage], model.normes_sortie[etage]
@@ -162,6 +162,8 @@ def entrainer_paquet_phase(model, paquet, etage, device, opt, args, premier_pas,
                     prefixe[i] = None
                     sortie, routage = entrainer_etage(bloc, h, getattr(args, "gradient_checkpointing", False))
                     loss = entropie_supervisee(sortie, supervision(y, device), norme, model.token.weight)
+                if observer_perte is not None:
+                    observer_perte(etage,loss)
                 (loss + .01 * (routage + auxiliaire if joint else routage)).backward()
                 if jury:
                     jury.prendre(model,i,etage,sortie,y)
@@ -468,6 +470,13 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
         tok_dialogue = Tokenizer.from_str(tokenizer_config["json"])
         tests_dialogue = preparer(tok_dialogue, args.context)
 
+    # Accumuler hors graphe sur le périphérique, synchroniser au relevé seulement.
+    sommes_ce = torch.zeros(args.etages, device=device, dtype=torch.float32)
+    nombres_ce = [0]*args.etages
+    def observer_perte(i, perte):
+        sommes_ce[i].add_(perte.detach())
+        nombres_ce[i] += 1
+
     def relever(step):
         nonlocal lots_routage, controleur
         try:
@@ -518,6 +527,11 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                  else valider(model, val, val_lots, nb_octets_val, device, offload=offload,
                               etage_actif=phase, opt=opt, taille_paquet=args.refresh))
         row.update(bilan)
+        if any(nombres_ce):
+            row["entrainement_nats"] = [s/n if n else None for s,n in zip(sommes_ce.tolist(),nombres_ce)]
+            sommes_ce.zero_()
+            nombres_ce[:] = [0]*args.etages
+        row.update(validation_tokens=nb_tokens_val,validation_octets=nb_octets_val)
         if strategie:
             strategie.mesure(row["pertes_etages"],step)
             suivi.etat["efficacite"]=row["efficacite"]=strategie.bilan()
@@ -660,7 +674,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                     pilote.marquer(phase)
                 if phase >= 0:
                     sommes_routage[phase] += entrainer_paquet_phase(
-                        model, paquet, phase, device, opt, args, step_dep + bloc_start + 1, lr_du_pas, suivi)
+                        model, paquet, phase, device, opt, args, step_dep + bloc_start + 1, lr_du_pas, suivi, observer_perte)
                 else:
                     if offload:
                         model.token.to(device)
@@ -723,6 +737,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                                     routes.append(routage)
                                     if j==groupe_gradient[-1] or poids_inter:
                                         pertes.append(entropie_supervisee(h_out,selections[k],model.normes_sortie[j],model.token.weight))
+                                        observer_perte(j,pertes[-1])
                                     else:
                                         pertes.append(h_out.new_zeros(()))
                                     if jury:

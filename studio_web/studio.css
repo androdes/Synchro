@@ -392,3 +392,12 @@ button:enabled:hover,.button:hover { border-color:var(--mint) }
 .suite-studio {overflow-wrap:anywhere;border-left:3px solid var(--accent,#73e4d1)}
 .suite-studio p {margin:8px 0}
 .suite-studio .actions {flex-wrap:wrap;margin-top:12px}
+
+#cle-pertes {white-space:pre-wrap;color:var(--mint);font-size:.9rem}
+#pente {margin-top:14px;padding:14px}
+#pente p {margin:6px 0}
+.table-pente {max-height:215px;overflow:auto;margin-top:12px}
+.table-pente table {width:100%;font-size:.84rem;text-align:right;font-variant-numeric:tabular-nums}
+.table-pente :is(td,th) {padding:6px;border-bottom:1px solid var(--line)}
+.table-pente :is(td,th):first-child {text-align:left}
+#experts {max-height:560px;overflow:auto}
