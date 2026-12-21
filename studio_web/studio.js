@@ -3918,7 +3918,7 @@ function questionsAtelier(page,c,t){
   const sft=estSft(c)&&!c.geler_llm;
   if(page===2){
     const hf=$('source').value==='hf',libre=$('donnees-libres');
-    const source=$('source').closest('.fields'), corpus=$('corpus-options');
+    const source=$('source').closest('.fields');
     if(dossierChoisi){
       ajouter('confirme',t('Corpus choisi','Selected corpus'),t('Est-ce le bon dossier ?','Is this the right folder?'),
         t('Ce dossier est la seule source. Les textes de validation restent à part pour mesurer les progrès. Utilise « Changer de source » pour le remplacer.','This folder is the only source. Validation texts are kept separate to measure progress. Use Change source to replace it.'),$('corpus-confirme'));
@@ -3943,15 +3943,35 @@ function questionsAtelier(page,c,t){
       if(!sft&&hf&&choix.has('recette'))
         ajouter('recette',t('Mélange','Blend'),t('Quel type de texte privilégier ?','Which texts should be most common?'),t('Choisis une orientation puis applique les proportions. Vérifie ensuite la source retenue.','Choose a focus and apply its proportions. Check the resulting source before continuing.'),$('melange-brut'));
       if(!sft&&!$('sft-pretrain').hidden){
-        const filtre=$('corpus-pedagogie').closest('details'),melange=$('corpus-stage').closest('details');
-        ajouter('lecture',t('Lecture','Reading'),t('Comment remplir chaque fenêtre ?','How should each window be filled?'),
-          t('Une fenêtre est la portion de texte lue en une fois. Active l’atelier pour y regrouper plusieurs textes courts et limiter le remplissage vide. Recycler une source fait revoir ses textes.','A window is the text read at once. Enable the workshop to pack short texts together and reduce padding. Recycling a source repeats its texts.'),
-          $('corpus-on').closest('label'),...[...corpus.children].filter(el=>el!==filtre&&el!==melange&&!el.contains($('corpus-quality'))&&!el.contains($('corpus-dedup'))&&el.previousElementSibling!==$('corpus-quality').closest('label')));
-        if(c.atelier_corpus){
-          ajouter('filtre',t('Qualité','Quality'),t('Quels textes écarter ?','Which texts should be left out?'),
-            t('Retirer les doublons limite les répétitions. Un filtre trop strict peut aussi éliminer des programmes ou des dialogues utiles. Compare quelques extraits.','Deduplication limits repetition. Strict filters can also discard useful programs or dialogues. Compare a few samples.'),
-            $('corpus-dedup').closest('label'),filtre,$('corpus-quality').closest('label'),$('corpus-quality').closest('label').nextElementSibling);
+        const controle=id=>$('corpus-'+id).closest('label');
+        ajouter('lecture',t('Lecture','Reading'),t('Veux-tu régler la lecture des textes ?','Do you want to customize how texts are read?'),
+          t('Active l’atelier pour remplir les fenêtres, répartir les sources et filtrer les textes. Laisse-le désactivé pour lire les documents avec les réglages standard.','Enable the workshop to fill windows, balance sources and filter texts. Leave it off to read documents using standard settings.'),controle('on'));
+        const o=c.atelier_corpus;
+        if(o){
+          ajouter('fenetres',t('Fenêtres','Windows'),t('Mettre plusieurs textes dans une même fenêtre ?','Pack several texts into one window?'),
+            t('Imagine une étagère. Si un livre ne la remplit pas, tu peux placer le suivant à côté. Un marqueur sépare les textes, mais le modèle peut encore voir le précédent. Compare la barre en cochant puis en décochant.','Think of a bookshelf. If one book leaves space, the next one can fit beside it. A marker separates documents, but the model can still see the previous text. Toggle packing to compare the bars.'),controle('pack'),$('corpus-schema'));
+          ajouter('unite',t('Proportions','Proportions'),t('Que signifie une part de 20 % ?','What does a 20% share mean?'),
+            o.unite==='documents'?t('Sur 100 documents, vise 20 textes de cette source. Si ces textes sont longs, ils peuvent représenter bien plus de 20 % de ce que le modèle lit.','Aim for 20 of every 100 documents from this source. Long documents may account for much more than 20% of what the model reads.'):
+              t('Sur 100 tokens, vise en moyenne 20 tokens de cette source. Garde ce choix pour équilibrer le volume lu, même si les textes ont des longueurs différentes.','Aim for about 20 of every 100 tokens from this source. Keep this setting to balance reading volume even when texts vary in length.'),controle('unit'));
+          ajouter('langue',t('Langue','Language'),t('Quelles langues conserver ?','Which languages should be kept?'),
+            t('Pour un corpus multilingue, garde toutes les langues. La détection repose sur des indices simples. Filtrer peut éliminer du code ou des phrases courtes. Cela ne traduit pas les textes.','Keep all languages for a multilingual corpus. Detection uses simple clues and may discard code or short sentences. It does not translate text.'),controle('lang'));
+          ajouter('relecture',t('Relecture','Repeating sources'),t('Que faire quand une source est épuisée ?','What happens when a source runs out?'),
+            o.recycler?t('Le petit recueil recommence pendant que le grand continue. Les proportions restent plus stables, mais le modèle peut mémoriser les textes répétés.','The smaller collection restarts while the larger one continues. This keeps shares steadier, but the model may memorize repeated texts.'):
+              t('Le petit recueil attend que les autres soient terminés. Il sera moins souvent répété, mais sa part peut diminuer.','The smaller collection waits for the others to finish. Its texts repeat less often, but its share may shrink.'),controle('recycle'),$('corpus-legacy-server'));
+          ajouter('doublons',t('Doublons','Duplicates'),t('Écarter les copies exactes ?','Remove exact copies?'),
+            t('Le lecteur compare chaque texte aux 2 048 derniers textes acceptés, sans tenir compte des espaces ni des majuscules. Cette vérification ne couvre pas tout le corpus.','Each text is compared with the last 2,048 accepted texts, ignoring spaces and capitalization. This check does not cover the entire corpus.'),controle('dedup'));
+          ajouter('variantes',t('Variantes','Near duplicates'),t('Écarter aussi les textes presque identiques ?','Also skip nearly identical texts?'),
+            t('Deux articles peuvent différer par quelques mots. Ce contrôle supplémentaire compare des groupes de mots dans les textes de 40 mots ou plus. Il demande du temps CPU et peut écarter des variantes utiles.','Two articles may differ by only a few words. This extra check compares word groups in texts of at least 40 words. It uses CPU time and may discard useful variants.'),controle('proches'));
+          ajouter('score',t('Tri','Scoring'),t('Sur quels indices trier les textes ?','What should texts be scored on?'),
+            t('Choisis le mode adapté au domaine pour mêler langues, code et maths. Les modes français privilégient les récits ou les explications. Aucun score ne vérifie la vérité du contenu. Sans tri, tous les textes passent cette étape.','Choose domain-aware scoring for a mix of languages, code and math. French modes favor stories or explanations. Scores do not verify factual accuracy. With scoring off, all texts pass this step.'),controle('pedagogie'));
+          if(o.pedagogie&&o.pedagogie!=='non')ajouter('seuil',t('Seuil','Threshold'),t('Quelle note minimale exiger ?','What minimum score should be required?'),
+            t('Un seuil de 40 sur 100 écarte les textes notés en dessous de 40. Il ne garantit pas de conserver 40 % des textes. Un seuil élevé peut éliminer de bonnes réponses courtes.','A threshold of 40 out of 100 rejects texts scoring below 40. It does not keep a fixed 40% of texts. High thresholds may discard useful short answers.'),controle('seuil'));
+          ajouter('filtre',t('Bruit','Noise'),t('Écarter les textes courts ou répétitifs ?','Skip short or repetitive texts?'),
+            t('Ce filtre peut nettoyer des pages web. Laisse-le désactivé si tu veux conserver des formules, des dialogues brefs ou du code.','This filter can clean up web pages. Leave it off to keep formulas, short dialogues or code.'),controle('quality'));
           if(hf){
+            const melange=$('corpus-stage').closest('details');
+            ajouter('composition',t('Mélanges','Blends'),t('Faut-il personnaliser le mélange ?','Customize the blend?'),
+              t('Continue sans rien sélectionner pour garder la recette actuelle. Tu peux aussi modifier les proportions par compétence ou choisir une recette pour un étage.','Continue without selecting anything to keep the current recipe. You can also adjust skill proportions or set a recipe for a stage.'));
             liste.at(-1).options=[['etages',t('Ajuster les sources par étage','Adjust sources per stage')],['domaines',t('Répartir par compétence','Set skill proportions')]];
             if(choix.has('etages'))ajouter('etages',t('Étages','Stages'),t('Qui lit quoi ?','Which stage reads which texts?'),
               t('Le mélange commun est utilisé par défaut. Choisis un étage seulement pour lui donner une recette différente, puis applique les poids.','The shared blend is used by default. Choose a stage only to give it a different recipe, then apply the weights.'),
@@ -4041,7 +4061,9 @@ function afficherAtelier(page,c){
   for(const d of root.querySelectorAll('details')){
     if(!d.open&&!d.closest('.question-masquee,[hidden]')){d.dataset.ouvertGuide='';d.open=true;}
   }
-  const boutons=questions.map((v,i)=>'<button type="button" class="subtle" data-question="'+v.id+'" aria-current="'+(i===index?'step':'false')+'" '+(i>index?'disabled':'')+'>'+(i+1)+' · '+esc(v.titre)+'</button>').join('');
+  const compact=questions.length>7;
+  const debut=compact?Math.max(0,Math.min(index-1,questions.length-3)):0;
+  const boutons=questions.map((v,i)=>compact&&(i<debut||i>=debut+3)?'':'<button type="button" class="subtle" data-question="'+v.id+'" aria-current="'+(i===index?'step':'false')+'" '+(i>index?'disabled':'')+'>'+(i+1)+' · '+esc(v.titre)+'</button>').join('');
   const options=(q.options||[]).map(([id,titre])=>'<button type="button" class="subtle" data-option="'+id+'" aria-pressed="'+ui.options.has(id)+'">'+(ui.options.has(id)?'✓ ':'+ ')+esc(titre)+'</button>').join('');
   const erreur=erreurAtelier(page,q,c,t);
   let bilan='';
@@ -4049,7 +4071,8 @@ function afficherAtelier(page,c){
     (c.train_file?[c.train_file,c.val_file].filter(Boolean).join(' · '):c.data);
   if(q.id==='lot')bilan=n(c.batch)+' × '+n(c.contexte)+' = '+n(c.batch*c.contexte)+t(' positions au maximum par pas',' positions per step at most');
   if(q.id==='cout')bilan=n(c.pas)+t(' pas · batch ',' steps · batch ')+n(c.batch)+t(' · validation tous les ',' · validation every ')+n(c.report)+t(' pas',' steps');
-  htmlSiChange(intro,'<nav>'+boutons+'</nav><h3>'+esc(q.question)+'</h3><p>'+esc(q.aide)+'</p>'+
+  const progression=compact?'<div class="progression-questions"><span>'+t('Étape ','Step ')+(index+1)+' / '+questions.length+'</span><progress max="'+questions.length+'" value="'+(index+1)+'"></progress></div>':'';
+  htmlSiChange(intro,progression+'<nav>'+boutons+'</nav><h3>'+esc(q.question)+'</h3><p>'+esc(q.aide)+'</p>'+
     (options?'<p class="hint">'+t('Facultatif · sélectionne les étapes à ajouter au parcours.','Optional · select steps to add to your workflow.')+'</p><div class="actions">'+options+'</div>':'')+
     (bilan?'<p class="aide-pas">'+esc(bilan)+'</p>':'')+(erreur?'<p class="alerte-question" role="status">'+esc(erreur)+'</p>':''));
   $('suivant').disabled=!!erreur;

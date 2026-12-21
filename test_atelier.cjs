@@ -25,7 +25,7 @@ test('Les choix du pré-entraînement ne réapparaissent pas en SFT',()=>{
   const a=atelier();
   a.$('source').value='hf';
   a.etat[2].options.add('etages');
-  assert.deepEqual(a.ids(2,{atelier_corpus:{}}),['source','lecture','filtre','etages','extraits','verification']);
+  assert.deepEqual(a.ids(2,{atelier_corpus:{}}),['source','lecture','fenetres','unite','langue','relecture','doublons','variantes','score','filtre','composition','etages','extraits','verification']);
   a.$('source').value='data';
   a.etat[2].options.add('dialogues');
   assert.deepEqual(a.ids(2,{sft:true}),['source','dialogues','verification']);
@@ -43,4 +43,16 @@ test('Les options du budget ajoutent les écrans demandés avant le bilan',()=>{
   assert.deepEqual(a.ids(3),['lot','pas','lr','validation','correction','cout']);
   a.etat[3].options.add('gpu');
   assert.deepEqual(a.ids(3),['lot','pas','lr','validation','correction','gpu','cout']);
+});
+test('Lecture locale, une décision par écran et un seuil seulement si le tri est actif',()=>{
+  const a=atelier();
+  a.$('source').value='data';
+  assert.deepEqual(a.ids(2),['source','lecture','verification']);
+  const questions=a.questionsAtelier(2,{atelier_corpus:{pedagogie:'domaine'}},fr=>fr);
+  assert.deepEqual(Array.from(questions.slice(1,-1),q=>q.zones[0].id),[
+    'corpus-on','corpus-pack','corpus-unit','corpus-lang','corpus-recycle',
+    'corpus-dedup','corpus-proches','corpus-pedagogie','corpus-seuil','corpus-quality'
+  ]);
+  assert.equal(questions.find(q=>q.id==='fenetres').zones[1].id,'corpus-schema');
+  assert.ok(!a.ids(2,{atelier_corpus:{pedagogie:'non'}}).includes('seuil'));
 });
