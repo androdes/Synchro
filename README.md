@@ -2,6 +2,8 @@
 
 # Synchro
 
+[Try the live femto demo](https://huggingface.co/spaces/Androde/synchro)
+
 **Build a language model on your own computer. Watch it learn. Grow it one stage at a time.**
 
 [Get started](#get-started) · [First experiment](#your-first-experiment) · [Hardware](#what-can-my-computer-handle) · [Documentation](#go-deeper) · [Français](README.fr.md)

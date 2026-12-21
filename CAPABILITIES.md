@@ -424,6 +424,8 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | GET | `/api/collab/local/contributions` | [studio.py](studio.py) · `collab_contributions` |
 | GET | `/api/collab/local/telecharger/{nom}` | [studio.py](studio.py) · `collab_telecharger` |
 | POST | `/api/hf/fiche` | [studio.py](studio.py) · `fiche` |
+| POST | `/api/hf/space/{action}` | [studio.py](studio.py) · `demo_space` |
+| POST | `/api/hf/publier` | [studio.py](studio.py) · `publier_sur_hub` |
 | POST | `/api/hf/export` | [studio.py](studio.py) · `export` |
 | POST | `/api/hf/gguf` | [studio.py](studio.py) · `exporter_gguf_public` |
 | GET | `/api/jobs/{identifiant}/fichiers/{nom}` | [studio.py](studio.py) · `telecharger_export` |
@@ -668,6 +670,29 @@ Hérite de Depot
 - `public: bool = False`
 - `confirmation: str = Field(max_length=200)`
 - `droits: bool = False`
+
+### PublicationModele · [publication_modele.py](publication_modele.py)
+
+Hérite de BaseModel
+
+- `modele: str`
+- `repo_id: str`
+- `format: Literal['bf16', 'Q8_0', 'F32']`
+- `public: StrictBool`
+
+### OptionsSpace · [publication_space.py](publication_space.py)
+
+Hérite de BaseModel
+
+- `modele: str`
+- `repo_id: str`
+- `space_id: str`
+- `public: StrictBool = False`
+- `actualiser: StrictBool = False`
+- `mode: Literal['Assistant', 'Complétion / Completion'] = 'Assistant'`
+- `maximum: int = Field(default=64, ge=1, le=256)`
+- `temperature: float = Field(default=0.65, ge=0, le=1.5)`
+- `top_p: float = Field(default=0.9, ge=0.05, le=1)`
 
 ### CalibrageLR · [studio.py](studio.py)
 
@@ -1036,10 +1061,14 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### hf
 
-- input · `repo-id`
-- Menu `gguf-quant` · `Q8_0`, `F32`
+- input · `repo-id`, `space-id`, `space-length`, `space-temp`, `space-top`
 - Menu `hf-format` · `gguf`, `bf16`
-- button · `exporter`, `exporter-gguf`
+- Menu `gguf-quant` · `Q8_0`, `F32`
+- Menu `hf-visibility` · `private`, `public`
+- Menu `space-action` · `create`, `update`
+- Menu `space-access` · `private`, `public`
+- Menu `space-mode` · `Assistant`, `Complétion / Completion`
+- button · `hf-publish`, `hf-config-token`, `space-test`, `space-publish`, `exporter`, `exporter-gguf`
 
 ## Modules et symboles publics
 
@@ -1160,6 +1189,10 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `memoire`, `etage_segment`, `flux_tokens`, `sonde`, `entrainer`
 - **[publication_corpus.py](publication_corpus.py)** Bibliothèque locale, audit indicatif et diffusion volontaire d’exports de la Fabrique.
   - `Selection`, `Preparation`, `Depot`, `Importation`, `Envoi`, `identifiant`, `dossier_export`, `lire_json`, `catalogue`, `signature`, `etat`, `licence`, `annotations`, `auditer`, `lire_texte`, `empreinte_fichier`, `fiche`, `preparer`, `resume`, `verifier_depot`, `paquet_local`, `correspond`, `envoyer`, `reconstituer`, `recuperer`, `installer`
+- **[publication_modele.py](publication_modele.py)** Publication d'un paquet d'inférence produit par le Studio.
+  - `PublicationModele`, `publier_modele`
+- **[publication_space.py](publication_space.py)** Generate a Gradio Space from a public Synchro BF16 repository.
+  - `OptionsSpace`, `verifier_predictions`, `preparer_space`, `publier_space`
 - **[recits_synthetiques.py](recits_synthetiques.py)** Des scènes contrastées. Les deux versions sont séparées avant le mélange.
   - `scenes`, `construire`
 - **[sauvegarde.py](sauvegarde.py)** Sauvegarde atomique, reprise de checkpoints et préparation du corpus.

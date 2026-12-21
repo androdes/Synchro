@@ -124,3 +124,13 @@ Un profil local peut demander les meilleurs poids en indiquant `meilleur: true`,
 Le moteur standard conserve les BPB de validation dans `pertes_etages`. Le moteur INT4 conserve les erreurs d’entraînement en nats par token dans ce champ historique. Les nouveaux relevés distinguent `entrainement_nats`, `perte_temoin` et `validation_bpb_etages`. En INT4, la moyenne de validation sur les cibles non masquées est multipliée par leur nombre et divisée par les octets du lot témoin et par ln(2). Le lecteur attribue les octets au prorata pour les fragments de documents. Le témoin porte sur un lot fixe, plus restreint que la validation standard. Comparer les modèles sur les mêmes données et le même découpage.
 
 Le routage décrit les choix du dernier bloc MoE de chaque étage sur les cibles valides du témoin. Le graphique utilise une moyenne glissante causale. Les moyennes par tranche de 100 millions de tokens et la comparaison des deux dernières séries de dix validations utilisent les observations brutes. Le seuil de 1 % est indicatif et ne déclenche aucun arrêt.
+
+### Publication des modèles
+
+Le Studio distingue les exports locaux de `POST /api/hf/publier`. Cette route produit un paquet Safetensors BF16 standard ou GGUF Q8_0/F32 (y compris INT4 compatible). Le jeton du Studio crée un nouveau dépôt modèle privé. Seuls les fichiers d’inférence autorisés sont envoyés en un commit. Le serveur compare les empreintes et la révision avant toute ouverture publique, puis contrôle la visibilité sans jeton. En cas d’échec, un dépôt privé peut subsister. Aucun dépôt existant n’est écrasé.
+
+### Démonstrations Gradio sur Spaces
+
+Depuis le Studio local, `POST /api/hf/space/test` télécharge uniquement les poids Safetensors et le tokenizer d’une révision publique. Le serveur compare les tenseurs BF16 au checkpoint d’inférence sélectionné (meilleur état disponible en priorité), vérifie le tokenizer et compare les logits du dernier étage sur trois amorces en FP32 après arrondi BF16. Le contrôle porte sur le chargement et le calcul local. Il ne garantit ni la qualité du texte ni une égalité bit à bit entre CPU et GPU.
+
+`POST /api/hf/space/publish` répète ces contrôles avant de publier le code Gradio, les modules du moteur et la configuration de la démo. Le Space charge la révision du modèle par identifiant, sans jeton embarqué. Il accepte les modèles texte à attention standard, denses ou MoE, jusqu’à 500 M de paramètres. La génération conserve les tours complets qui tiennent dans la fenêtre. La complétion ignore l’historique. Le déploiement ne choisit aucun matériel payant. Une mise à jour conserve la visibilité du Space et utilise la révision courante comme parent.

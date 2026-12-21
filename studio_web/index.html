@@ -18,7 +18,7 @@
   <script defer src="/assets/conseils.js?v=mesures17"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=mesures17"></script>
+  <script defer src="/assets/studio.js?v=spaces20"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=mesures17"></script>
+  <script defer src="/assets/en.js?v=spaces24"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -1632,10 +1632,54 @@
       </section>
 
       <section id="hf" class="view" hidden>
-        <div class="intro"><div><h1>Publication Hugging Face</h1><p>Prévisualise la Model Card et prépare le package d’inférence local.</p></div><button id="exporter">Exporter le package BF16</button></div>
-        <section class="panel">
-          <div class="panel-title"><h2>Modèle GGUF téléchargeable</h2><button class="primary" id="exporter-gguf">Exporter le GGUF</button></div>
-          <label class="gp-tech">Précision du fichier<select id="gguf-quant"><option value="Q8_0">Q8_0 · compact</option><option value="F32">F32 · référence</option></select></label>
+        <div class="intro"><div><h1>Publication Hugging Face</h1><p>Choisis un nouveau dépôt, le format et la visibilité. Le Studio envoie uniquement les poids d’inférence, leur configuration et la fiche du modèle.</p></div></div>
+        <section class="panel stack">
+          <div class="fields">
+            <label>Identifiant du dépôt HF<input id="repo-id" required placeholder="utilisateur/syncro-1.37b"></label>
+            <label>Format à publier<select id="hf-format"><option value="gguf">GGUF · Ollama Syncro</option><option value="bf16">Safetensors · BF16</option></select></label>
+            <label id="hf-precision">Précision GGUF<select id="gguf-quant"><option value="Q8_0">Q8_0 · compact</option><option value="F32">F32 · référence</option></select></label>
+            <label>Visibilité finale<select id="hf-visibility"><option value="private">Privé · accès limité</option><option value="public">Public · téléchargeable par tous</option></select></label>
+          </div>
+          <p>Le dépôt reste privé pendant le transfert. Si tu choisis Public, tout le monde pourra télécharger le modèle après vérification. Aucun dépôt existant ne sera écrasé.</p>
+          <div class="actions"><button type="button" class="primary" id="hf-publish">Publier sur Hugging Face</button><button type="button" id="hf-config-token">Configurer le jeton Hugging Face</button></div>
+          <div id="hf-publish-status" role="status" translate="no"></div>
+        </section>
+        <section class="panel stack" id="space-panel">
+          <h2>Démo interactive sur Hugging Face Spaces</h2>
+          <p>Un Space est une page où chacun peut essayer le modèle sans installer Synchro. Indique plus haut le dépôt public Safetensors BF16 correspondant au checkpoint actif. La démo charge cette version précise, même si les poids changent ensuite.</p>
+          <div class="fields">
+            <label>Adresse du Space<input id="space-id" placeholder="account/my-demo" autocomplete="off"></label>
+            <label>Action<select id="space-action"><option value="create">Créer une démo</option><option value="update">Mettre à jour ma démo Synchro</option></select></label>
+            <label>Visibilité du Space<select id="space-access"><option value="private">Privé · accès limité</option><option value="public">Public · accessible à tous</option></select></label>
+          </div>
+          <p>Une mise à jour remplace le code et les réglages de la démo. Choisis sa visibilité actuelle. Un Space privé ne rend pas les poids publics confidentiels.</p>
+          <div class="fields">
+            <label>Mode au démarrage<select id="space-mode"><option value="Assistant">Assistant</option><option value="Complétion / Completion">Complétion brute</option></select></label>
+            <label>Longueur maximale (tokens)<input type="number" id="space-length" required min="1" max="256" value="64"></label>
+            <label>Température<input type="number" id="space-temp" required min="0" max="1.5" step="0.05" value="0.65"></label>
+            <label>Top-P<input type="number" id="space-top" required min="0.05" max="1" step="0.05" value="0.9"></label>
+          </div>
+          <p>Pour un modèle de dialogue, choisis Assistant. Il garde les échanges récents. La complétion poursuit uniquement le texte saisi. Une réponse plus longue laisse moins de place à l’historique. Une température de zéro choisit toujours le token le plus probable. Baisser Top-P limite les choix rares.</p>
+          <p>La démo utilise le dernier étage et fonctionne sur CPU ou sur un Space déjà configuré en ZeroGPU. Elle accepte les modèles texte standard denses ou MoE jusqu’à 500 M de paramètres. Les exports GGUF et les checkpoints paginés INT4 ne sont pas pris en charge. Le contrôle compare les poids, le tokenizer et les prédictions sur trois amorces. Il ne mesure pas la qualité des réponses.</p>
+          <div class="actions"><button id="space-test">Vérifier sans publier</button><button class="primary" id="space-publish">Publier la démo sur Spaces</button></div>
+          <div id="space-status" role="status"></div>
+        </section>
+        <section class="panel stack">
+          <h2>Exporter uniquement sur cet ordinateur</h2>
+          <p>Ces deux boutons créent des fichiers locaux sans les envoyer.</p>
+          <div class="fields">
+            <section class="panel stack">
+              <h2>Safetensors · BF16</h2>
+              <p>Pour partager les poids avec un moteur compatible Synchro. Le fichier model.safetensors utilise 16 bits par poids. Garde le checkpoint original pour reprendre l’entraînement avec l’optimiseur.</p>
+              <button class="subtle" id="exporter">Exporter en Safetensors BF16</button>
+              <div id="hf-state" role="status"></div>
+            </section>
+            <section class="panel stack">
+              <h2>GGUF · Ollama Syncro</h2>
+              <p>Pour générer du texte avec ollama-syncro. Choisis Q8_0 pour un fichier plus léger ou F32 pour comparer sans quantification supplémentaire. Ollama standard ne lit pas cette architecture.</p>
+              <button class="subtle" id="exporter-gguf">Exporter le GGUF</button>
+            </section>
+          </div>
           <p class="gp-tech">Q8_0 écrit directement les matrices compatibles en 8 bits. Les biais et les normes restent en pleine précision. Un modèle paginé INT4 est décompressé par tranches. L’export ne récupère pas la précision perdue.</p>
           <details class="pli gp-tech"><summary>Compatibilité Ollama Syncro et Hugging Face</summary>
           <p>Il faut un modèle texte à étages uniformes, attention standard, sans porte de contexte apprise, avec tokenizer ByteLevel. Le moteur utilise la dernière sortie sans arbitre externe. Les experts partagés peuvent atteindre deux fois la largeur du modèle.</p>
@@ -1643,8 +1687,7 @@
           <div id="gguf-state" role="status"></div>
           <div id="gguf-fichiers" class="checks gp-tech"></div>
         </section>
-        <section class="panel"><div class="fields"><label>Identifiant du dépôt HF<input id="repo-id" placeholder="utilisateur/syncro-1.37b"></label><label>Format de l’aperçu<select id="hf-format"><option value="gguf">GGUF · Ollama Syncro</option><option value="bf16">Safetensors · BF16</option></select></label></div>
-          <div id="hf-state" role="status"></div><h2>Model Card bilingue</h2><pre id="card" class="log"></pre>
+        <section class="panel"><h2>Model Card bilingue</h2><pre id="card" class="log"></pre>
         </section>
       </section>
 

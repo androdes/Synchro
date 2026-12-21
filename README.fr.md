@@ -1,5 +1,7 @@
 # Synchro
 
+[Essayer la démo femto](https://huggingface.co/spaces/Androde/synchro)
+
 [English](README.md) · Français
 
 Entraîne et exécute des Transformers denses ou MoE par étages. Avec la pagination

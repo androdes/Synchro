@@ -3,6 +3,8 @@ import base64
 import binascii
 from io import BytesIO
 from typing import Literal
+from publication_modele import PublicationModele, publier_modele
+from publication_space import OptionsSpace, preparer_space, publier_space
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -2278,6 +2280,61 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         if format_export != "bf16":
             raise ValueError("Choisis un aperçu GGUF ou BF16.")
         return {"markdown": previsualiser_hf(chemin, repo_id)}
+
+    @app.post("/api/hf/space/{action}")
+    def demo_space(action: Literal["test", "publish"], c: OptionsSpace):
+        from huggingface_hub import HfApi
+        from publication_corpus import verifier_depot
+        if distant:
+            raise ValueError("Publie le Space depuis le Studio local.")
+        if index_int4(c.modele):
+            raise ValueError("Le Space exige un checkpoint standard et un export BF16.")
+        chemin = modele_perm(c.modele)[0]
+        for nom in (c.repo_id,c.space_id):
+            verifier_depot(nom)
+        token = environnement_run().get("HF_TOKEN")
+        if action == "publish" and not token:
+            raise ValueError("Configure un jeton Hugging Face autorisé en écriture.")
+        def travail(j):
+            try:
+                if action == "test":
+                    _, count = preparer_space(chemin,c,j)
+                    return dict(tensors=count)
+                return publier_space(chemin,c,HfApi(endpoint="https://huggingface.co",token=token),j)
+            except Exception as exc:
+                code = getattr(getattr(exc,"response",None),"status_code",None)
+                if code == 409:
+                    raise ValueError("Space existant ou modifié. Vérifie le nom et le mode de publication.") from None
+                if code in (401,403,404):
+                    raise ValueError("Vérifie le dépôt public du modèle, le Space et les droits du jeton.") from None
+                if isinstance(exc, ValueError):
+                    raise
+                raise ValueError("Échec du Space. Vérifie la connexion et les dépendances.") from None
+        return soumettre("Space Gradio",travail,chemin)
+
+    @app.post("/api/hf/publier")
+    def publier_sur_hub(c: PublicationModele):
+        from huggingface_hub import HfApi
+        from publication_corpus import verifier_depot
+        from ollama_local.gguf_syncro import preparer_publication_gguf
+        verifier_depot(c.repo_id)
+        titre_public(c.repo_id)
+        token = environnement_run().get("HF_TOKEN")
+        if not token:
+            raise ValueError("Configure un jeton Hugging Face autorisé en écriture.")
+        index = index_int4(c.modele)
+        if index and c.format == "bf16":
+            raise ValueError("Choisis un export GGUF pour ce checkpoint INT4.")
+        chemin = index.parent if index else modele_perm(c.modele)[0]
+        dossier = racine.parent / "exports" / ("hub-" + uuid4().hex)
+        def travail(j):
+            j.update(phase="prepare")
+            if c.format == "bf16":
+                exporter_hf(chemin, dossier, c.repo_id)
+            else:
+                preparer_publication_gguf(chemin, dossier, c.repo_id, c.format)
+            return publier_modele(HfApi(endpoint="https://huggingface.co", token=token), dossier, c, j)
+        return soumettre("Publication Hugging Face", travail, chemin)
 
     @app.post("/api/hf/export")
     def export(payload: dict):

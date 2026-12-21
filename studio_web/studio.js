@@ -2716,9 +2716,12 @@ function capacitesActives(){
   configurerChat(m);
   afficherCriteresSortie();
   if(m)$('controleur-bilan').textContent=m.config.etages<3?'Sortie complète · il faut trois étages.':bilanControleur(m.controleur);
+  $('hf-format').querySelector('[value="bf16"]').disabled=!!m;
+  if(m)$('hf-format').value='gguf';
+  $('hf-precision').hidden=$('hf-format').value!=='gguf';
   for(const id of ['hf']){
     const vue=$(id);
-    for(const enfant of vue.children)if(!enfant.classList.contains('restriction-int4')&&!enfant.contains($('exporter-gguf')))enfant.inert=!!m;
+    for(const enfant of vue.children)if(!enfant.classList.contains('restriction-int4')&&!enfant.contains($('hf-publish'))&&!enfant.contains($('exporter-gguf')))enfant.inert=!!m;
   }
   for(const id of ['partir-sft','auditer-express','auditer-complet','exporter']){
     const b=$(id);if(!b)continue;
@@ -3707,14 +3710,77 @@ function planifierFiche(){
     catch(e){if(version===ficheSequence)$('card').textContent=e.message;}
   },280);
 }
-$('repo-id').oninput=$('hf-format').onchange=$('gguf-quant').onchange=planifierFiche;
+$('repo-id').oninput=planifierFiche;
+$('hf-format').onchange=()=>{
+  $('hf-precision').hidden=$('hf-format').value!=='gguf';
+  planifierFiche();
+};
+$('hf-config-token').onclick=()=>$('hf-acces').click();
+async function lancerSpace(actionSpace){
+  const t=trMateriel, out=$('space-status');
+  const controls=[...$('space-panel').querySelectorAll('input,select,button')];
+  for(const field of controls)if(!field.reportValidity())return;
+  const repo_id=$('repo-id').value.trim(),space_id=$('space-id').value.trim();
+  if(![repo_id,space_id].every(id=>/^[\w.-]+\/[\w.-]+$/.test(id))){
+    out.textContent=t('Indique les deux adresses au format compte/nom.','Enter both IDs in owner/name format.');return;
+  }
+  const opts={repo_id,space_id,modele:modeleActif(),actualiser:$('space-action').value==='update',
+    public:$('space-access').value==='public',mode:$('space-mode').value,maximum:+$('space-length').value,
+    temperature:+$('space-temp').value,top_p:+$('space-top').value};
+  const phases={download:t('Lecture des poids publics…','Loading public weights…'),
+    compare:t('Comparaison avec le checkpoint…','Comparing with checkpoint…'),
+    space:t('Envoi du code de la démo…','Uploading demo code…')};
+  controls.forEach(b=>b.disabled=true);
+  out.textContent=phases.download;
+  try{
+    const j=await api('hf/space/'+actionSpace,opts);
+    const r=await suivreJob(j.id,x=>{out.textContent=phases[x.phase]||phases.download;});
+    out.textContent=r.tensors+t(' tenseurs vérifiés · 3 prédictions identiques. ',' tensors checked · 3 matching predictions. ');
+    if(r.space){
+      const a=document.createElement('a');
+      a.href='https://huggingface.co/spaces/'+r.space;a.target='_blank';a.rel='noopener noreferrer';
+      a.textContent=t('Suivre le déploiement sur Spaces ↗','Track deployment on Spaces ↗');out.append(a);
+    }
+  }catch(e){out.textContent=e.message;}
+  finally{controls.forEach(b=>b.disabled=false);}
+}
+action('space-test',()=>lancerSpace('test'));
+action('space-publish',()=>lancerSpace('publish'));
+action('hf-publish',async()=>{
+  const t=trMateriel, out=$('hf-publish-status'), repo_id=$('repo-id').value.trim();
+  const format=$('hf-format').value==='bf16'?'bf16':$('gguf-quant').value;
+  const modele=pageActive()?.id||modeleActif(), publicHub=$('hf-visibility').value==='public';
+  if(!modele||!new RegExp('^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$').test(repo_id)){
+    out.textContent=t('Sélectionne un modèle et indique compte/nom-du-modèle.','Select a model and enter owner/model-name.');return;
+  }
+  const phases={prepare:t('Préparation','Preparing'),create:t('Création du dépôt privé','Creating private repository'),
+    upload:t('Envoi des fichiers','Uploading files'),verify:t('Vérification','Verifying files'),public:t('Mise en public','Making public')};
+  const prefix=repo_id+' · '+format+' · ';
+  out.textContent=prefix+phases.prepare;
+  try{
+    const job=await api('hf/publier',{modele,repo_id,format,public:publicHub});
+    const r=await suivreJob(job.id,j=>{out.textContent=prefix+(phases[j.phase]||phases.prepare);});
+    const a=document.createElement('a');
+    a.href='https://huggingface.co/'+r.repo_id;a.target='_blank';a.rel='noopener noreferrer';
+    a.textContent=r.repo_id+' ↗';
+    out.replaceChildren(r.public?t('Modèle public · ','Public model · '):t('Modèle privé · ','Private model · '),a);
+  }catch(e){out.removeAttribute('translate');out.replaceChildren(document.createTextNode(prefix),Object.assign(document.createElement('span'),{textContent:e.message}));}
+});
+function apercuExport(format){
+  if(pageActive())return;
+  $('hf-format').value=format;
+  $('hf-format').onchange();
+}
+$('gguf-quant').onchange=()=>apercuExport('gguf');
 action('exporter',async()=>{
+  apercuExport('bf16');
   const job=await api('hf/export',{modele:modeleActif(),repo_id:$('repo-id').value});
   const r=await suivreJob(job.id,j=>texteSiChange($('hf-state'),j.etat+' · '+(j.progression||'')));
   $('hf-state').textContent=r.dossier+' · '+r.poids+' · '+Object.keys(r.fichiers).length+' fichiers publics contrôlés (SHA-256).';
 });
 
 action('exporter-gguf',async()=>{
+  apercuExport('gguf');
   const etat=$('gguf-state'), fichiers=$('gguf-fichiers');
   fichiers.replaceChildren();
   etat.textContent='Préparation de l’export…';
