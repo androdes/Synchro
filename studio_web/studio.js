@@ -172,7 +172,7 @@ function config(){
     o[elem.name] = elem.type==='checkbox' ? false : elem.type==='number' ? 0 : '';
   }
   // Le moteur paginé reprend par volume et dossier.
-  if(o.mode==='resume'&&o.reprise_pages&&o.stockage!=='standard'){
+  if(['resume','ajouter_etage'].includes(o.mode)&&o.reprise_pages&&o.stockage!=='standard'){
     o.mode='nouveau';o.base='';
   }
   o.kernels={mode:$('kernel-mode').value,operations:casesKernels.filter(e=>e.checked).map(e=>e.dataset.kernel),
@@ -465,7 +465,7 @@ function filtrerBases(){
 function appliquerBase(){
   filtrerBases();
   const mode=form.elements.mode.value;
-  const int4=mode==='resume'&&$('reprise-pages').value&&$('stockage').value!=='standard';
+  const int4=['resume','ajouter_etage'].includes(mode)&&$('reprise-pages').value&&$('stockage').value!=='standard';
   const b=int4?null:catalog.find(r=>r.id===form.elements.base.value);
   const reprise=(mode==='resume'||mode==='finetune')&&b, greffe=mode==='greffe'&&b;
   const ajout=mode==='ajouter_etage'&&b;
@@ -477,7 +477,7 @@ function appliquerBase(){
   $('kv_heads').disabled=!!cle||!!int4;
   $('recette-reprise-info').hidden=mode!=='resume'||!b;
   $('greffe-info').hidden=mode!=='greffe';
-  $('ajout-etage-info').hidden=mode!=='ajouter_etage';
+  $('ajout-etage-info').hidden=!!int4||mode!=='ajouter_etage';
   form.elements.extension.disabled=mode==='greffe'||mode==='ajouter_etage';
   if(form.elements.extension.disabled)form.elements.extension.checked=false;
   const porte=form.elements.porte_contexte;
@@ -540,8 +540,13 @@ function actualiserEtagesActifs(){
   const nombre=Number(form.elements.etages.value);
   const pagine=$('stockage').value!=='standard';
   const options=[new Option(pagine?'Tous les étages · par paquet':'Tous les étages simultanés (standard)',-1)];
-  if(pagine&&$('reprise-pages').value&&nombre<32&&+form.elements.layers.value<128)
-    options.push(new Option('Ajouter E'+nombre+' · geler la base','ajout-int4'));
+  const extension=pagine&&$('reprise-pages').value&&form.elements.mode.value==='ajouter_etage';
+  choix.closest('label').hidden=!!extension;
+  if(extension){
+    choix.replaceChildren(new Option('E'+nombre,'ajout-int4'));
+    choix.disabled=true;
+    return;
+  }
   const greffe=form.elements.mode.value==='greffe';
   const base=catalog.find(m=>m.id===form.elements.base.value);
   choix.disabled=form.elements.mode.value==='ajouter_etage';
@@ -643,7 +648,8 @@ function annulerPages(){
 }
 $('reprise-annuler').onclick=annulerPages;
 $('volume-pages').onchange=annulerPages;
-$('reprise-pages').onchange=()=>{
+$('reprise-pages').onchange=(ajouter=false)=>{
+  const ajout=ajouter===true||(typeof ajouter==='object'&&form.elements.mode.value==='ajouter_etage');
   const choix=espacesPages[$('volume-pages').value]?.reprises[$('reprise-pages').value];
   for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
   if(!choix)return;
@@ -652,10 +658,11 @@ $('reprise-pages').onchange=()=>{
   for(const [k,v] of Object.entries({couches:dernier.couches,experts:dernier.experts,top_k:dernier.top_k,specialiste:dernier.largeurs_experts,partage:dernier.largeurs_partages}))$('aj-'+k).value=v;
   $('joint-int4').value='0';
   const idBase=espacesPages[$('volume-pages').value].chemin.replace(/\/$/,'')+'/'+$('reprise-pages').value;
-  const source=choix.source||{},valeurs={...choix.config,collectif:choix.collectif,atelier_corpus:source.atelier_corpus,extension:false,geler_llm:false,mode:'resume',base:idBase,reprise_pages:$('reprise-pages').value,offload:false,compile:false,vision:false,workers:'',etage_actif:-1,kernels:config().kernels};
+  const source=choix.source||{},valeurs={...choix.config,collectif:choix.collectif,atelier_corpus:source.atelier_corpus,extension:false,geler_llm:false,mode:ajout?'ajouter_etage':'resume',base:idBase,reprise_pages:$('reprise-pages').value,offload:false,compile:false,vision:false,workers:'',etage_actif:-1,kernels:config().kernels};
   for(const k of ['train_file','val_file','hf_dataset','hf_config','hf_split','text_field','hf_rows','data'])
     if(typeof source[k]==='string')valeurs[k]=source[k]==='None'?'':source[k];
   if(valeurs.hf_dataset||valeurs.train_file)valeurs.data='';
+  if(ajout)Object.assign(valeurs,{etage_actif:'ajout-int4',profondeur:1,efficacite:null});
   valeurs.streaming=source.streaming==='True';
   regler(valeurs);
 };
@@ -665,7 +672,7 @@ function correctionsPages(c){
   if(c.profondeur!==1&&(c.workers.trim()||c.offload||c.vision||c.etage_actif!==-1||c.cycle_etages||c.construction_int4||c.parcours_int4))
     erreurs.push(['Gradient partagé · choisis tous les étages simultanés en texte local, sans offload classique, croissance ni parcours segmenté.', $('profondeur')]);
   if(c.stockage==='standard')return erreurs;
-  if($('etage-actif').value==='ajout-int4'&&!c.construction_int4?.ajout)erreurs.push(['Resélectionne le checkpoint INT4 de départ.',$('base')]);
+  if(f.mode.value==='ajouter_etage'&&!c.construction_int4?.ajout)return [['Resélectionne le checkpoint INT4 de départ.',$('base')]];
   if(c.construction_int4){
     const p=c.construction_int4;
     if(!contexteHote.construction_int4)erreurs.push(['Redémarre le serveur Studio pour activer la construction progressive INT4.',$('etage-actif')]);
@@ -738,7 +745,7 @@ function jauges(c,m,gpu,disque,besoin){
 }
 function configurerConstruction(c){
   if(c.stockage==='standard')return;
-  const choix=$('etage-actif').value, ajout=choix==='ajout-int4';
+  const ajout=form.elements.mode.value==='ajouter_etage'&&!!c.reprise_pages;
   if(!ajout&&!(c.etage_actif>=0))return;
   const base=espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.config;
   if(ajout&&!base)return;
@@ -770,7 +777,11 @@ $('creer-e0').onclick=()=>{
   actualiserEtagesActifs();$('etage-actif').value='0';estimer();
 };
 $('ajouter-int4').onclick=()=>{
-  actualiserEtagesActifs();if([...$('etage-actif').options].some(o=>o.value==='ajout-int4'))$('etage-actif').value='ajout-int4';estimer();
+  if(!$('reprise-pages').value)return;
+  form.elements.mode.value='ajouter_etage';
+  $('profondeur').value='1';
+  efficacite.restaurer(null);
+  appliquerBase();estimer();
 };
 function intervalleCroissance(etages){
   return +$('croissance-intervalle').value||(etages===1?250:10);
@@ -811,7 +822,7 @@ for(const el of $('croissance-direct').querySelectorAll('select')){
 function compatible3060(c){
   const p=presets?.moe_3060_7b;
   return !!(p&&c&&c.etages>=1&&c.etages<=7&&c.stockage!=='standard'&&
-    [16384,32768,65536].includes(c.vocab)&&['width','contexte','partage','tranche'].every(k=>c[k]===p[k])&&
+    Number.isInteger(c.vocab)&&c.vocab>=128&&c.vocab<=262144&&['width','contexte','partage','tranche'].every(k=>c[k]===p[k])&&
     profilsEtages(c).every(e=>e.couches===p.layers&&e.experts===p.experts&&e.top_k===p.top_k&&
       dimensionsMoE.every(k=>e[k]===p[k][0])));
 }
@@ -825,11 +836,12 @@ function preparerPhase3060(ajout){
       specialiste:dernier.largeurs_experts,partage:dernier.largeurs_partages}))$('aj-'+cle).value=val;
     $('joint-int4').value='-1';
   }
-  $('profondeur').value='-1';
+  $('profondeur').value=ajout?'1':'-1';
   $('placement-global').value='auto';
   // L’ajout gère déjà le gel. Garder le flux et le curseur du checkpoint.
   efficacite.restaurer(!ajout&&base.etages>=2?{ciblage:'auto',patience:3,gain:.005}:null);
   reglerKernels(p.kernels);
+  form.elements.mode.value=ajout?'ajouter_etage':'resume';
   regler({stockage:p.stockage,etage_actif:ajout?'ajout-int4':-1,checkpointing:true,
     cache_mio:p.cache_mio,anticiper:true,prefetch:true,refresh:p.refresh,report:p.report,
     sauvegarde_minutes:p.sauvegarde_minutes,lr_auto:true,batch:p.batch,pas:Math.ceil((ajout?100e6:10e6)/(p.batch*p.contexte)),
@@ -862,6 +874,22 @@ function afficherParcours3060(c){
 function afficherConstruction(c,estimations,gpu,profils){
   const pagine=c.stockage!=='standard',plan=c.construction_int4,ajout=plan?.ajout;
   $('construction-pages').hidden=!pagine;
+  if(ajout&&$('ajout-plan').hidden){
+    $('preset-fiche').hidden=true;
+    $('preset-etat').hidden=true;
+    choixPreset.value='';
+    presetActif=null;
+  }
+  $('ajout-plan').hidden=!ajout;
+  if(ajout){
+    const en=document.documentElement.lang==='en';
+    const etages=Array.from({length:plan.actif},(_,i)=>'E'+i).join(' · ');
+    texteSiChange($('ajout-base'),c.reprise_pages+' · '+(c.layers-ajout.couches)+(en?' layers':' couches'));
+    texteSiChange($('ajout-cible'),etages+' → E'+plan.actif+'  ·  '+plan.actif+' → '+c.etages+(en?' stages':' étages'));
+    texteSiChange($('ajout-phase'),(en?'Only E':'Seul E')+plan.actif+(en?' trains initially. ':' apprend au départ. ')+
+      (!plan.joint?(en?'Earlier stages stay frozen.':'Les étages précédents restent gelés.'):
+      (en?'Final consolidation with E':'Consolidation finale avec E')+(plan.actif-1)+(plan.joint<0?(en?' if memory allows.':' si la mémoire le permet.'):' · '+plan.joint+(en?' steps':' pas'))));
+  }
   afficherParcours3060(c);
   $('nouvel-int4').hidden=$('nouvel-int4').disabled=!ajout;
   $('coordination-int4').hidden=!(plan?.actif>0);
@@ -872,10 +900,10 @@ function afficherConstruction(c,estimations,gpu,profils){
   $('ajouter-int4').hidden=!c.reprise_pages||!!ajout||c.etages>=32||c.layers>=128;
   $('aj-partage').closest('label').hidden=!c.partage;
   texteSiChange($('construction-explication'),!c.reprise_pages?
-    (c.etages===1?'E0 sera autonome. Après sa sauvegarde, sélectionne-le en Reprise pour ajouter E1.':'Pour créer une base autonome, commence avec un seul étage. Le bouton conserve le profil de E0.'):
-    ajout?'E'+plan.actif+' apprend à partir des sorties de la base. Le nouveau modèle aura '+n(c.layers)+' couches. Pour annuler, sélectionne Tous les étages.':
-    'Dans le mode d’exécution, choisis un étage à entraîner seul ou ajoute un nouvel étage. Les autres modèles du catalogue restent disponibles.');
-  htmlSiChange($('schema-construction'),profils.map((p,i)=>'<div class="guide"><b>E'+i+' · '+(!plan||i===plan.actif?'apprend':plan.joint&&i===plan.actif-1?'gelé puis conjoint':'gelé')+'</b><br>'+n(p.couches)+' couches · '+n(p.experts)+' experts<br>'+n(p.poids)+' paramètres</div>').join(''));
+    (c.etages===1?'E0 sera autonome. Après sa sauvegarde, choisis Ajouter un étage puis sélectionne E0 comme base.':'Pour créer une base autonome, commence avec un seul étage. Le bouton conserve le profil de E0.'):
+    ajout?'E'+plan.actif+' apprend à partir des sorties de la base. Le nouveau modèle aura '+n(c.layers)+' couches. Pour conserver le nombre d’étages actuel, choisis Reprise dans Stratégie.':
+    'Pour agrandir la base, choisis Ajouter un étage dans Stratégie. Pour entraîner un étage existant, utilise le mode d’exécution. Les autres modèles du catalogue restent disponibles.');
+  htmlSiChange($('schema-construction'),profils.map((p,i)=>'<div class="aide-pas"><b>E'+i+' · '+(!plan||i===plan.actif?'apprend':plan.joint&&i===plan.actif-1?'gelé puis conjoint':'gelé')+'</b><br>'+n(p.couches)+' couches · '+n(p.experts)+' experts<br>'+n(p.poids)+' paramètres</div>').join(''));
   const joint=plan?.joint;
   const pic=Math.max(...estimations.map(x=>x.paire||0));
   const conseil=$('batch-paire');
@@ -1957,7 +1985,9 @@ function estimer(){
   if(c.layers>128||profils.some(p=>p.couches<1||p.experts<0||p.experts>128||p.top_k<1||p.experts&&p.top_k>p.experts))
     alertes.push('Vérifie les couches et les experts de chaque étage ainsi que le Top-K de chaque étage.');
   assistantGuide?.actualiser(c,b,{params,actifs,vram,tokens,duree,alertes});
+  if(pagePlan===1)afficherConstructionUI(c,params);
   afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes});
+  if(pagePlan===2||pagePlan===3)afficherAtelier(pagePlan,c);
   htmlSiChange($('warnings'),alertes.map(t=>'<li>'+esc(t)+'</li>').join(''));
 }
 $('calibrer-lr').onclick=()=>{
@@ -1979,8 +2009,17 @@ form.addEventListener('input',event=>{
   estimer();
 });
 form.elements.mode.onchange=()=>{
-  if(form.elements.mode.value==='ajouter_etage'&&pageActive($('base').value)){
-    form.elements.mode.value='resume';$('ajouter-int4').click();return;
+  const strategie=form.elements.mode.value;
+  const page=pageActive($('base').value)||(strategie==='ajouter_etage'&&!$('base').value?pageActive():null);
+  if(page&&['ajouter_etage','resume'].includes(strategie)){
+    if($('reprise-pages').value===page.nom&&$('volume-pages').value===page.volume&&$('stockage').value!=='standard'){
+      if(strategie==='ajouter_etage')$('ajouter-int4').click();
+      else{
+        $('profondeur').value='-1';
+        appliquerBase();$('etage-actif').value='-1';estimer();
+      }
+    }else preparerInt4(page,strategie==='ajouter_etage');
+    return;
   }
   quitterPages();filtrerBases();
   if(form.elements.mode.value==='finetune'&&!dossierChoisi)regler(sourceSftVide());
@@ -2018,8 +2057,7 @@ form.elements.base.onchange=()=>{
   const page=pageActive($('base').value);
   if(page&&['resume','ajouter_etage'].includes(form.elements.mode.value)){
     const ajout=form.elements.mode.value==='ajouter_etage';
-    preparerInt4(page);
-    if(ajout)$('ajouter-int4').click();
+    preparerInt4(page,ajout);
     return;
   }
   quitterPages();
@@ -2217,19 +2255,20 @@ function filtrerPresets(){
   if([...choixPreset.options].some(o=>o.value===ancien))choixPreset.value=ancien;
   actualiserFichePreset();
 }
-$('preset-recherche').oninput=filtrerPresets;
-$('profils-tous').onchange=filtrerPresets;
-choixPreset.onchange=actualiserFichePreset;
+$('preset-recherche').oninput=$('profils-tous').onchange=()=>{filtrerPresets();estimer();};
+choixPreset.onchange=()=>{actualiserFichePreset();estimer();};
 $('preset-appliquer').onclick=async()=>{
   const id=choixPreset.value;
   if(!presets[id])return;
+  const cible=presets[id].mode||'nouveau';
+  if(modeleSimple()&&pagePlan===1&&(cible!==form.elements.mode.value||presets[id].base&&presets[id].base!==form.elements.base.value||presets[id].base_preset)&&
+    !confirm(langageModele('Ce profil peut changer la base ou la stratégie. Continuer avec « ','This profile may change the base or strategy. Continue with “')+strategiesModele()[cible][0]+langageModele(' » ?','”?')))return;
   $('preset-appliquer').disabled=true;
   $('preset-recherche').disabled=choixPreset.disabled=true;
   message('');
   try{
     if('data' in presets[id])presets=await chargerProfils();
     const [,titre,doc,note]=fichePreset(id);
-    presetActif=id;
     const valeurs={etage_actif:-1,lr_auto:true,...presets[id]};
     const remplissage=valeurs.remplissage ?? (['syncro420_pre','syncro160_pre'].includes(id)?100:null);
     if(remplissage!==null)$('fill').value=remplissage;
@@ -2254,6 +2293,7 @@ $('preset-appliquer').onclick=async()=>{
       valeurs.base=candidats[0].id;
     }
     if(!valeurs.base&&!valeurs.base_preset&&valeurs.mode!=='nouveau'&&!form.elements.base.value)valeurs.base=$('models').value;
+    presetActif=id;
     regler(valeurs);
     expliquer(titre,note ? doc+' '+note : doc);
     $('preset-etat').textContent='Dernier profil appliqué · '+titre;
@@ -2261,7 +2301,7 @@ $('preset-appliquer').onclick=async()=>{
   }catch(e){message(e);}
   finally{
     $('preset-recherche').disabled=choixPreset.disabled=false;
-    actualiserFichePreset();
+    actualiserFichePreset();estimer();
   }
 };
 filtrerPresets();
@@ -2596,7 +2636,7 @@ function capacitesActives(){
     reperesModele('int4-details',[['Dossier',m.nom],['Dernier pas sauvegardé',n(m.pas)],['Volume',espacesPages[m.volume].chemin],['Paramètres',n(m.params)],['Étages',n(m.config.etages)],['Contexte',n(m.config.contexte)],['Batch',n(m.config.batch)],['Graine',n(m.config.seed)]]);
   }
 }
-function preparerInt4(m){
+function preparerInt4(m,ajouter=false){
   if(!m)return;
   $('models').value=m.id;
   if(!pageActive())return;
@@ -2606,7 +2646,7 @@ function preparerInt4(m){
   remplirReprises();
   $('reprise-pages').value=m.nom;
   $('avance-modele').open=true;
-  $('reprise-pages').onchange();remplirReprises();
+  $('reprise-pages').onchange(ajouter);remplirReprises();
   location.hash='train';allerEtape(1);
 }
 $('preparer-int4').onclick=()=>preparerInt4(pageActive());
@@ -2704,9 +2744,22 @@ function verifierVersionStudio(){
   if(!contexteHote.syncro_v2)throw new Error('Relance le serveur Studio après la fin du run actuel pour activer ces nouvelles options.');
 }
 action('lancer',async()=>{
+  if(modeleSimple()&&(constructionUI.validation!==cleConstruction(config())||obstacleModele(config()))){
+    allerEtape(1);
+    throw Error(langageModele('Vérifie le modèle et valide le résultat prévu avant de lancer.','Review and confirm the model preview before starting.'));
+  }
   const invalide=[...form.elements].find(e=>e.willValidate&&!e.validity.valid&&!e.closest('.source[hidden]'));
   if(invalide){
-    allerEtape(Number(invalide.closest('[data-etape]').dataset.etape));
+    if(invalide.closest('#construction-resultat')){
+      const cible=invalide.closest('#construction-machine')?'machine':invalide.closest('#coordination-int4')?'joint':invalide.closest('#cadence-ram')?'sauvegarde':invalide.closest('#reglages-pages')?'transferts':'architecture';
+      constructionUI.page=Math.max(2,questionsModele(config(),form.elements.mode.value,langageModele).findIndex(q=>q.id===cible));
+    }
+    const page=Number(invalide.closest('[data-etape]').dataset.etape);
+    allerEtape(page);
+    if(modeleSimple()&&[2,3].includes(page)){
+      const q=questionsAtelier(page,config(),langageModele).find(item=>item.zones.some(zone=>zone.contains(invalide)));
+      if(q)changerQuestion(page,q.id);
+    }
     for(let el=invalide.closest('details');el;el=el.parentElement.closest('details'))el.open=true;
     invalide.reportValidity();return;
   }
@@ -3636,8 +3689,408 @@ function choisirBut(id){
   estimer();
 }
 $('objectifs').onclick=e=>{const b=e.target.closest('[data-but]');if(b)choisirBut(b.dataset.but);};
+// La stratégie visible reste celle du formulaire, même si le moteur INT4
+// identifie la reprise par son volume et son dossier.
+const constructionUI={page:0,choix:'',validation:''};
+function modeleSimple(){return document.body.classList.contains('mode-simple');}
+function langageModele(fr,en){return document.documentElement.lang==='en'?en:fr;}
+function strategiesModele(){
+  const t=langageModele;
+  return {
+    nouveau:[t('Créer un modèle','Create a model'),t('Je pars de zéro. Tous les poids sont neufs.','I start from scratch with fresh weights.')],
+    resume:[t('Continuer à apprendre','Continue training'),t('Je reprends une sauvegarde avec ses poids, ses pas et son optimiseur.','I resume from saved weights, step and optimizer state.')],
+    ajouter_etage:[t('Ajouter un étage','Add a stage'),t('Je garde ce qui existe et j’entraîne une nouvelle partie au-dessus.','I keep the existing stages and train a new one on top.')],
+    finetune:[t('Adapter un modèle','Fine-tune a model'),t('Je garde les poids et je repars avec un nouvel optimiseur. Pour le dialogue, je fournirai des exemples de réponses.','I keep the weights and start with a fresh optimizer. For chat, I will provide example replies.')],
+    greffe:[t('Réutiliser le premier étage','Reuse the first stage'),t('Je récupère E0 et son vocabulaire. Je reconstruis la suite avec des poids neufs.','I keep E0 and its vocabulary. Later stages start with fresh weights.')]
+  };
+}
+function cleConstruction(c){
+  return JSON.stringify([form.elements.mode.value,form.elements.base.value,c.volume_pages,c.reprise_pages,c.stockage,c.layers,c.width,c.etages,c.vocab,c.contexte,c.partage,profilsEtages(c),c.construction_int4,c.etage_actif,c.cycle_etages,c.cycle_sft_passages,c.device,c.gpu_aux,c.workers,c.tranche,c.cache_mio,c.anticiper,c.sauvegarde_minutes]);
+}
+function obstacleModele(c){
+  const t=langageModele,mode=form.elements.mode.value,base=$('base'),option=base.selectedOptions[0];
+  if(mode!=='nouveau'&&(!base.value||!option||option.disabled))
+    return t('Choisis une sauvegarde disponible dans la liste.','Choose an available checkpoint from the list.');
+  if(c.reprise_pages||option?.dataset.int4&&mode!=='nouveau'){
+    const m=pageActive(base.value);
+    if(!m||m.nom!==c.reprise_pages||m.volume!==c.volume_pages||!['resume','ajouter_etage'].includes(mode))
+      return t('La sauvegarde INT4 ne correspond plus au choix. Sélectionne à nouveau la base.','The INT4 checkpoint no longer matches. Select the base again.');
+  }
+  if(mode==='ajouter_etage'){
+    const b=catalog.find(m=>m.id===base.value);
+    if(c.stockage==='standard'?(!b||b.config.vision||b.checkpoint==='manifest.json'||c.etages!==b.config.etages+1):!c.construction_int4?.ajout)
+      return t('Cette base ne permet pas cet ajout. Choisis une autre sauvegarde.','This base cannot be extended here. Pick another checkpoint.');
+  }
+  if(!$('construction-profils').hidden&&choixPreset.value&&choixPreset.value!==presetActif)
+    return t('Clique sur Appliquer pour utiliser ce profil ou efface la sélection.','Apply this profile or clear the selection.');
+  return '';
+}
+function questionsModele(c,mode,t){
+  const ajout=mode==='ajouter_etage',neuf=mode==='nouveau',pages=c.stockage!=='standard';
+  const questions=[];
+  const ajouter=(id,titre,question='',conseil='')=>questions.push({id,titre,question,conseil});
+  ajouter('strategie',t('Stratégie','Strategy'));
+  ajouter('base',neuf?t('Départ','Start'):t('Base','Checkpoint'),
+    neuf?t('Avec quels réglages commencer ?','Which settings should I start with?'):t('Quel modèle veux-tu utiliser ?','Which model do you want to use?'),
+    neuf?t('Un profil remplit les réglages pour toi. Clique sur Appliquer pour le choisir. Tu pourras ensuite modifier chaque partie.','A preset fills in the settings for you. Click Apply to use it. You can adjust each part next.'):
+    t('Vérifie le nom et le numéro du dernier pas. La taille seule ne suffit pas pour reconnaître ta sauvegarde.','Check the name and the last step number. Size alone cannot identify your checkpoint.'));
+  ajouter('machine',t('Matériel','Hardware'),t('Qui fait le travail ?','Which device does the work?'),
+    t('Laisse le choix automatique pour utiliser la carte la plus puissante disponible. Une seconde carte peut faire les tests. Sa mémoire ne s’ajoute pas à celle de la première. Laisse les workers vides sur un seul ordinateur.','Keep automatic selection to use the highest-capacity available GPU. A second card can run tests. It does not add memory to the first. Leave workers empty on a single computer.'));
+  ajouter('architecture',ajout?t('Nouvel étage','New stage'):t('Architecture','Architecture'),
+    ajout?t('Que va apprendre E','What will E')+(c.etages-1)+t(' ?',' learn?'):t('Comment le modèle est-il construit ?','How is the model built?'),
+    (ajout?t('Le nouvel étage relit le travail du précédent. Pour commencer, garde les dimensions proposées. ','The new stage builds on the previous one. Start with the suggested dimensions. '):
+    !neuf&&mode!=='greffe'?t('La sauvegarde fixe les dimensions grisées. ','The checkpoint determines the locked dimensions. '):'')+
+    t('Chaque couche retravaille le texte. Ajouter des couches demande plus de calcul. Avec des experts, le Top-K indique combien de spécialistes travaillent sur chaque token.','Each layer processes the text again. More layers require more computation. With experts, Top-K is how many specialists work on each token.'));
+  ajouter('memoire',t('Mémoire','Memory'),t('Où garder les poids ?','Where should the weights live?'),
+    c.reprise_pages?t('Garde le format INT4 de la sauvegarde. La RAM limite les lectures du disque. Le disque économise de la RAM au prix de transferts plus fréquents.','Keep the checkpoint in INT4. RAM reduces disk reads. Disk saves RAM at the cost of more transfers.'):
+    t('Commence en standard si le modèle tient sur ta carte. Pour un grand modèle à experts, INT4 garde les spécialistes compressés en RAM ou sur disque. Surveille les jauges avant de continuer.','Start with standard storage if the model fits on your GPU. For large expert models, INT4 keeps compressed specialists in RAM or on disk. Check the memory gauges before continuing.'));
+  if(pages){
+    ajouter('transferts',t('Transferts','Transfers'),t('Comment alimenter la carte graphique ?','How should the GPU receive experts?'),
+      (c.reprise_pages?t('La sauvegarde fixe la tranche à ','The checkpoint fixes the group size at ')+c.tranche+t(' experts. ',' experts. '):t('Réduis la tranche si la mémoire vidéo manque. ','Reduce the group size to save video memory. '))+
+      t('Un cache plus grand évite des allers-retours mais occupe davantage la carte. Le préchargement prépare la tranche suivante pendant le calcul. Ces réglages ne changent pas le Top-K.','A larger cache avoids transfers but uses GPU memory. Prefetching prepares the next group during computation. These settings do not change Top-K.'));
+    ajouter('sauvegarde',t('Sauvegardes','Saving'),t('Quand enregistrer le travail ?','When should progress be saved?'),
+      c.stockage==='ram'?t('Un intervalle court protège mieux contre une panne mais écrit plus souvent sur disque. La sauvegarde attend la fin du paquet en cours.','A short interval protects more work against crashes but writes to disk more often. Saving waits until the current group of batches finishes.'):
+      t('Chaque paquet terminé est enregistré. Tu pourras régler sa taille dans Budget. Un grand paquet espace les écritures et retarde un arrêt propre.','Every completed group of batches is saved. Set its size under Budget. Larger groups mean fewer writes and a longer wait for a clean stop.'));
+  }
+  if(pages&&c.construction_int4?.actif>0)ajouter('joint',t('Consolidation','Consolidation'),t('Le voisin doit-il aussi apprendre ?','Should the previous stage learn too?'),
+    t('Choisis Gel strict pour garder les anciens poids intacts. En automatique, les deux derniers étages concernés peuvent apprendre ensemble pendant les derniers 5 % des pas si la mémoire suffit. Manuel te laisse choisir le nombre de pas. La passe globale reste une opération séparée.','Choose strict freezing to preserve earlier weights. Automatic mode lets the active stage and its predecessor train together for the final 5% of steps if memory allows. Manual mode lets you set the step count. Global training is separate.'));
+  ajouter('film',t('Simulation','Simulation'),t('Comment le texte va-t-il traverser le modèle ?','How will text move through the model?'),
+    t('Observe le trajet pendant l’entraînement puis passe à Génération pour voir comment le modèle écrit. Cette animation illustre tes réglages. Elle ne lance aucun calcul d’entraînement.','Watch training, then switch to Generation to see how the model writes. This illustration uses your settings without starting training.'));
+  ajouter('bilan',t('Résultat','Preview'),t('Est-ce bien ce que tu veux construire ?','Is this what you want to build?'),
+    t('Vérifie la base et les étages qui apprendront. Clique sur une étape précédente pour la corriger. Valider ouvre le choix des données.','Check the base and the stages that will train. Select an earlier step to make changes. Confirm to choose the data.'));
+  return questions;
+}
+function presenterQuestion(q,simple,c){
+  const id=q.id,bloc=$('modele-direct');
+  bloc.dataset.question=simple?id:'';
+  const intro=$('construction-question');
+  intro.hidden=!simple||!q.question;
+  htmlSiChange(intro,'<h3>'+esc(q.question)+'</h3><p>'+esc(q.conseil)+'</p>');
+  const voir=(el,...ids)=>el.classList.toggle('hors-question',simple&&!ids.includes(id));
+  voir($('construction-machine'),'machine');
+  voir($('construction-reglages'),'architecture','memoire','transferts','sauvegarde');
+  $('stockage').querySelector('[value="standard"]').disabled=!!c.reprise_pages;
+  form.elements.tranche.readOnly=!!c.reprise_pages;
+  for(const el of $('reglages-pages').children){
+    if(el.tagName==='DETAILS'||el.id==='schema-pages')voir(el,'transferts');
+    else if(['cadence-ram','cadence-disque','chemin-pages','relire-pages'].includes(el.id)||el.contains($('volume-pages')))voir(el,'sauvegarde');
+    else voir(el);
+  }
+  voir($('construction-pages'),'architecture','joint');
+  voir($('construction-apercu'),'bilan');
+  for(const el of $('construction-reglages').children){
+    if(el.tagName==='SUMMARY')continue;
+    if(el.contains($('stockage')))voir(el,'memoire');
+    else if(el.id==='avance-modele')voir(el,'transferts','sauvegarde');
+    else if(el.id==='dimensions'||el.classList.contains('profil-etages'))voir(el,c.construction_int4?.ajout?'':'architecture');
+    else voir(el);
+  }
+  for(const el of $('construction-pages').children){
+    if(el.tagName==='SUMMARY')continue;
+    if(['coordination-int4','impact-int4','batch-paire'].includes(el.id))voir(el,'joint');
+    else if(el.id==='schema-construction')voir(el,'architecture','joint');
+    else if(el.id==='nouvel-int4'||el.id==='creer-e0'||el.id==='parcours-3060'&&!c.construction_int4?.ajout)voir(el,'architecture');
+    else voir(el);
+  }
+  for(const el of [$('greffe-info'),$('ajout-etage-info'),$('recette-reprise-info')])voir(el,'architecture');
+  for(const el of bloc.querySelectorAll('details')){
+    if(simple&&!el.closest('.hors-question,#mouvement')&&!el.open)el.open=true;
+  }
+  const film=$('mouvement');
+  if(simple){
+    film.querySelector('.mv-data').open=true;
+    if(film.parentElement!==$('construction-film'))$('construction-film').append(film);
+    film.hidden=id!=='film';
+    film.open=!film.hidden;
+  }else restaurerFilm();
+}
+function restaurerFilm(){
+  const film=$('mouvement');
+  if(film.parentElement===$('construction-film')){
+    film.hidden=false;film.open=false;film.querySelector('.mv-data').open=false;
+    $('place-film').after(film);
+  }
+}
+function afficherConstructionUI(c,params){
+  const simple=modeleSimple(),mode=form.elements.mode.value,t=langageModele;
+  const ui=constructionUI,strategies=strategiesModele(),neuf=mode==='nouveau';
+  if(ui.choix!==mode){ui.choix=mode;ui.page=0;ui.validation='';}
+  if(ui.validation&&ui.validation!==cleConstruction(c))ui.validation='';
+  for(const opt of choixPreset.options){
+    const incompatible=simple&&opt.value&&(presets[opt.value]?.mode||'nouveau')!==mode;
+    if(incompatible&&opt.selected){choixPreset.value='';actualiserFichePreset();}
+    if(opt.hidden!==!!incompatible)opt.hidden=!!incompatible;
+  }
+  for(const group of choixPreset.querySelectorAll('optgroup')){
+    const vide=Array.from(group.children).every(opt=>opt.hidden);
+    if(group.hidden!==vide)group.hidden=vide;
+  }
+  const manque=obstacleModele(c);
+  if(ui.page>=2&&manque)ui.page=1;
+  const questions=questionsModele(c,mode,t);
+  ui.page=Math.min(ui.page,questions.length-1);
+  const p=ui.page;
+  const cleVue=mode+':'+simple;
+  if(ui.vue!==cleVue){
+    ui.vue=cleVue;
+    $('construction-profils').open=!simple||neuf;
+    for(const id of ['construction-machine','construction-reglages','construction-pages'])$(id).open=!simple;
+  }
+  $('ajout-plan').classList.toggle('resume-deja-visible',simple);
+  $('construction-nav').hidden=$('construction-cartes').hidden=$('construction-depart').hidden=$('construction-apercu').hidden=!simple;
+  $('strategie-native').hidden=simple;
+  $('construction-choix').hidden=simple&&p!==0;
+  $('construction-source').hidden=simple&&p!==1;
+  $('construction-base').hidden=simple&&neuf;
+  $('construction-profils').hidden=simple&&(['greffe','ajouter_etage'].includes(mode)||!neuf&&!Array.from(choixPreset.options).some(opt=>opt.value&&!opt.hidden)&&!$('preset-recherche').value&&!Object.values(presets).some(p=>p.mode===mode));
+  $('construction-resultat').hidden=simple&&p<2;
+  presenterQuestion(questions[p],simple,c);
+  if(!simple)return;
+  const noms=questions.map(q=>q.titre);
+  htmlSiChange($('construction-nav'),noms.map((x,i)=>'<button type="button" class="subtle" data-construction="'+i+'" '+(i>p?'disabled':'')+' aria-current="'+(i===p?'step':'false')+'">'+(i+1)+' · '+x+'</button>').join(''));
+  htmlSiChange($('construction-cartes'),'<h3>'+t('Que veux-tu faire ?','What do you want to do?')+'</h3>'+Object.entries(strategies).map(([k,[titre,texte]])=>'<button type="button" class="subtle" data-strategie="'+k+'" aria-pressed="'+(k===mode)+'"><strong>'+titre+'</strong><span>'+texte+'</span></button>').join(''));
+  const nom=neuf?(presetActif&&choixPreset.value===presetActif?choixPreset.selectedOptions[0].textContent:t('Poids neufs','Fresh weights')):$('base').selectedOptions[0]?.textContent||'';
+  const description=n(c.etages)+(c.etages===1?t(' étage · ',' stage · '):t(' étages · ',' stages · '))+n(c.layers)+t(' couches · ',' layers · ')+tailleModele({params})+t(' de paramètres',' parameters');
+  const ajout=mode==='ajouter_etage',ancien=c.etages-1;
+  const action=ajout?t('Ajout de E','Adding E')+ancien+' · '+ancien+' → '+c.etages+t(' étages',' stages'):
+    strategies[mode][0];
+  texteSiChange($('construction-depart'),manque||action+' · '+nom+' · '+description+(neuf?t(' · Choisis un profil et clique sur Appliquer ou garde ces réglages.',' · Apply a profile or keep these settings.'):''));
+  const blocs=profilsEtages(c).map((e,i)=>{
+    const nouveau=neuf||ajout&&i===ancien||mode==='greffe'&&i>0;
+    return '<span class="'+(nouveau?'stage-neuf':'')+'"><b>E'+i+'</b> · '+n(e.couches)+(e.couches===1?t(' couche',' layer'):t(' couches',' layers'))+'<br>'+ (nouveau?t('Poids neufs','Fresh weights'):t('Poids repris','Loaded weights'))+'</span>';
+  });
+  const detail=ajout?(c.construction_int4?$('ajout-phase').textContent:t('Les anciens étages sont gelés. Seul le nouvel étage apprend.','Earlier stages are frozen. Only the new stage trains.')):strategies[mode][1];
+  const execution=ajout?'':c.etages===1?t('E0 apprend seul.','E0 trains on its own.'):c.etage_actif>=0?t('Seul E','Only E')+c.etage_actif+t(' apprend.',' trains.'):
+    c.cycle_etages||c.cycle_sft_passages?t('Les étages apprennent à tour de rôle.','Stages train in turn.'):
+    c.profondeur===0?t('La correction part de la sortie finale et remonte les étages.','The final prediction guides corrections across stages.'):
+    c.profondeur===1?t('Chaque étage apprend à partir de sa propre prédiction.','Each stage learns from its own prediction.'):
+    t('Les étages apprennent par groupes.','Stages learn in groups.');
+  const materiel=$('devices').selectedOptions[0]?.textContent||c.device;
+  const recap=[materiel,$('stockage').selectedOptions[0]?.textContent];
+  if(c.stockage!=='standard'){
+    recap.push(c.tranche+t(' experts par tranche',' experts per group'),t('Cache GPU ','GPU cache ')+c.cache_mio+t(' Mio',' MiB'),
+      c.stockage==='ram'?t('Sauvegarde toutes les ','Save every ')+c.sauvegarde_minutes+' min'+t(' en fin de paquet',' at the next group boundary'):t('Sauvegarde à chaque paquet','Save after each group'));
+  }
+  htmlSiChange($('construction-apercu'),'<strong>'+action+'</strong><p>'+esc(nom)+'</p><div class="construction-blocs">'+blocs.join('')+'</div><p>'+description+'</p>'+esc(detail)+' '+execution+(ajout?' '+t('La passe globale se prépare séparément après la sauvegarde.','Set up global training separately after saving.'):'')+'<p class="hint">'+recap.filter(Boolean).map(esc).join(' · ')+'</p>');
+  if(pagePlan===1){
+    $('suivant').disabled=p===1&&!!manque;
+    $('suivant').textContent=p===0?strategies[mode][0]+' →':p===questions.length-1?t('Valider ce modèle · Données →','Confirm model · Data →'):t('Suite · ','Next · ')+noms[p+1]+' →';
+    document.querySelector('#train .simulator').hidden=p<2||questions[p].id==='film';
+    document.querySelector('#train .explain').hidden=true;
+  }
+}
+function pageConstruction(i){
+  constructionUI.page=i;
+  estimer();
+  $('titre-etape').focus({preventScroll:true});
+  $('parcours').scrollIntoView({block:'start'});
+}
+$('construction-nav').onclick=e=>{
+  const b=e.target.closest('[data-construction]');
+  if(b&&!b.disabled)pageConstruction(+b.dataset.construction);
+};
+$('construction-cartes').onclick=e=>{
+  const b=e.target.closest('[data-strategie]');
+  if(!b)return;
+  const mode=b.dataset.strategie;
+  if(form.elements.mode.value!==mode){
+    form.elements.mode.value=mode;
+    form.elements.mode.onchange();
+    choixPreset.value='';presetActif=null;actualiserFichePreset();$('preset-etat').hidden=true;
+  }
+  constructionUI.choix=mode;
+  constructionUI.validation='';
+  pageConstruction(1);
+};
+new MutationObserver(()=>{
+  if([1,2,3].includes(pagePlan))allerEtape(pagePlan,false);
+  else if(!modeleSimple())$('ajout-plan').classList.remove('resume-deja-visible');
+}).observe(document.body,{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if([1,2,3].includes(pagePlan))estimer();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+// Les mêmes contrôles et les mêmes valeurs servent aux deux modes du Studio.
+const parcoursAtelier = {
+  2:{id:'',options:new Set()},3:{id:'',options:new Set()}
+};
+function questionsAtelier(page,c,t){
+  const liste=[], f=form.elements,champ=k=>f[k].closest('label');
+  const ajouter=(id,titre,question,aide,...zones)=>liste.push({id,titre,question,aide,zones:zones.filter(Boolean)});
+  const choix=parcoursAtelier[page].options;
+  const sft=estSft(c)&&!c.geler_llm;
+  if(page===2){
+    const hf=$('source').value==='hf',libre=$('donnees-libres');
+    const source=$('source').closest('.fields'), corpus=$('corpus-options');
+    if(dossierChoisi){
+      ajouter('confirme',t('Corpus choisi','Selected corpus'),t('Est-ce le bon dossier ?','Is this the right folder?'),
+        t('Ce dossier est la seule source. Les textes de validation restent à part pour mesurer les progrès. Utilise « Changer de source » pour le remplacer.','This folder is the only source. Validation texts are kept separate to measure progress. Use Change source to replace it.'),$('corpus-confirme'));
+      return liste;
+    }
+    if(recitsActifs){
+      ajouter('recits',t('Récits','Stories'),t('Quelle part de scènes construites ?','How many designed scenes?'),
+        t('Ces scènes changent un détail pour vérifier si le modèle suit le fil. Garde des récits naturels pour varier le style.','These scenes change one detail to test whether the model follows the story. Keep natural stories for variety.'),$('recits-plan'));
+    }else{
+      ajouter('source',t('Source','Source'),sft?t('Quels dialogues veux-tu apprendre ?','Which conversations should the model learn?'):t('D’où viennent les textes ?','Where will the texts come from?'),
+        sft?t('Utilise un corpus prêt ou choisis tes propres fichiers. Si tu n’en as pas encore, sélectionne la préparation de dialogues ci-dessous.','Use a ready-made corpus or choose your own files. If you have none yet, select the dialogue builder below.'):
+        t('Hugging Face lit des textes en ligne. En local, choisis un fichier ou un dossier contenant train.txt et validation.txt. Un fichier de validation séparé permet de tester le modèle sur d’autres textes.','Hugging Face reads online texts. For local data, choose a file or a folder with train.txt and validation.txt. A separate validation file lets you test on different texts.'),
+        sft&&$('sft-disponibles'),source, !sft&&hf&&$('suggerer-source'));
+      const depart=liste.at(-1);
+      depart.options=c.vision?[]:sft?[['dialogues',t('Préparer de nouveaux dialogues','Build new conversations')]]:
+        hf?[['depot',t('Choisir un dépôt parmi les suggestions','Choose a suggested repository')],['recette',t('Composer un mélange','Build a blend')]]:[];
+      if(sft&&choix.has('dialogues')&&!$('preparation-supervisee').hidden)
+        ajouter('dialogues',t('Dialogues','Dialogues'),t('Quelles réponses montrer au modèle ?','What answers should the model see?'),
+          t('Choisis une recette puis prépare le corpus. Une recette décrit les exemples à fabriquer. Vérifie le dossier obtenu avant de continuer.','Choose a recipe and prepare the corpus. A recipe describes the examples to create. Check the resulting folder before continuing.'),$('preparation-supervisee'));
+      if(!sft&&hf&&choix.has('depot'))
+        ajouter('depot',t('Dépôt','Repository'),t('Quel dépôt lire ?','Which repository should be read?'),t('Appliquer remplace la source active. Le streaming lit les textes au fur et à mesure.','Applying replaces the active source. Streaming reads texts as needed.'),$('sft-hf-brut'));
+      if(!sft&&hf&&choix.has('recette'))
+        ajouter('recette',t('Mélange','Blend'),t('Quel type de texte privilégier ?','Which texts should be most common?'),t('Choisis une orientation puis applique les proportions. Vérifie ensuite la source retenue.','Choose a focus and apply its proportions. Check the resulting source before continuing.'),$('melange-brut'));
+      if(!sft&&!$('sft-pretrain').hidden){
+        const filtre=$('corpus-pedagogie').closest('details'),melange=$('corpus-stage').closest('details');
+        ajouter('lecture',t('Lecture','Reading'),t('Comment remplir chaque fenêtre ?','How should each window be filled?'),
+          t('Une fenêtre est la portion de texte lue en une fois. Active l’atelier pour y regrouper plusieurs textes courts et limiter le remplissage vide. Recycler une source fait revoir ses textes.','A window is the text read at once. Enable the workshop to pack short texts together and reduce padding. Recycling a source repeats its texts.'),
+          $('corpus-on').closest('label'),...[...corpus.children].filter(el=>el!==filtre&&el!==melange&&!el.contains($('corpus-quality'))&&!el.contains($('corpus-dedup'))&&el.previousElementSibling!==$('corpus-quality').closest('label')));
+        if(c.atelier_corpus){
+          ajouter('filtre',t('Qualité','Quality'),t('Quels textes écarter ?','Which texts should be left out?'),
+            t('Retirer les doublons limite les répétitions. Un filtre trop strict peut aussi éliminer des programmes ou des dialogues utiles. Compare quelques extraits.','Deduplication limits repetition. Strict filters can also discard useful programs or dialogues. Compare a few samples.'),
+            $('corpus-dedup').closest('label'),filtre,$('corpus-quality').closest('label'),$('corpus-quality').closest('label').nextElementSibling);
+          if(hf){
+            liste.at(-1).options=[['etages',t('Ajuster les sources par étage','Adjust sources per stage')],['domaines',t('Répartir par compétence','Set skill proportions')]];
+            if(choix.has('etages'))ajouter('etages',t('Étages','Stages'),t('Qui lit quoi ?','Which stage reads which texts?'),
+              t('Le mélange commun est utilisé par défaut. Choisis un étage seulement pour lui donner une recette différente, puis applique les poids.','The shared blend is used by default. Choose a stage only to give it a different recipe, then apply the weights.'),
+              ...[...melange.children].filter(el=>!el.contains($('domaines-liste'))));
+            if(choix.has('domaines'))ajouter('domaines',t('Compétences','Skills'),t('Combien de place pour chaque compétence ?','How much space for each skill?'),
+              t('Les poids sont relatifs. Un poids de 2 vise deux fois la part d’un poids de 1. Appliquer remplace le mélange commun.','Weights are relative. A weight of 2 targets twice the share of a weight of 1. Applying replaces the shared blend.'),$('domaines-liste').closest('details'));
+          }
+        }
+      }
+      if(hf)ajouter('extraits',t('Extraits','Samples'),t('Ces textes correspondent-ils au projet ?','Do these texts fit the project?'),
+        t('Demande un aperçu pour contrôler la langue et le contenu avant de lancer. Quelques extraits ne représentent pas tout le corpus.','Request a preview to check the language and content before training. A few samples cannot represent the whole corpus.'),libre.querySelector('[data-source="hf"].aide-pas'));
+    }
+    ajouter('verification',t('Vérification','Review'),t('Sur quoi le modèle va-t-il apprendre ?','What will the model learn from?'),
+      t('Garde la graine proposée pour comparer deux essais. Pour reproduire les mêmes textes, conserve aussi leur version et leur ordre.','Keep the proposed seed to compare runs. To repeat the same texts, keep the same data version and order too.'),champ('seed'));
+    return liste;
+  }
+  ajouter('lot',t('Batch','Batch'),t('Combien de fenêtres à la fois ?','How many windows at a time?'),
+    t('Un batch est le groupe de fenêtres traité à chaque pas. Un grand batch peut accélérer le calcul mais occupe plus de mémoire. En cas de manque de VRAM, commence par le réduire.','A batch is the group of windows processed at each step. Larger batches can improve throughput but use more memory. Reduce this first if VRAM is tight.'),champ('batch'),$('faisabilite-pages'));
+  const auto=sft&&!$('sft-auto-zone').hidden&&$('sft-auto').checked;
+  ajouter('pas',t('Durée','Length'),t('Combien de pas prévoir ?','How many steps?'),
+    sft?t('Commence par un passage sur les dialogues. Le mode automatique adapte les pas au corpus et au batch. Décoche Budget automatique pour saisir les pas et la fréquence de validation.','Start with one pass over the dialogues. Automatic mode adjusts steps to the corpus and batch. Uncheck automatic budgeting to set steps and validation frequency yourself.'):
+    t('Un pas correspond à une mise à jour. Doubler les pas double le volume prévu à batch constant. Les tokens estimés dépendent du remplissage réel des fenêtres.','One step is one update. Doubling steps doubles the planned volume at the same batch size. Estimated tokens depend on actual window fill.'),
+    $('sft-auto-zone'),$('aide-pas-sft'),$('passage-recommande'),champ('pas'),$('budget-flux'),$('budget-guide'));
+  ajouter('lr',t('Apprentissage','Learning'),t('Quelle taille de correction ?','How large should each correction be?'),
+    t('Garde le taux automatique pour commencer. Trop haut, il peut dégrader ce qui a été appris. Trop bas, les progrès seront lents.','Start with the automatic learning rate. Too high can damage previous learning. Too low slows progress.'),champ('lr'),$('lr-auto').closest('.checks'));
+  ajouter('validation',t('Contrôle','Checks'),t('Quand mesurer les progrès ?','When should progress be checked?'),
+    (auto?t('Le budget automatique règle la fréquence. Pour la modifier, reviens à Durée. ','Automatic budgeting sets the frequency. Return to Length to change it. '):'')+
+    t('La validation utilise des exemples à part. La faire souvent détecte les problèmes plus tôt mais ralentit le travail. Un paquet regroupe plusieurs pas et peut retarder un arrêt propre.','Validation uses held-out examples. Frequent checks catch problems earlier but take time. A group of steps can delay a clean stop.'),champ('report'),champ('refresh'));
+  ajouter('correction',t('Correction','Correction'),t('Quels étages doivent apprendre ensemble ?','Which stages should learn together?'),
+    c.construction_int4?t('La construction INT4 fixe les étages entraînés. La passe globale se prépare ensuite depuis la nouvelle sauvegarde.','INT4 construction determines which stages train. Set up a global pass later from the new checkpoint.'):
+    t('Garde Automatique en cas de doute. En global, l’erreur finale remonte le modèle. En local, chaque étage corrige sa propre prédiction.','Keep Automatic if unsure. Global mode sends the final error back through the model. In local mode each stage corrects its own prediction.'),
+    $('profondeur').closest('fieldset'),!$('reglage-consolidation').hidden&&$('reglage-consolidation'));
+  const options=[
+    ['memoire',t('Économiser la mémoire','Save memory'),t('Le recalcul des activations économise de la mémoire en échange de calcul supplémentaire. Le transfert en RAM peut ralentir chaque pas.','Recomputing activations saves memory at the cost of more computation. Offloading to RAM can slow each step.'),$('options')],
+    ['ciblage',t('Cibler les étages','Target stages'),t('Geler certains étages réduit le travail mais les empêche de s’adapter. Un professeur ou des répliques demandent des ressources supplémentaires.','Freezing stages saves work but prevents adaptation. Teachers and replicas require additional resources.'),$('eff-options')],
+    ['contexte',t('Réinjecter le contexte','Reinject context'),t('Chaque étage reçoit aussi la représentation de départ. Conserve le réglage de la base lors d’une reprise.','Each stage also receives the initial representation. Keep the saved setting when resuming.'),$('reinjection')],
+    ['sortie',t('Sortie anticipée','Early exit'),t('Le contrôleur estime si un étage peut répondre plus tôt. Compare la qualité et le débit avant de l’utiliser.','The controller estimates whether an earlier stage can answer. Compare quality and speed before using it.'),f.controleur_auto.closest('.guide')],
+    ['jury',t('Comparer les prédictions','Compare predictions'),t('Un arbitre apprend à combiner les avis des étages. Compare le résultat avec la sortie finale seule.','An arbiter learns to combine stage predictions. Compare it with the final stage alone.'),$('conseil-etages')],
+    ['vitesse',t('Choisir le moteur','Choose the engine'),t('Teste un seul changement à la fois et compare le débit sur le même lot.','Try one change at a time and compare throughput on the same batch.'),f.moteur.closest('details')],
+    ['gpu',t('Accélérer le GPU','Speed up GPU computation'),t('Les kernels spécialisés dépendent du matériel. Mesure leur effet avant de les généraliser.','Specialized kernels depend on hardware. Measure their effect before wider use.'),$('kernel-mode').closest('details')]
+  ].filter(x=>x[3]&&!x[3].hidden&&!x[3].parentElement.closest('[hidden]:not([data-etape])'));
+  liste.at(-1).options=options.map(([id,titre])=>[id,titre]);
+  for(const [id,titre,texte,zone] of options)if(choix.has(id))ajouter(id,titre,titre,texte,zone);
+  ajouter('cout',t('Bilan','Review'),t('Le budget te convient-il ?','Does the budget fit?'),
+    t('Le coût horaire sert uniquement à estimer une dépense. Laisse zéro sur ta machine. Vérifie le volume et la mémoire avant le bilan final.','Hourly cost only estimates spending. Leave it at zero on your own machine. Check volume and memory before the final review.'),champ('cout_h'),$('budget-guide'),$('performance-guide'));
+  return liste;
+}
+function erreurAtelier(page,q,c,t){
+  if(page===2){
+    if(q.id==='source'&&q.options?.some(([id])=>parcoursAtelier[2].options.has(id)))return '';
+    if(dossierChoisi){
+      try{verifierDossier(c);}catch{return t('Ce corpus ne convient pas à cette stratégie. Clique sur Changer de source.','This corpus is incompatible with the strategy. Choose Change source.');}
+    }
+    if(q.id==='depot'&&parcoursAtelier[2].options.has('recette'))return '';
+    if(!recitsActifs&&!(c.hf_dataset||c.train_file||c.data||'').trim())
+      return t('Indique une source ou reviens au choix des données pour en préparer une.','Enter a source or go back to prepare one.');
+  }
+  if(page===3&&q.id==='pas'&&!$('sft-auto-zone').hidden&&$('sft-auto').checked&&demandePasSft(c)){
+    const bilan=mesurePasSft.cle===JSON.stringify(demandePasSft(c))?mesurePasSft.bilan:null;
+    if(!calculPasSft(c,bilan).pas)return t('Analyse le corpus ou décoche Budget automatique pour saisir les pas.','Analyze the corpus or turn off automatic budgeting to enter steps.');
+  }
+  return '';
+}
+function afficherAtelier(page,c){
+  const root=document.querySelector('#formation [data-etape="'+page+'"]'),ui=parcoursAtelier[page];
+  const intro=$('questions-'+page),t=langageModele;
+  intro.hidden=!modeleSimple();
+  if(!modeleSimple()){
+    root.querySelectorAll('.question-masquee').forEach(el=>el.classList.remove('question-masquee'));
+    root.querySelectorAll('[data-ouvert-guide]').forEach(el=>{el.open=false;delete el.dataset.ouvertGuide;});
+    return;
+  }
+  const questions=questionsAtelier(page,c,t);
+  const index=Math.max(0,questions.findIndex(q=>q.id===ui.id)),q=questions[index];
+  ui.id=q.id;
+  // Conserver les nœuds du formulaire, leur état et leurs écouteurs.
+  const chemin=new Set([intro]);
+  for(const zone of q.zones)for(let el=zone;el&&el!==root;el=el.parentElement)chemin.add(el);
+  function parcourir(parent){
+    for(const el of parent.children){
+      const visible=chemin.has(el);
+      el.classList.toggle('question-masquee',!visible);
+      if(visible&&el!==intro&&!q.zones.includes(el))parcourir(el);
+    }
+  }
+  parcourir(root);
+  for(const d of root.querySelectorAll('details')){
+    if(!d.open&&!d.closest('.question-masquee,[hidden]')){d.dataset.ouvertGuide='';d.open=true;}
+  }
+  const boutons=questions.map((v,i)=>'<button type="button" class="subtle" data-question="'+v.id+'" aria-current="'+(i===index?'step':'false')+'" '+(i>index?'disabled':'')+'>'+(i+1)+' · '+esc(v.titre)+'</button>').join('');
+  const options=(q.options||[]).map(([id,titre])=>'<button type="button" class="subtle" data-option="'+id+'" aria-pressed="'+ui.options.has(id)+'">'+(ui.options.has(id)?'✓ ':'+ ')+esc(titre)+'</button>').join('');
+  const erreur=erreurAtelier(page,q,c,t);
+  let bilan='';
+  if(q.id==='verification')bilan=recitsActifs?t('Récits locaux','Local stories'):c.hf_dataset||
+    (c.train_file?[c.train_file,c.val_file].filter(Boolean).join(' · '):c.data);
+  if(q.id==='lot')bilan=n(c.batch)+' × '+n(c.contexte)+' = '+n(c.batch*c.contexte)+t(' positions au maximum par pas',' positions per step at most');
+  if(q.id==='cout')bilan=n(c.pas)+t(' pas · batch ',' steps · batch ')+n(c.batch)+t(' · validation tous les ',' · validation every ')+n(c.report)+t(' pas',' steps');
+  htmlSiChange(intro,'<nav>'+boutons+'</nav><h3>'+esc(q.question)+'</h3><p>'+esc(q.aide)+'</p>'+
+    (options?'<p class="hint">'+t('Facultatif · sélectionne les étapes à ajouter au parcours.','Optional · select steps to add to your workflow.')+'</p><div class="actions">'+options+'</div>':'')+
+    (bilan?'<p class="aide-pas">'+esc(bilan)+'</p>':'')+(erreur?'<p class="alerte-question" role="status">'+esc(erreur)+'</p>':''));
+  $('suivant').disabled=!!erreur;
+  $('suivant').textContent=(questions[index+1]?t('Suite · ','Next · ')+questions[index+1].titre:page===2?t('Valider · Budget','Confirm · Budget'):t('Vérifier avant de lancer','Review before starting'))+' →';
+}
+function changerQuestion(page,id){
+  parcoursAtelier[page].id=id;
+  estimer();
+  $('titre-etape').focus({preventScroll:true});
+  $('parcours').scrollIntoView({block:'start'});
+}
+for(const page of [2,3]){
+  $('questions-'+page).onclick=e=>{
+    const b=e.target.closest('button');
+    if(!b||b.disabled)return;
+    const choix=parcoursAtelier[page].options,k=b.dataset.option;
+    if(k){
+      if(choix.has(k))choix.delete(k);else choix.add(k);
+      estimer();
+    }else changerQuestion(page,b.dataset.question);
+  };
+}
+function deplacerAtelier(sens){
+  if(!modeleSimple()||![2,3].includes(pagePlan))return false;
+  const c=config(),liste=questionsAtelier(pagePlan,c,langageModele);
+  const i=liste.findIndex(q=>q.id===parcoursAtelier[pagePlan].id);
+  if(i<0)return false;
+  if(sens>0){
+    if(erreurAtelier(pagePlan,liste[i],c,langageModele))return true;
+    const invalide=[...form.elements].find(e=>e.closest('[data-etape="'+pagePlan+'"]')&&e.getClientRects().length&&e.willValidate&&!e.validity.valid);
+    if(invalide){invalide.reportValidity();return true;}
+  }
+  if(!liste[i+sens])return false;
+  changerQuestion(pagePlan,liste[i+sens].id);return true;
+}
 function allerEtape(i,focus=true){
+  if(modeleSimple()&&[2,3].includes(i)&&pagePlan<i)parcoursAtelier[i].id='';
   pagePlan=i;
+  if(i!==1)restaurerFilm();
+  $('ajout-plan').classList.toggle('resume-deja-visible',i===1&&modeleSimple());
+  $('suivant').disabled=false;
   const rang=ordrePlan.indexOf(i);
   document.querySelectorAll('#train [data-etape]').forEach(el=>el.hidden=+el.dataset.etape!==i);
   for(const b of $('parcours').children)b.setAttribute('aria-current',+b.dataset.page===i?'step':'false');
@@ -3659,9 +4112,49 @@ function allerEtape(i,focus=true){
     api('audits').then(r=>{if(version===versionPlan){mesuresPlan=r.modeles;estimer();}}).catch(()=>{mesuresPlan=[];estimer();});
   }
 }
-$('parcours').onclick=e=>{const b=e.target.closest('[data-page]');if(b)allerEtape(+b.dataset.page);};
-$('precedent').onclick=()=>allerEtape(ordrePlan[ordrePlan.indexOf(pagePlan)-1]);
-$('suivant').onclick=()=>allerEtape(ordrePlan[ordrePlan.indexOf(pagePlan)+1]);
+function naviguerFormation(i){
+  if(modeleSimple()&&i>1){
+    const c=config();
+    if(constructionUI.validation!==cleConstruction(c)||obstacleModele(c)){
+      allerEtape(1);
+      message(new Error(langageModele('Valide le résultat prévu avec le bouton en bas de l’étape Modèle.','Confirm the preview using the button at the bottom of the Model step.')));
+      return;
+    }
+    if(i>2&&erreurAtelier(2,{id:'verification'},c,langageModele)){
+      parcoursAtelier[2].id='';
+      allerEtape(2);return;
+    }
+  }
+  allerEtape(i);
+}
+$('parcours').onclick=e=>{const b=e.target.closest('[data-page]');if(b)naviguerFormation(+b.dataset.page);};
+$('precedent').onclick=()=>{
+  if(deplacerAtelier(-1))return;
+  if(modeleSimple()&&pagePlan===1&&constructionUI.page>0)return pageConstruction(constructionUI.page-1);
+  allerEtape(ordrePlan[ordrePlan.indexOf(pagePlan)-1]);
+};
+$('suivant').onclick=()=>{
+  if(deplacerAtelier(1))return;
+  if(modeleSimple()&&pagePlan===1){
+    if(constructionUI.page===0)return pageConstruction(1);
+    const c=config();
+    if(obstacleModele(c))return pageConstruction(1);
+    const questions=questionsModele(c,form.elements.mode.value,langageModele);
+    if(constructionUI.page<questions.length-1){
+      const invalide=[...form.elements].find(e=>e.closest('#modele-direct')&&e.getClientRects().length&&e.willValidate&&!e.validity.valid);
+      if(invalide){invalide.reportValidity();return;}
+      if(questions[constructionUI.page].id==='architecture'&&c.construction_int4?.ajout){
+        const a=c.construction_int4.ajout;
+        if(a.top_k>a.experts||c.layers>128||c.etages>32){
+          message(Error(langageModele('Vérifie le Top-K (au plus le nombre d’experts), les couches (128 maximum) et les étages (32 maximum).','Check Top-K (at most the expert count), layers (128 maximum) and stages (32 maximum).')));return;
+        }
+      }
+      return pageConstruction(constructionUI.page+1);
+    }
+    constructionUI.validation=cleConstruction(c);message('');
+  }
+  naviguerFormation(ordrePlan[ordrePlan.indexOf(pagePlan)+1]);
+};
 form.onsubmit=e=>e.preventDefault();
 function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes}){
   const g=objectifsPlan(),base=c.mode==='nouveau'?null:b;
@@ -3766,7 +4259,7 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
     auditVue.modele=null;
   };
   htmlSiChange($('bilan-plan'),'<div class="guide"><b>'+g.titre+'</b><p>'+esc(lecture)+'</p><p>'+esc(attendu)+'</p></div>'+
-    lignes([['Stratégie',strategie],...efficacite.lignes(c),...(c.experience?[['Expérience','1 832 lots figés · 128 fenêtres de validation']]:[]),['Correction',c.profondeur===1?'Locale':c.profondeur===0?'Globale':'Groupes de '+c.profondeur+(c.rotation?' · décalés':'')],['Base',resume],['Exécution',placement?(placement.mode==='pagine'?'Global paginé · un étage à la fois':'Global résident · tous les étages'):c.stockage!=='standard'?'Un étage après l’autre par paquet':$('etage-actif').selectedOptions[0]?.textContent],['Accélération GPU',$('kernel-mode').selectedOptions[0].textContent+(c.kernels.ordonnanceur?' · préchargement adaptatif':'')],['Stockage',c.stockage==='standard'?'Standard':$('stockage').selectedOptions[0].textContent+' · '+(c.reprise_pages||'nouveau')],['Optimiseur',c.stockage!=='standard'?'Lion INT4 + AdamW':form.elements.moteur.selectedOptions[0].textContent+(c.adam8bit?' · AdamW 8 bits':'')],['Attention',$('bilan-long').textContent],['Fenêtres par étage',c.attention_config.fenetres?.join(' / ')||'Complète'],['Pages distantes',c.attention_config.distantes?.join(' / ')||'Aucune'],['Source',sourcePlan],...(c.collectif?[['Arbitre',(c.collectif.contextuel?'Statistique + contextuel D'+c.collectif.dimension+' · ':'Statistique · ')+c.collectif.k+' candidats · '+(c.collectif.memoire?'mémoire active':'vote sans retour')+(c.collectif.continu?' · continu sur '+c.device+' · '+n(c.collectif.positions)+' positions/pas':' · calibration CPU tous les 500 pas et à la fin')]]:[]),...(c.atelier_corpus?[['Fenêtres',c.atelier_corpus.packing?'Textes regroupés · EOS':'Un seul document par fenêtre'],['Répartition',c.atelier_corpus.unite+' · '+Object.keys(c.atelier_corpus.etages).length+' recettes spécifiques'],['Langue',c.atelier_corpus.langue]]:[]),['Graine aléatoire',String(c.seed)],['Batch',n(c.batch)],['Pas'+(cycle?' par étage':''),inconnu?'À calculer':n(c.pas)],['Volume estimé',budget],...(cycle? [['Lecture du corpus',inconnu?'À calculer':n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' tokens']]:[]),['Durée estimée',inconnu?'À calculer':duree],['Hypothèse de débit',c.stockage!=='standard'&&!(+$('reference').value>0)?'À mesurer sur ce volume':debitPrevisionnel(comparaisonPretrain(c,actifs)?.reference).origine],['Coût estimé',inconnu?'À calculer':prix]])+
+    lignes([['Stratégie',strategie],...efficacite.lignes(c),...(c.experience?[['Expérience','1 832 lots figés · 128 fenêtres de validation']]:[]),['Correction',c.profondeur===1?'Locale':c.profondeur===0?'Globale':'Groupes de '+c.profondeur+(c.rotation?' · décalés':'')],['Base',resume],['Exécution',c.construction_int4?.ajout?$('ajout-phase').textContent:placement?(placement.mode==='pagine'?'Global paginé · un étage à la fois':'Global résident · tous les étages'):c.stockage!=='standard'?'Un étage après l’autre par paquet':$('etage-actif').selectedOptions[0]?.textContent],['Accélération GPU',$('kernel-mode').selectedOptions[0].textContent+(c.kernels.ordonnanceur?' · préchargement adaptatif':'')],['Stockage',c.stockage==='standard'?'Standard':$('stockage').selectedOptions[0].textContent+' · '+(c.reprise_pages||'nouveau')],['Optimiseur',c.stockage!=='standard'?'Lion INT4 + AdamW':form.elements.moteur.selectedOptions[0].textContent+(c.adam8bit?' · AdamW 8 bits':'')],['Attention',$('bilan-long').textContent],['Fenêtres par étage',c.attention_config.fenetres?.join(' / ')||'Complète'],['Pages distantes',c.attention_config.distantes?.join(' / ')||'Aucune'],['Source',sourcePlan],...(c.collectif?[['Arbitre',(c.collectif.contextuel?'Statistique + contextuel D'+c.collectif.dimension+' · ':'Statistique · ')+c.collectif.k+' candidats · '+(c.collectif.memoire?'mémoire active':'vote sans retour')+(c.collectif.continu?' · continu sur '+c.device+' · '+n(c.collectif.positions)+' positions/pas':' · calibration CPU tous les 500 pas et à la fin')]]:[]),...(c.atelier_corpus?[['Fenêtres',c.atelier_corpus.packing?'Textes regroupés · EOS':'Un seul document par fenêtre'],['Répartition',c.atelier_corpus.unite+' · '+Object.keys(c.atelier_corpus.etages).length+' recettes spécifiques'],['Langue',c.atelier_corpus.langue]]:[]),['Graine aléatoire',String(c.seed)],['Batch',n(c.batch)],['Pas'+(cycle?' par étage':''),inconnu?'À calculer':n(c.pas)],['Volume estimé',budget],...(cycle? [['Lecture du corpus',inconnu?'À calculer':n(c.cycle_memes_lots||cycleSft?tokensParPhase:tokens)+' tokens']]:[]),['Durée estimée',inconnu?'À calculer':duree],['Hypothèse de débit',c.stockage!=='standard'&&!(+$('reference').value>0)?'À mesurer sur ce volume':debitPrevisionnel(comparaisonPretrain(c,actifs)?.reference).origine],['Coût estimé',inconnu?'À calculer':prix]])+
     '<h3>Points à vérifier</h3><p>'+esc(volume)+'</p><ul class="warnings">'+[...new Set([...manques,...alertes])].map(a=>'<li>'+esc(a)+'</li>').join('')+'</ul>'+
     '<h3>Comment mesurer le résultat ?</h3><p>'+esc(reference)+'</p><p>'+esc(g.test)+'</p><p class="hint">Compare la base et le modèle obtenu avec le même audit complet, puis vérifie aussi le français et le suivi des consignes. L’audit ne contient que cinq tâches par domaine, répétées avec trois graines.</p>');
 }

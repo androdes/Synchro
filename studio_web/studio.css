@@ -323,3 +323,49 @@ button:enabled:hover,.button:hover { border-color:var(--mint) }
 #chat-performance p{margin:9px 0}
 #chat-performance :disabled{opacity:.7}
 #chat-budget{color:var(--mint)}
+
+/* Construction du modèle */
+#construction-nav, .construction-blocs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 18px }
+#construction-nav button { flex:1 1 125px; font-size:.86rem }
+#construction-nav [aria-current=step], #construction-cartes [aria-pressed=true], .construction-blocs .stage-neuf {
+  border-color:var(--mint); background:#153438; color:var(--mint)
+}
+#construction-cartes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+#formation #construction-cartes h3 {grid-column:1/-1;margin:4px 0}
+#construction-cartes button {height:auto;white-space:normal;text-align:left;display:grid;align-content:start;justify-items:start;gap:7px;padding:17px;line-height:1.45}
+#construction-cartes span {font-weight:400;color:#bed0df}
+#construction-base select {width:100%;min-width:0}
+#construction-depart,#construction-apercu,#construction-machine,#construction-reglages {margin:14px 0;overflow-wrap:anywhere}
+.construction-blocs span {flex:1 1 110px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#111f2e;font-size:.88rem}
+#modele-direct [hidden] {display:none!important}
+#ajout-plan.resume-deja-visible {display:none!important}
+#construction-profils, #construction-pages {margin-block:14px}
+#construction-profils>summary,#construction-pages>summary {color:var(--mint);cursor:pointer;font-weight:600}
+#construction-profils[open]>summary,#construction-pages[open]>summary {margin-bottom:14px}
+.mode-simple #modele-direct .hors-question,
+.mode-simple #modele-direct details>summary,
+.mode-simple #modele-direct #extension-pages,
+.mode-simple #modele-direct #avance-modele>:not(#reglages-pages),
+.mode-simple #modele-direct #reglages-pages [data-redaction],
+.mode-simple #modele-direct #reprise-annuler {display:none!important}
+.mode-simple #modele-direct #avance-modele:not([hidden]):not(.hors-question),
+.mode-simple #modele-direct #reglages-pages:not([hidden]) {display:block!important}
+.mode-simple #modele-direct #reglages-pages:has(#reprise-annuler:not([hidden])) label:has(#volume-pages) {display:none}
+.mode-simple #modele-direct #construction-nav {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.mode-simple #construction-question {margin:14px 0 20px;line-height:1.55}
+.mode-simple #construction-question p {color:#bcd0df}
+.mode-simple #modele-direct #construction-question h3 {margin:0 0 6px}
+.mode-simple #modele-direct #construction-resultat details {border:0;padding:0;background:transparent}
+.mode-simple #modele-direct #construction-pages:not([hidden]):not(.hors-question) {padding:12px}
+
+/* Questions de l'atelier. Les éléments restent dans le formulaire d'origine. */
+.mode-simple #formation :is([data-etape="2"],[data-etape="3"]) :is(.question-masquee,[hidden],details>summary) {display:none!important}
+.mode-simple #formation :is([data-etape="2"],[data-etape="3"]) .guide:not(.question-masquee):not([hidden]) {display:block!important}
+.mode-simple #formation :is([data-etape="2"],[data-etape="3"]) details[open] {background:transparent;padding:0;border:0}
+.questions-atelier {margin-bottom:20px;line-height:1.55;overflow-wrap:anywhere}
+.questions-atelier nav {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.questions-atelier button {height:auto;white-space:normal;font-size:.86rem}
+.questions-atelier button:is([aria-current=step],[aria-pressed=true]) {color:var(--mint);background:#153438;border-color:var(--mint)}
+.questions-atelier .alerte-question {color:#ffd39d}
+.mode-simple #formation .questions-atelier h3 {margin-bottom:5px}
+.mode-simple #formation #domaines-liste details[open]>summary {display:block!important;pointer-events:none;list-style:none;color:var(--mint)}

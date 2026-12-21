@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Syncro Studio</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/studio.css?v=modele-direct-5">
+  <link rel="stylesheet" href="/assets/studio.css?v=workflow10">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
@@ -15,7 +15,7 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/studio.js?v=dialogue1"></script>
+  <script defer src="/assets/studio.js?v=workflow10"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -24,7 +24,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=sondes2"></script>
+  <script defer src="/assets/en.js?v=workflow10"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -413,8 +413,32 @@
                 <p class="hint" id="arbitrage" role="status"></p>
                 </details><div id="itineraire"></div>
               </section>
-              <div data-etape="1" hidden>
-              <section class="preset-picker" aria-labelledby="titre-presets">
+              <form id="formation">
+                <div id="ajout-plan" class="aide-pas" role="status" hidden>
+                  <strong>Ajouter un étage INT4</strong> · <b id="ajout-cible" translate="no"></b>
+                  <p id="ajout-phase" translate="no"></p>
+                  <small>Base conservée · nouveau modèle créé séparément</small>
+                  <div id="ajout-base" translate="no"></div>
+                </div>
+                <div id="sft-guide" class="aide-pas" hidden>
+                  <strong>Adaptation SFT · apprendre à répondre</strong>
+                  <div id="sft-actif" translate="no"></div><p id="sft-etat"></p><b id="sft-volume"></b>
+                </div>
+                <div id="corpus-choix" class="aide-pas" hidden>
+                  <div class="actions"><strong>Corpus actif</strong><b id="corpus-nom-actif" translate="no"></b>
+                    <button type="button" class="subtle" id="corpus-liberer">Changer de source</button>
+                  </div>
+                </div>
+                <section data-etape="1" id="modele-direct" hidden>
+                <div id="construction-nav" translate="no"></div>
+                <div id="construction-question" translate="no" hidden></div>
+                <div id="construction-choix">
+                  <div id="construction-cartes" translate="no"></div>
+                  <div id="strategie-native">                  <label>Stratégie<select name="mode"><option value="nouveau">Nouveau modèle</option><option value="greffe">Nouveau modèle · greffer l’étage 0</option><option value="ajouter_etage">Ajouter un étage au modèle</option><option value="finetune">Fine-tuning · poids uniquement</option><option value="resume">Reprise · optimiseur et pas</option></select></label></div>
+                </div>
+                <div id="construction-source">
+                  <div id="construction-base">                  <label>Base d’entraînement<select name="base" id="base"></select></label></div>
+                  <details id="construction-profils"><summary>Utiliser un profil préparé</summary><section class="preset-picker" aria-labelledby="titre-presets">
           <h2 id="titre-presets">Profils de départ</h2>
           <div class="preset-controls">
             <label>Rechercher<input id="preset-recherche" type="search" placeholder="Nom, taille ou objectif"></label>
@@ -427,23 +451,14 @@
             <p id="preset-note" class="hint" hidden></p>
           </div>
           <p id="preset-etat" class="hint" role="status" hidden></p>
-        </section>
-</div>
-              <form id="formation">
-                <div id="sft-guide" class="aide-pas" hidden>
-                  <strong>Adaptation SFT · apprendre à répondre</strong>
-                  <div id="sft-actif" translate="no"></div><p id="sft-etat"></p><b id="sft-volume"></b>
+        </section></details>
+                  <p id="construction-depart" class="aide-pas" translate="no" aria-live="polite"></p>
                 </div>
-                <div id="corpus-choix" class="aide-pas" hidden>
-                  <div class="actions"><strong>Corpus actif</strong><b id="corpus-nom-actif" translate="no"></b>
-                    <button type="button" class="subtle" id="corpus-liberer">Changer de source</button>
-                  </div>
-                </div>
-                <section data-etape="1" id="modele-direct" hidden>
-                <h3>Point de départ</h3>
+                <div id="construction-resultat">
+                <div id="construction-film"></div>
+                <div id="construction-apercu" translate="no" class="aide-pas"></div>
+                <details id="construction-machine" class="pli"><summary>Matériel et ordre de calcul</summary>
                 <div class="fields">
-                  <label>Stratégie<select name="mode"><option value="nouveau">Nouveau modèle</option><option value="greffe">Nouveau modèle · greffer l’étage 0</option><option value="ajouter_etage">Ajouter un étage au modèle</option><option value="finetune">Fine-tuning · poids uniquement</option><option value="resume">Reprise · optimiseur et pas</option></select></label>
-                  <label>Base d’entraînement<select name="base" id="base"></select></label>
                   <label>Périphérique du maître<select name="device" id="devices"><option value="cpu">CPU</option></select></label>
                 <label class="check"><input type="checkbox" checked id="auto-materiel"> Automatique · GPU de plus grande capacité, sinon CPU</label>
                 <label>Calcul auxiliaire<select id="gpu-aux"><option value="auto">Automatique</option><option value="cpu">CPU</option></select></label>
@@ -455,10 +470,11 @@
                 <p>La carte principale entraîne le modèle. La carte auxiliaire peut relire une sauvegarde pour les tests, la calibration et la génération. Elle peut aussi exécuter les encodeurs locaux de la Fabrique. Les deux mémoires restent séparées. Une carte de 12 Gio et une de 4 Gio ne permettent donc pas de charger 16 Gio sur une seule carte.</p>
                 <p>Auto choisit une autre carte avec au moins 1 Gio libre. Si elle manque de place, ces tâches peuvent revenir sur CPU. Le choix de la calibration périodique est fixé au lancement du run. L’apprentissage continu reste sur la carte principale. Le serveur juge externe (API OpenAI) gère lui-même son matériel.</p></details>
                 <p class="hint" id="cycle-etages-info" hidden>En mode cycle, le champ Pas s’applique à chaque étage. Studio reprend la sauvegarde précédente avant de passer au suivant.</p>
+                </details>
                 <p class="hint" id="greffe-info" hidden>La greffe reprend l’étage 0, la table de tokens et son tokenizer. Configure les étages supérieurs et la fenêtre de contexte du nouveau modèle.</p>
                 <p class="hint" id="ajout-etage-info" hidden>Studio copie et gèle les étages existants. Configure les couches et les experts du nouvel étage, qui apprend dans un nouveau run.</p>
                 <p class="hint" id="recette-reprise-info" role="status" hidden></p>
-                <div id="construction-pages" class="guide" hidden>
+                <details id="construction-pages" class="aide-pas" hidden><summary>Régler les étages INT4 et leur consolidation</summary>
                   <strong>Construire par étapes · INT4</strong>
                   <p id="construction-explication"></p>
                   <div id="parcours-3060" hidden>
@@ -502,7 +518,7 @@
                     <p>Le mode automatique réserve 5 % des pas, au moins un, et renonce à la paire si la marge GPU de 15 % manque. En manuel, le moteur refuse une paire trop coûteuse. En contexte long, ce réglage s’applique à chaque palier.</p>
                     <p>À partir de trois étages, règle le contrôleur dans Budget → Coordonner les étages. Il apprend à reconnaître les cas où un relecteur intermédiaire aurait fait le même choix que le dernier.</p>
                   </details>
-                </div>
+                </details>
                 <div id="extension-pages" class="guide" hidden>
                   <label class="check"><input type="checkbox" id="long-actif"> Étendre le contexte INT4 par paliers</label>
                   <p id="long-base"></p>
@@ -532,7 +548,7 @@
                     <p>Le parcours écrit dans un nouveau dossier avec deux générations tournantes. Il conserve les poids, les optimiseurs et le tokenizer. Chaque nouveau lancement redémarre la lecture du corpus et la mémoire des pages. Après interruption, choisis le dernier checkpoint et retravaille le palier interrompu.</p>
                   </div>
                 </div>
-                <div id="dimensions"><h3>Architecture</h3>
+                <details id="construction-reglages" class="pli"><summary>Personnaliser les couches, les experts et la mémoire</summary><div id="dimensions"><h3>Architecture</h3>
                 <label>Réseau<select id="type-reseau"><option value="dense">Dense</option><option value="moe">MoE · experts</option></select></label>
                 <p class="hint" id="type-impact"></p><div id="architecture" class="fields"></div></div>
                 <div class="stack profil-etages">
@@ -681,9 +697,10 @@
                 </div>
                 <div id="conseiller"></div>
                   <div id="verrous"></div>
-                </details>
+                </details></details></div>
                 </section>
                 <section data-etape="2" hidden>
+                <div id="questions-2" class="questions-atelier" translate="no" hidden></div>
                 <div id="sft-disponibles" class="aide-pas" hidden>
                   <h3>Utiliser un corpus SFT déjà prêt</h3>
                   <p>Choisis les dialogues à apprendre. La base et le batch restent inchangés. Le Studio recompte les exemples avec le tokenizer de ta base.</p>
@@ -843,6 +860,7 @@
                 </details>
                 </section>
                 <section data-etape="3" hidden>
+                <div id="questions-3" class="questions-atelier" translate="no" hidden></div>
                 <div id="performance-guide"></div><div class="guide" id="faisabilite-pages" hidden></div>
                 <div id="budget-guide" class="guide"></div>
                 <div id="budget-flux" class="guide" hidden>
@@ -1086,7 +1104,7 @@
                 <button id="lancer" class="primary" hidden>Lancer l’entraînement</button>
               </div>
             </section>
-              <details id="mouvement" class="pli">
+              <span hidden id="place-film"></span><details id="mouvement" class="pli">
                 <summary>Voir le moteur en mouvement · entraînement et génération</summary>
                 <div class="mv-controls">
                   <button type="button" data-film="train" aria-pressed="true">Entraînement</button>
