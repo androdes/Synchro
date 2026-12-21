@@ -139,3 +139,13 @@ test('La Fabrique peut réserver un GPU sans modifier le choix de l’atelier',(
   cartes.pop();
   assert.match(ctx.descriptionMachine('cpu',cartes,null,fr=>fr),/Aucun GPU/);
 });
+test('La reprise directe dépend du pas durable, du matériel et du parcours',()=>{
+  const motif=vm.runInNewContext(src.slice(src.indexOf('function raisonReprise'),src.indexOf('let repriseEnCours'))+';raisonReprise');
+  const carte=[{index:1}],fr=(f,e)=>f,en=(f,e)=>e;
+  const m={pas:15,recette:{objectif:25,device:'cuda:1'}};
+  assert.equal(motif(m,carte,fr),'');
+  assert.match(motif(m,[],fr),/absent/);
+  assert.match(motif({...m,pas:25},carte,en),/Target reached/);
+  assert.match(motif({...m,recette:null},carte,fr),/incomplets/);
+  assert.match(motif({...m,progression:true},carte,en),/special run/);
+});

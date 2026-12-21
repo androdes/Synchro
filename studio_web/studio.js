@@ -664,6 +664,16 @@ $('reprise-pages').onchange=(ajouter=false)=>{
   if(valeurs.hf_dataset||valeurs.train_file)valeurs.data='';
   if(ajout)Object.assign(valeurs,{etage_actif:'ajout-int4',profondeur:1,efficacite:null});
   valeurs.streaming=source.streaming==='True';
+  const recette=choix.recette;
+  if(!ajout&&recette){
+    const {device,workers,construction_int4,objectif,pas,...options}=recette;
+    Object.assign(valeurs,options,{etage_actif:construction_int4?.actif??-1});
+    if(objectif>choix.step)valeurs.pas=objectif-choix.step;
+    if(construction_int4?.joint>0){
+      $('joint-int4').value='manuel';
+      $('pas-joint-int4').value=Math.min(construction_int4.joint,valeurs.pas||construction_int4.joint);
+    }
+  }
   regler(valeurs);
 };
 $('stockage').onchange=()=>{actualiserEtagesActifs();if($('stockage').value==='standard')annulerPages();else if($('stockage').value!=='standard')actualiserEspaces().catch(message);};
@@ -2818,15 +2828,79 @@ function reprendreRecette(modele){
   texteSiChange($('recette-reprise-info'),recetteInfo+batchInfo);
 }
 
+// Le pas affiché en direct peut précéder de plusieurs paquets la sauvegarde durable.
+function raisonReprise(m,cartes,t){
+  const r=m.recette;
+  if(!Number.isSafeInteger(r?.objectif)||m.recette_partielle)
+    return t('Objectif ou réglages incomplets. Vérifie le corpus et indique les pas à ajouter.','Missing target or settings. Check the corpus and enter additional steps.');
+  if(r.objectif<=m.pas)return t('Objectif atteint. Pour aller plus loin, choisis un nouveau budget.','Target reached. To continue, set a new budget.');
+  if(m.cycle_rejeu||m.progression||m.branche||m.fusion||r.cycle_etages||r.cycle_sft_passages!=null||r.workers||r.experience||r.efficacite?.machines>1)
+    return t('Ce parcours spécial demande de vérifier les phases et les machines avant de repartir.','Review the phases and devices for this special run before restarting.');
+  const device=r.device==='cuda'?'cuda:0':r.device;
+  if(device!=='cpu'&&!cartes.some(g=>'cuda:'+g.index===device))
+    return t('Le GPU enregistré est absent. Choisis un autre périphérique.','Saved GPU unavailable. Choose another device.');
+  return '';
+}
+let repriseEnCours=false;
+function carteReprise(id,m,run){
+  const el=$(id),t=trMateriel;
+  el.hidden=!m;
+  if(!m)return;
+  const r=m.recette,objectif=r?.objectif,actif=run?.actif;
+  const raison=raisonReprise(m,telemetrie?.ressources?.gpu||[],t);
+  const nombre=v=>v.toLocaleString(document.documentElement.lang);
+  const titre=(id==='suite-accueil'?t('Dernière sauvegarde · ','Latest checkpoint · '):'')+(m.int4?'INT4 · ':'')+(m.int4?m.nom:libelleModele(m,catalog));
+  const reste=objectif>m.pas?nombre(objectif-m.pas)+t(' pas restants',' steps left'):'';
+  const progress=t('Pas sauvegardé ','Saved step ')+nombre(m.pas)+(objectif?' / '+nombre(objectif):'');
+  const statut=actif?t('Un entraînement tourne déjà. Utilise « Pause avec sauvegarde » en télémétrie et attends la fin de l’écriture.','Training is active. Use “Pause and save” in Telemetry and wait for the save to finish.'):
+    !contexteHote.continuation?t('Redémarre le Studio pour activer la reprise directe.','Restart Studio to enable one-click resume.'):raison;
+  const device=r?.device==='cuda'?'cuda:0':r?.device;
+  const cible=telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===device)?.nom||device;
+  const source=r?.data||r?.train_file||r?.hf_dataset;
+  const infos=[progress,reste,r?.batch?'Batch '+r.batch:'',cible].filter(Boolean).join(' · ');
+  const modifier=t('Reprendre avec modifications','Resume with changes');
+  const aide=t('Continuer reprend les poids, l’optimiseur et les données de la sauvegarde jusqu’à la cible initiale. Avec modifications, tu peux vérifier les réglages avant de lancer. Le budget indique les pas à ajouter.','Continue restores weights, optimizer and data from the checkpoint up to the original target. Resume with changes lets you review settings before starting. The budget counts additional steps.');
+  htmlSiChange(el,'<strong>'+esc(titre)+'</strong><p>'+esc(infos)+'</p>'+(source?'<small>'+esc(t('Corpus · ','Dataset · ')+source)+'</small>':'')+
+    '<p class="hint">'+esc(statut||aide)+'</p><div class="actions"><button type="button" class="primary" data-suite>'+t('Continuer à l’identique','Continue training')+'</button><button type="button" data-modifier>'+modifier+'</button></div>');
+  const suite=el.querySelector('[data-suite]'),mod=el.querySelector('[data-modifier]');
+  suite.disabled=!!statut||repriseEnCours;
+  mod.disabled=!!actif||repriseEnCours;
+  mod.onclick=()=>modifierReprise(m);
+  suite.onclick=async()=>{
+    if(repriseEnCours||suite.disabled)return;
+    repriseEnCours=true;suite.disabled=mod.disabled=true;message('');
+    try{
+      await api('continuer',{modele:m.id,pas:m.pas,objectif});
+      $('source-courbes').value='auto';location.hash='run';await poll();
+    }catch(e){message(e);}
+    finally{repriseEnCours=false;}
+  };
+}
+function modifierReprise(m){
+  conserverDossier('');
+  for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
+  if(m.int4)preparerInt4(m);
+  else{
+    reprendreRecette(m);
+    location.hash='train';allerEtape(1);
+  }
+  const r=m.recette;
+  if(r?.objectif>m.pas&&!m.cycle_rejeu&&!r.cycle_etages&&r.cycle_sft_passages==null&&!m.progression){
+    $('sft-auto').checked=false;
+    form.elements.pas.value=r.objectif-m.pas;
+    if(r.report)form.elements.report.value=r.report;
+    estimer();
+  }
+}
+
 function selectionnerPalier(mode){
   const {modele}=cibleCourbes(telemetrie?.run);
   if(!modele)return;
-  if(modele.int4)return mode==='resume'&&preparerInt4(modele);
-  if(mode==='resume')reprendreRecette(modele);
-  else regler({mode,base:modele.id,extension:false,lr_auto:true,etage_actif:-1});
+  if(modele.int4)return;
+  regler({mode,base:modele.id,extension:false,lr_auto:true,etage_actif:-1});
   location.hash='train';allerEtape(1);
 }
-$('resume').onclick=()=>selectionnerPalier('resume');$('refine').onclick=()=>selectionnerPalier('finetune');
+$('refine').onclick=()=>selectionnerPalier('finetune');
 function verifierVersionStudio(){
   if(!contexteHote.syncro_v2)throw new Error('Relance le serveur Studio après la fin du run actuel pour activer ces nouvelles options.');
 }
@@ -3039,7 +3113,7 @@ function cibleCourbes(run){
   const choix=$('source-courbes').value;
   const direct=choix==='run'||choix==='auto'&&Boolean(run?.actif);
   const id=direct?run?.dossier:$('models').value;
-  return {direct,modele:unifie.find(m=>m.id===id)};
+  return {direct,modele:unifie.find(m=>m.id.replaceAll('\\','/')===id?.replaceAll('\\','/'))};
 }
 
 let historiqueCourbes={cle:null,lignes:null}, derniereMesureCourbes={};
@@ -3275,8 +3349,11 @@ function afficherRun(){
     ['Coût actif',r?.cout==null?'—':n(r.cout)+' $'],...(principale()==='cpu'?[]:[['VRAM libre · maître',gio(m?.gpu?.find(g=>'cuda:'+g.index===principale())?.libre)]]),[m?.ram?.conteneur?'RAM libre · conteneur':'RAM libre',m?.ram?.libre==null?'—':n(m.ram.libre/2**30)+' / '+gio(m.ram.total)],['Disque libre',gio(m?.disque.libre)]]));
   $('stop').disabled=$('pause').disabled=!r?.actif || r.statut==='Sauvegarde en cours';
   const cible=cibleCourbes(r).modele;
-  $('resume').disabled=Boolean(r?.actif)||!cible;
-  $('refine').disabled=$('resume').disabled||!!cible?.int4;
+  const dernier=r?.dossier?unifie.find(m=>m.id.replaceAll('\\','/')===r.dossier.replaceAll('\\','/')):
+    [...unifie].sort((a,b)=>(b.modifie||0)-(a.modifie||0))[0];
+  carteReprise('suite-accueil',dernier,r);
+  carteReprise('suite-run',cible,r);
+  $('refine').disabled=Boolean(r?.actif)||!cible||!!cible.int4;
   $('refine').title=cible?.int4?limiteINT4:'';
   texteSiChange($('journal'),(r?.journal||[]).join('\n'));
   $('worker-state').closest('section').hidden=!telemetrie?.workers?.length;
@@ -3288,8 +3365,14 @@ async function poll(){
 
   try {
     telemetrie=await api('telemetrie?workers='+encodeURIComponent(form.elements.workers.value));
+    if(telemetrie.run?.actif&&telemetrie.run.dossier&&$('source-courbes').value==='auto')
+      sessionStorage.setItem('synchro-dernier-run',telemetrie.run.id);
     const signal=JSON.stringify([telemetrie.run?.id,telemetrie.run?.actif,telemetrie.run?.nb_saves]);
     if(signal!==derniereSynchro||!modeleSignature){await chargerModeles();derniereSynchro=signal;}
+    if(telemetrie.run&&!telemetrie.run.actif&&sessionStorage.getItem('synchro-dernier-run')===telemetrie.run.id){
+      sessionStorage.removeItem('synchro-dernier-run');
+      if($('source-courbes').value==='auto')$('source-courbes').value='run';
+    }
     const d=$('devices'), liste=telemetrie.ressources.gpu;
     const signature=JSON.stringify(liste.map(g=>[g.index,g.nom]));
     if(d.dataset.signature!==signature){const avant=d.value;d.dataset.signature=signature;d.innerHTML='<option value="cpu">CPU</option>'+liste.map(g=>'<option value="cuda:'+g.index+'">'+esc(g.nom)+'</option>').join('');d.value=!$('auto-materiel').checked&&[...d.options].some(o=>o.value===avant)?avant:appareilAuto(liste);}

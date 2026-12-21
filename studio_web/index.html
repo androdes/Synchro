@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Syncro Studio</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/studio.css?v=hardware15">
+  <link rel="stylesheet" href="/assets/studio.css?v=resume16">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
@@ -15,9 +15,9 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/conseils.js?v=hardware15"></script>
-  <script defer src="/assets/decisions.js?v=hardware15"></script>
-  <script defer src="/assets/studio.js?v=hardware15"></script>
+  <script defer src="/assets/conseils.js?v=resume16"></script>
+  <script defer src="/assets/decisions.js?v=resume16"></script>
+  <script defer src="/assets/studio.js?v=resume16"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -26,7 +26,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=hardware15"></script>
+  <script defer src="/assets/en.js?v=resume16"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -100,6 +100,7 @@
 
       <section id="accueil" class="view" hidden>
         <div class="intro"><div><h1>Bienvenue sur Synchro Studio</h1><p><span id="host-info" translate="no"></span></p></div></div>
+        <section id="suite-accueil" class="panel suite-studio" translate="no" hidden></section>
         <div class="gp-archi">
           <button type="button" id="gp-btn-archi" class="gp-btn-archi" aria-expanded="false" aria-controls="gp-panneau-archi">
             <span>Comprendre l’architecture Synchro</span><span class="gp-archi-fleche" aria-hidden="true">▸</span>
@@ -1426,11 +1427,12 @@
             <option value="modele">Modèle actif dans l’en-tête</option>
             <option value="run">Dernier run suivi</option>
           </select></label>
-          <button id="resume" disabled>Reprendre ce checkpoint</button><button id="refine" disabled>Fine-tuner ce checkpoint</button>
+          <button id="refine" disabled>Fine-tuner ce checkpoint</button>
         </div>
         <p id="courbes-source-info" class="hint" role="status"></p>
           <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
           <div id="extraits-validation" class="stack" role="status"></div>
+        <section id="suite-run" class="panel suite-studio" translate="no" hidden></section>
         <details class="panel" id="donnees-verification" hidden>
           <summary id="titre-empreintes">Comparer les données</summary>
           <label>Comparer avec un autre checkpoint<select id="reference-donnees"></select></label>

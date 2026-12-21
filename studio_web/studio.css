@@ -388,3 +388,7 @@ button:enabled:hover,.button:hover { border-color:var(--mint) }
 #train .avis-atelier p {margin:4px 0 7px}
 .avis-atelier small {display:block;color:#aac7ce;font-size:.81rem}
 .mode-simple #donnees-verification, .mode-simple #run-kernels {display:none!important}
+
+.suite-studio {overflow-wrap:anywhere;border-left:3px solid var(--accent,#73e4d1)}
+.suite-studio p {margin:8px 0}
+.suite-studio .actions {flex-wrap:wrap;margin-top:12px}

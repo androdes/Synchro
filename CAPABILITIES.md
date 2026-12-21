@@ -387,6 +387,7 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | GET | `/api/presets` | [studio.py](studio.py) · `presets` |
 | POST | `/api/lr` | [studio.py](studio.py) · `calibrage_lr` |
 | GET | `/api/stockage` | [studio.py](studio.py) · `espaces_pages` |
+| POST | `/api/continuer` | [studio.py](studio.py) · `continuer` |
 | POST | `/api/run` | [studio.py](studio.py) · `lancement` |
 | POST | `/api/run/{action}` | [studio.py](studio.py) · `arreter` |
 | GET | `/api/contexte` | [studio.py](studio.py) · `contexte` |
@@ -755,6 +756,14 @@ Hérite de BaseModel
 - `dedup: bool = True`
 - `etages: dict[str, str] = Field(default_factory=dict)`
 
+### RepriseDirecte · [studio.py](studio.py)
+
+Hérite de BaseModel
+
+- `modele: str`
+- `pas: int = Field(ge=0)`
+- `objectif: int = Field(gt=0)`
+
 ### Entrainement · [studio.py](studio.py)
 
 Hérite de CalibrageLR
@@ -996,7 +1005,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `chart-cycle` · voir Studio
 - Menu `routage-etage` · voir Studio
 - Menu `skill-freq` · voir Studio
-- button · `pause`, `stop`, `resume`, `refine`, `voir-validation-hf`
+- button · `pause`, `stop`, `refine`, `voir-validation-hf`
 
 ### chat
 
@@ -1110,7 +1119,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[gui_tabs.py](gui_tabs.py)** Construction des onglets Entraînement, Génération, Chat, Routage.
   - `construire_onglets`
 - **[hierarchie.py](hierarchie.py)** Apprentissage texte Syncro par étages. Une génération validée par paquet.
-  - `cpu`, `lire`, `Atelier`, `entrainer`
+  - `cpu`, `lire`, `Atelier`, `recette_pages`, `entrainer`
 - **[inference_pages.py](inference_pages.py)** Lecture seule des checkpoints INT4 de l’Atelier pour le banc d’essai.
   - `BanqueLecture`, `revision`, `fichier`, `charger_pages`, `inferer`
 - **[installer_classifieur.py](installer_classifieur.py)** Télécharge le classifieur qualité local utilisé par le tri intelligent de la Fabrique.
@@ -1161,7 +1170,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[sondes_recits.py](sondes_recits.py)** Contrastes hors des canevas de fabrication du corpus.
   - `questions`, `mesurer`
 - **[studio.py](studio.py)** API locale de Syncro Studio.
-  - `presets_socles`, `presets_comparaison_etages`, `presets_pyramidaux`, `dernier_corpus_sft`, `EnvoiAnnule`, `chemin_eclat`, `CalibrageLR`, `ParcoursInt4`, `AjoutInt4`, `ConstructionInt4`, `OptionsCollectif`, `CalibrationCollectif`, `SortieCollective`, `AtelierCorpus`, `Entrainement`, `controleur_integre`, `controleur_checkpoint`, `Calibration`, `Generation`, `AuditQualite`, `MesureCorpusSFT`, `chemin_audit`, `lire_audit`, `vram_audit`, `cible_auxiliaire`, `ressources`, `IdentiteModele`, `chemin_identite`, `identite_modele`, `historique_chinchilla`, `recette_checkpoint`, `decrire`, `verifier_export`, `creer_studio`, `lancer_studio`, `creer_relais_collab`
+  - `presets_socles`, `presets_comparaison_etages`, `presets_pyramidaux`, `dernier_corpus_sft`, `EnvoiAnnule`, `chemin_eclat`, `CalibrageLR`, `ParcoursInt4`, `AjoutInt4`, `ConstructionInt4`, `OptionsCollectif`, `CalibrationCollectif`, `SortieCollective`, `AtelierCorpus`, `RepriseDirecte`, `Entrainement`, `recette_int4`, `plan_continuation`, `controleur_integre`, `controleur_checkpoint`, `Calibration`, `Generation`, `AuditQualite`, `MesureCorpusSFT`, `chemin_audit`, `lire_audit`, `vram_audit`, `cible_auxiliaire`, `ressources`, `IdentiteModele`, `chemin_identite`, `identite_modele`, `historique_chinchilla`, `recette_checkpoint`, `decrire`, `verifier_export`, `creer_studio`, `lancer_studio`, `creer_relais_collab`
 - **[suivi_collectif.py](suivi_collectif.py)** Mesures auxiliaires sur un instantané immuable du checkpoint publié.
   - `historique`, `consulter`, `mesurer`, `suivre`, `initialiser`, `limite`, `echeance`, `figer`, `lancer_cpu`, `publier_checkpoint`, `terminer`, `courbes_dossier`, `travail`
 - **[suivi_fabrique.py](suivi_fabrique.py)** Compteurs de la Fabrique, indépendants du tokenizer de Qwen.

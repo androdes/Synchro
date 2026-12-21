@@ -242,6 +242,12 @@ class AtelierCorpus(BaseModel):
     etages: dict[str,str] = Field(default_factory=dict)
 
 
+class RepriseDirecte(BaseModel):
+    modele: str
+    pas: int = Field(ge=0)
+    objectif: int = Field(gt=0)
+
+
 class Entrainement(CalibrageLR):
     efficacite: OptionsEfficacite | None = None
     placement_global: Literal["auto","resident","pagine"] = "auto"
@@ -314,6 +320,48 @@ class Entrainement(CalibrageLR):
     vision: bool = False
     geler_llm: bool = False
     extension: bool = False
+
+
+def recette_int4(manifeste, dossier):
+    if "recette_run" in manifeste:
+        return manifeste["recette_run"]
+    # Migration facultative d’un run antérieur, sans réécrire son manifeste.
+    fichier=dossier/".reprise-studio.json"
+    if fichier.is_file() and not fichier.is_symlink():
+        try:
+            ancien=json.loads(fichier.read_text(encoding="utf-8"))
+            if isinstance(ancien,dict) and ancien.get("architecture")==manifeste["architecture"]:
+                return ancien.get("recette")
+        except (ValueError,OSError):
+            pass
+    return None
+
+
+def plan_continuation(m, demande):
+    r=m.get("recette") or {}
+    if m["pas"]!=demande.pas or r.get("objectif")!=demande.objectif:
+        raise ValueError("La sauvegarde a changé. Actualise le catalogue.")
+    reste=demande.objectif-demande.pas
+    if reste<=0:
+        raise ValueError("Objectif atteint. Choisis un nouveau budget.")
+    if (m.get("recette_partielle") or m.get("cycle_rejeu") or m.get("progression")
+        or m.get("branche") or m.get("fusion") or r.get("cycle_etages")
+        or r.get("cycle_sft_passages") is not None or r.get("workers") or r.get("experience")
+        or (r.get("efficacite") or {}).get("machines",1)>1):
+        raise ValueError("Ce parcours nécessite une reprise avec modifications.")
+    options={**m["config"],**r,"pas":reste,"workers":"","extension":False}
+    # Le BPE sauvegardé peut être plus petit que le minimum demandé à la création.
+    options["vocab"]=max(128,options["vocab"])
+    if m.get("int4"):
+        options.update(mode="nouveau",base="",reprise_pages=m["nom"],volume_pages=m["volume"],
+                       stockage=m["stockage"],etage_actif=-1)
+        if r.get("construction_int4"):
+            plan=r["construction_int4"]
+            options["construction_int4"]=dict(actif=plan["actif"],joint=min(reste,plan["joint"]))
+    else:
+        options.update(mode="resume",base=m["id"],stockage="standard",reprise_pages="",
+                       etage_actif=m.get("etage_actif",-1))
+    return Entrainement.model_validate(options)
 
 
 @lru_cache(maxsize=32)
@@ -695,7 +743,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 plan = rejeu.plan if rejeu else None
                 cycle = ({"pas": plan["pas"], "reglages": plan.get("reglages", {}), "sft": bool(plan.get("sft"))} if plan and
                          fiche["pas"] < plan["debut_pas"] + plan["pas"] * plan["etages"] else None)
-                liste.append({**fiche, **identite_modele(chemin), "supprimable": modele_supprimable(chemin),
+                liste.append({**fiche, "modifie":chemin_checkpoint(chemin,mode).stat().st_mtime, **identite_modele(chemin), "supprimable": modele_supprimable(chemin),
                               "cycle_rejeu": cycle})
             except (OSError, RuntimeError, ValueError, KeyError):
                 continue
@@ -921,14 +969,31 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     arch=m["architecture"]
                     cles=("vocab","width","layers","etages","experts","top_k","partage","porte_contexte","contexte","batch","seed","tranche","attention_config","contexte_direct")
                     controle=sortie.lire(f,f.stat().st_mtime_ns)
-                    reprises[f.parent.name]=dict(sft=bool(m.get("sft_masque")),branche=m.get("branche"),fusion=m.get("fusion"),croissance=m.get("croissance"),efficacite=m.get("efficacite"),gradient=m.get("gradient"),collectif=m.get("collectif"),corpus=m.get("corpus"),controleur=controle["bilan"] if controle else None,progression=m.get("progression"),step=m["step"],params=m["params"],pic=m.get("pic_gpu"),tokens=m.get("tokens"),stockage=m.get("stockage"),
+                    reprises[f.parent.name]=dict(recette=recette_int4(m,f.parent),modifie=f.stat().st_mtime,sft=bool(m.get("sft_masque")),branche=m.get("branche"),fusion=m.get("fusion"),croissance=m.get("croissance"),efficacite=m.get("efficacite"),gradient=m.get("gradient"),collectif=m.get("collectif"),corpus=m.get("corpus"),controleur=controle["bilan"] if controle else None,progression=m.get("progression"),step=m["step"],params=m["params"],pic=m.get("pic_gpu"),tokens=m.get("tokens"),stockage=m.get("stockage"),
                         config={k:arch[k] for k in (*cles,*CHAMPS_LARGEURS,*CHAMPS_REPARTITION) if k in arch}, source=arch.get("source"))
                 except (KeyError,ValueError,OSError):continue
             rep[volume]=dict(chemin=str(root),libre=shutil.disk_usage(root if root.exists() else root.parent).free,reprises=reprises)
         return rep
 
+    @app.post("/api/continuer")
+    def continuer(demande: RepriseDirecte):
+        etat=controleur.etat()
+        if etat and etat.get("code") is None:
+            raise HTTPException(409,"Un entraînement est déjà en cours.")
+        for volume,v in espaces_pages().items():
+            for nom,m in v["reprises"].items():
+                if (Path(v["chemin"])/nom).as_posix()==Path(demande.modele).as_posix():
+                    cible=dict(m,int4=True,volume=volume,nom=nom,pas=m["step"])
+                    return lancer_verifie(plan_continuation(cible,demande),demande)
+        cible=next((m for m in modeles() if m["id"]==demande.modele),None)
+        if not cible:raise HTTPException(404,"Checkpoint introuvable.")
+        return lancer_verifie(plan_continuation(cible,demande),demande)
+
     @app.post("/api/run")
     def lancement(c: Entrainement):
+        return lancer_verifie(c)
+
+    def lancer_verifie(c,continuation=None):
         local_requis = (c.workers.strip() or c.offload or c.vision or c.geler_llm or c.etage_actif != -1
                         or c.cycle_etages or c.cycle_sft_passages is not None or c.construction_int4
                         or c.parcours_int4 or c.mode in ("greffe", "ajouter_etage"))
@@ -1010,6 +1075,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     not (reprise/"hierarchie.json").is_file() or (reprise/"hierarchie.json").is_symlink()):
                     raise ValueError("Checkpoint paginé introuvable.")
                 manifeste=json.loads((reprise/"hierarchie.json").read_text())
+                if continuation and manifeste["step"]!=continuation.pas:
+                    raise HTTPException(409,"La sauvegarde a changé.")
                 arch=manifeste["architecture"]
                 mode = "avec" if arch.get("contexte_direct", True) else "sans"
                 if c.parcours_int4 or croissance or c.atelier_corpus:
@@ -1036,6 +1103,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 raise ValueError("Mode d’entraînement inconnu.")
             base, mode = modele_perm(c.base)
             ckpt = metadata(base, mode)
+            if continuation and ckpt.get("step")!=continuation.pas:
+                raise HTTPException(409,"La sauvegarde a changé.")
             if not greffe:
                 etages = ckpt.get("etages", 2)
         if greffe:
@@ -1127,8 +1196,13 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         if c.device.startswith("cuda") and not torch.cuda.is_available():
             raise ValueError("CUDA indisponible sur le maître.")
 
+        if continuation and c.device.startswith("cuda:") and int(c.device.split(":")[1])>=torch.cuda.device_count():
+            raise ValueError("GPU absent. Choisis un périphérique dans la reprise avec modifications.")
+
         def commande():
-            if pagine:
+            if pagine and continuation:
+                dossier=reprise
+            elif pagine:
                 dossier=reprise if c.reprise_pages and not (c.parcours_int4 or croissance or c.atelier_corpus) else destination / f"{time.strftime('%Y-%m-%d_%H-%M-%S')} · INT4 · {uuid4().hex[:5]}"
                 if not c.reprise_pages or c.parcours_int4 or croissance or c.atelier_corpus:dossier.mkdir(parents=True)
             elif c.mode == "resume" and (c.etage_actif >= 0 or c.cycle_etages or c.cycle_sft_passages is not None):
@@ -1144,7 +1218,11 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 options.update(placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
                 if croissance:
                     options["construction_int4"]=croissance.model_dump_json()
-                if c.parcours_int4:
+                if c.reprise_pages and manifeste.get("sft_masque"):
+                    cmd.append("--sft")
+                if continuation:
+                    cmd.append("--reprendre-pages")
+                elif c.parcours_int4:
                     options.update(base_longue=reprise,parcours_int4=c.parcours_int4.model_dump_json())
                 elif (croissance or c.atelier_corpus) and c.reprise_pages:options["base_construction"]=reprise
                 elif c.reprise_pages:cmd.append("--reprendre-pages")
@@ -1233,7 +1311,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
 
     @app.get("/api/contexte")
     def contexte():
-        return {"fabrique_placement":True,"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
+        return {"continuation":True,"fabrique_placement":True,"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
                 "racine_modeles": str(racine.resolve()) if distant else None}
 
     @app.get("/api/checkpoint/eclat")

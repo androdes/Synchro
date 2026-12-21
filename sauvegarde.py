@@ -422,6 +422,7 @@ def recette_run(args, objectif):
     hf = getattr(args, "hf_dataset", None) or ""
     train = chemin("train_file") if not hf else ""
     return dict(
+        efficacite=getattr(args,"efficacite",None),
         batch=args.batch_size, lr=args.lr, lr_auto=bool(getattr(args, "lr_auto", False)),
         pas=getattr(args, "budget_cycle", args.steps), objectif=objectif, report=args.report, refresh=args.refresh,
         device=args.device, workers=", ".join(getattr(args, "worker", [])),

@@ -79,6 +79,12 @@ En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement
 
 À la reprise, le Studio conserve le dossier choisi explicitement dans la Fabrique ou saisi dans les données. Dans cet onglet, la sélection remplace les formulaires de sources par un récapitulatif jusqu’au clic sur « Changer de source ». Les sources Hugging Face et les mélanges par étage de la recette précédente sont alors écartés. Le contrôle final refuse une source divergente avant l’envoi à l’API.
 
+## Continuer une sauvegarde dans le Studio
+
+L’accueil propose la dernière sauvegarde et la télémétrie suit la source des courbes. La reprise directe relit le catalogue côté serveur, vérifie le pas durable et la cible, puis demande uniquement la différence. Les valeurs du formulaire courant sont ignorées. La reprise modifiable recharge les données du checkpoint à la place du dossier précédemment sélectionné. Les réglages de la machine restent modifiables.
+
+Le chemin standard recharge le checkpoint et son optimiseur avec `--resume`. Le moteur INT4 conserve la recette dans `hierarchie.json` et utilise `--reprendre-pages` dans le même dossier avec le curseur enregistré. Un étage déjà ajouté ne doit jamais être ajouté de nouveau. La consolidation est limitée aux pas restants. Un ancien manifeste peut utiliser un fichier local facultatif `.reprise-studio.json` si son architecture et sa source correspondent. Les cibles inconnues ou atteintes, parcours segmentés, cycles, expériences figées, branches, fusions et entraînements répartis exigent un examen manuel. La reprise suppose le même corpus et ne promet pas une exécution bit à bit identique.
+
 ## Fabrique et diffusion des corpus
 
 Le sélecteur de filtrage est indépendant de l’entraînement. Au démarrage, le Studio traduit le choix automatique en cible auxiliaire si un entraînement est actif, sinon il autorise deux GPU au maximum pour le classement et un pour la similarité. Une cible explicite limite les encodeurs à cette carte avec repli CPU, sans changer l’identité du corpus. Les règles restent sur CPU. Les périphériques réels figurent dans le suivi. Le démarrage ultérieur d’un entraînement ne déplace pas les encodeurs déjà chargés.

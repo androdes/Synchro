@@ -488,6 +488,8 @@ class Atelier:
             token["jury_continu"]=cpu(self.jury.etat())
         meta = dict(architecture=self.arch, generation=self.generation ^ 1, tokenizer=self.empreinte, collectif=self.c.get("collectif"),
                     curseur=self.curseur, tokens=getattr(self, "lus", 0), **self.stats)
+        if self.c.get("recette_run"):
+            meta["recette_run"]=self.c["recette_run"]
         meta["croissance"] = self.croissance
         if self.c.get("couture"):meta["couture_int4"]=True
         if self.c.get("branche"):
@@ -639,6 +641,17 @@ class Atelier:
             self.sauver_ram()
         self.stats["secondes"] = time.perf_counter() - t
         return self.stats
+
+
+def recette_pages(args, objectif, actif, joint):
+    from sauvegarde import recette_run
+    recette=recette_run(args,objectif)
+    for k in ("stockage","cache_mio","sauvegarde_minutes","anticiper","placement_global","efficacite"):
+        if hasattr(args,k):recette[k]=getattr(args,k)
+    # L’étage ajouté appartient déjà au modèle. Ne jamais le recréer.
+    if actif>=0:
+        recette["construction_int4"]=dict(actif=actif,joint=joint)
+    return recette
 
 
 def entrainer(args, arret):
@@ -795,6 +808,7 @@ def entrainer(args, arret):
             for i in ["token",*range(c["etages"])]:
                 a.strategie.identique(lire(a.chemin(i)),"checkpoint")
     objectif = a.pas + args.steps
+    c["recette_run"]=recette_pages(args,objectif,c["actif"],c["joint"])
     print(
         f"Experts paginés · {a.params:,} paramètres · Lion INT4 + AdamW · LR fixe {c['lr']} · {taille / 2**30:.2f} Gio par génération",
         flush=True,
