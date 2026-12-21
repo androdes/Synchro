@@ -164,7 +164,11 @@
     if(banc&&a.hors_ligne&&!a.archive){etat.textContent='Sélectionne un projet d’annotations.';return;}
     if(!a.court&&!banc)a.probabilites=false;
     if(besoin&&!a.modele.trim()){$('fab-connexion').open=true;etat.textContent='Choisis le modèle de référence du serveur juge externe.';e.modele.focus();return;}
-    a.gpu_aux=appareilAux();
+    if(!export_seul&&!contexteHote?.fabrique_placement&&(a.semantique||a.classifieur&&(a.mode==='intelligent'||banc))){
+      etat.textContent=trMateriel('Redémarre le Studio pour activer le choix du processeur de filtrage.','Restart Studio to enable the filtering device selector.');
+      return;
+    }
+    a.gpu_aux=contexteHote?.fabrique_placement?cibleFabrique():'cpu';
     if(!besoin)a.cle='';
     occupe(true);
     try{

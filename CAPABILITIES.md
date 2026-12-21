@@ -587,7 +587,7 @@ Hérite de Connexion
 - `marge: int = Field(12, ge=0, le=50)`
 - `erreur: int = Field(15, ge=1, le=100)`
 - `audit: int = Field(10, ge=0, le=100)`
-- `gpu_aux: str = Field('cpu', pattern='^(cpu|cuda:[0-9]{1,2})$')`
+- `gpu_aux: str = Field('cpu', pattern='^(auto|cpu|cuda:[0-9]{1,2})$')`
 - `classifieur: bool = False`
 - `semantique: bool = False`
 - `similarite: float = Field(0.96, ge=0.7, le=1)`
@@ -917,7 +917,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `collab-type-lot` · `etage_int4`, `fabrique_corpus`, `evaluation`
 - Menu `collab-etage` · voir Studio
 - Menu `collab-profil-audit` · `express`, `complet`
-- Menu `collab-gpu` · `cuda:0`, `cuda:1`, `cpu`
+- Menu `collab-gpu` · `cpu`
 - textarea · `hub-summary`, `collab-fabrique-plages`
 - button · `co-inviter`, `co-creer`, `hub-search`, `co-fermer`, `collab-creer`, `collab-copier`, `co-lier`, `collab-ajouter-lot`, `collab-integrer`, `co-fermer-invitation`, `collab-rejoindre`, `co-actualiser`, `data-filtre=tous`, `data-filtre=fabrique_corpus`, `data-filtre=etage_int4`, `data-filtre=evaluation`, `co-gerer`, `co-start`, `co-stop`, `co-add`, `collab-demarrer`, `collab-envoyer`
 
@@ -972,6 +972,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 ### fabrique
 
 - input · `lib-from`, `lib-rebuild`, `lib-limit`, `lib-all`, `lib-score`, `lib-target`, `lib-rights`, `lib-confirm`, `lib-name`, `lib-quota`, `nom`, `nombre`, `court`, `probabilites`, `apprentissage`, `amorcage`, `erreur`, `marge`, `audit`, `mutualiser`, `classifieur`, `semantique`, `similarite`, `hote`, `port`, `cle`, `autoriser_lan`, `modele`, `hors_ligne`, `taille_banc`, `comparer_court`, `seuil`, `validation`, `filtre`, `segment`, `plafond`
+- Menu `fab-device` · `auto`, `cpu`
 - Menu `lib-select` · voir Studio
 - Menu `lib-mode` · `physical`, `recipe`
 - Menu `lib-size` · `32`, `128`, `256`, `512`
@@ -1123,7 +1124,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[modeling_syncro.py](modeling_syncro.py)** Chargeur et génération autonomes pour les exports Syncro.
   - `construire_modele`, `charger_modele`, `jetons_prompt`, `SortieAdaptative`, `iterer_jetons`, `generer`
 - **[moteurs_fabrique.py](moteurs_fabrique.py)** Tri local et apprentissage en ligne, sans exécuter le contenu du corpus.
-  - `identifiant`, `domaine`, `local`, `express`, `vecteur`, `Eleve`, `Encodeur`, `Moteurs`, `archives`, `amorcer`
+  - `identifiant`, `domaine`, `local`, `express`, `vecteur`, `Eleve`, `cibles_encodeur`, `Encodeur`, `Moteurs`, `archives`, `amorcer`
 - **[ollama_local/adapter_llama.py](ollama_local/adapter_llama.py)** Enregistre le graphe Syncro dans la révision llama.cpp utilisée par Ollama.
   - `ajouter`, `adapter`
 - **[ollama_local/adapter_source.py](ollama_local/adapter_source.py)** Applique l’adaptateur à la version Ollama épinglée, avant compilation.

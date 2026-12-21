@@ -14,6 +14,12 @@ const explicationsDecisions = {
   base:[
     ['Même modèle, autre pas|Les poids peuvent différer|Comparer les résultats de validation','Autre modèle|Les couches et le vocabulaire peuvent changer|Vérifier le nom et le nombre d’étages','Deux cahiers de même épaisseur peuvent contenir des leçons différentes. Regarde aussi la dernière page remplie.'],
     ['Same model, different step|Weights may differ|Compare validation results','Different model|Layers and vocabulary may change|Check its name and stage count','Two equally thick notebooks can contain different lessons. Check the last completed page too.']],
+  cpuSeul:[
+    ['Entraînement|Les poids occupent la RAM|Réduis le batch si elle manque','Tests|Partagent le processeur|Décale les tests longs','Un seul bureau pour écrire et relire. Termine une tâche avant d’étaler la suivante.'],
+    ['Training|Weights use system RAM|Reduce batch size if space is tight','Checks|Share the CPU|Schedule long checks separately','One desk for writing and reviewing. Finish one task before spreading out the next.']],
+  mono:[
+    ['GPU|Entraîne le modèle par défaut|Le batch occupe sa VRAM','CPU|Relit les sauvegardes pour les tests|Utilise la RAM du système','Le GPU écrit au tableau. Le CPU relit une copie sur papier sans occuper le tableau.'],
+    ['GPU|Trains by default|The batch uses VRAM','CPU|Checks saved checkpoints|Uses system RAM','The GPU writes on the board. The CPU reviews a paper copy without taking up board space.']],
   machine:[
     ['Carte principale|Calcule les mises à jour|Doit pouvoir loger le travail en cours','Carte auxiliaire|Prend en charge des tests compatibles|Sa mémoire reste séparée','Deux bureaux permettent de travailler en parallèle. Un grand plan doit encore tenir sur le bureau où tu le déplies.'],
     ['Main GPU|Computes updates|Needs space for active work','Auxiliary GPU|Handles supported checks|Its memory stays separate','Two desks allow parallel work. A large map still has to fit on the desk where you unfold it.']],
@@ -148,11 +154,12 @@ const explicationsDecisions = {
     ['Back|Revise your choices|Check the new estimates','Start|Begins work after checks|Uses selected hardware and budget','Before running a printing press, check the manuscript, settings and copy count.']]
 };
 
-function comparerDecision(page,id,c){
+function comparerDecision(page,id,c,avis){
   const en=document.documentElement.lang==='en',t=(fr,anglais)=>en?anglais:fr;
   const nombre=x=>Number(x).toLocaleString(en?'en-US':'fr-FR',{maximumFractionDigits:2});
   const o=c.atelier_corpus,mode=form.elements.mode.value;
   let cle=id;
+  if(id==='machine'&&avis?.cartes?.length<2)cle=avis.cartes.length?'mono':'cpuSeul';
   if(id==='base'&&mode==='nouveau')cle='profil';
   if(id==='architecture'&&c.experts)cle='experts';
   if(page===3&&id==='memoire')cle='economie';
@@ -212,7 +219,7 @@ function comparerDecision(page,id,c){
   }
   const marque=t('Choix actuel','Current choice');
   const cellule=(val,actif)=>esc(val)+(actif?'<small>✓ '+marque+'</small>':'');
-  return '<div class="decision-guide"><div class="table-decision"><table><thead><tr>'+
+  return (avis?conseilAtelier(page,id,c,avis,en):'')+'<div class="decision-guide"><div class="table-decision"><table><thead><tr>'+
     titres.map((v,i)=>'<th scope="col" class="'+(colonne===i?'actuel':'')+'">'+cellule(v,colonne===i)+'</th>').join('')+
     '</tr></thead><tbody>'+lignes.map((r,j)=>'<tr class="'+(ligne===j?'actuel':'')+'"><th scope="row">'+cellule(r[0],ligne===j)+'</th>'+
     r.slice(1).map((v,i)=>'<td class="'+(colonne===i+1?'actuel':'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('')+

@@ -56,7 +56,7 @@ class Projet(Connexion):
     marge: int = Field(12,ge=0,le=50)
     erreur: int = Field(15,ge=1,le=100)
     audit: int = Field(10,ge=0,le=100)
-    gpu_aux: str = Field("cpu",pattern=r"^(cpu|cuda:[0-9]{1,2})$")
+    gpu_aux: str = Field("cpu",pattern=r"^(auto|cpu|cuda:[0-9]{1,2})$")
     classifieur: bool = False
     semantique: bool = False
     similarite: float = Field(.96,ge=.7,le=1)

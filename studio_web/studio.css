@@ -383,3 +383,8 @@ button:enabled:hover,.button:hover { border-color:var(--mint) }
 .decision-image b {display:block;color:var(--mint);margin-bottom:3px}
 .decision-exemple {color:#bcd3ec;margin:10px 0}
 @media(max-width:600px){.decision-guide :is(th,td){padding:7px 5px;font-size:.8rem}}
+.avis-atelier {margin:16px 0;padding:14px 16px;border:1px solid #33766f;border-radius:12px;background:#112d30;color:#e3f6f3;line-height:1.55;overflow-wrap:anywhere}
+.avis-atelier b {color:var(--mint)}
+#train .avis-atelier p {margin:4px 0 7px}
+.avis-atelier small {display:block;color:#aac7ce;font-size:.81rem}
+.mode-simple #donnees-verification, .mode-simple #run-kernels {display:none!important}

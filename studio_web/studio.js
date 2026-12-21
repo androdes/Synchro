@@ -731,10 +731,15 @@ function jauges(c,m,gpu,disque,besoin){
   $('cadence-disque').hidden=c.stockage!=='disque';
   const pic=pagine&&espacesPages[c.volume_pages]?.reprises[c.reprise_pages]?.pic;
   const cible=cibleAux(c.device),aux=telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===cible);
-  texteSiChange($('gpu-role'),(contexteHote?.gpu_aux?'':'Redémarre le Studio pour activer le calcul auxiliaire. ')+'Entraînement · '+c.device+'  /  Assistance · '+(aux?aux.nom:'CPU')+(choixAux()===c.device&&c.device!=='cpu'?' · choisis une carte distincte':''));
-  texteSiChange($('aux-plan'),aux?'Calcul auxiliaire · '+aux.nom+' · '+gio(aux.libre)+' libres, hors budget d’entraînement':'Calcul auxiliaire · CPU');
+  const cartes=telemetrie?.ressources?.gpu;
+  if(cartes){
+    const t=trMateriel;
+    texteSiChange($('gpu-role'),descriptionMachine(c.device,cartes,aux,t));
+    texteSiChange($('aux-plan'),(gpu?gpu.nom:'CPU')+t(' · tests sur ',' · checks on ')+(aux?aux.nom+' · '+tailleLibre(aux):'CPU')+
+      (c.workers?.length?t(' · Les machines distantes ont leur propre mémoire.',' · Remote workers use separate memory.'):''));
+  }
   htmlSiChange($('jauges'),(gpu?ligne(pagine?'VRAM · budget à 90 %':'VRAM',m.vram,gpu.libre*(pagine ? .90 : 1)):'')+
-    ligne(pagine?'RAM estimée':'RAM · relais et poids déchargés',m.relaisRam+m.residentCpu,ram)+ligne('Disque',besoin,disque)+
+    ligne(c.device==='cpu'?'RAM · CPU':pagine?'RAM estimée':'RAM · relais et poids déchargés',ramProjet(c,m),ram)+ligne('Disque',besoin,disque)+
     '<p class="hint">Prévision / espace libre · hors corpus et système.'+(pic?' Pic GPU mesuré au checkpoint sélectionné · '+gio(pic):'')+'</p>');
   $('reglages-pages').hidden=$('kernel-pages').hidden=$('faisabilite-pages').hidden=!pagine;
   for(const k of ['experts','pages'])document.querySelector('[data-kernel="'+k+'"]').disabled=pagine;
@@ -1602,6 +1607,58 @@ $('type-reseau').onchange=()=>{
   e.value=$('type-reseau').value==='dense'?0:Math.max(+(e.dataset.dernier||8),+form.elements.top_k.value);
   e.dispatchEvent(new Event('input',{bubbles:true}));
 };
+function trMateriel(fr,en){return document.documentElement.lang==='en'?en:fr;}
+function tailleLibre(g){
+  return (g.libre/2**30).toLocaleString(document.documentElement.lang,{maximumFractionDigits:2})+trMateriel(' Gio libres',' GiB free');
+}
+function ramProjet(c,m){
+  // Sur CPU, compter aussi le travail normalement placé sur GPU. Estimation prudente.
+  return m.residentCpu+m.relaisRam+(c.device==='cpu'?m.vram:0);
+}
+function descriptionMachine(device,cartes,aux,t){
+  if(!cartes)return t('Détection en cours…','Detecting hardware…');
+  if(!cartes.length)return t('Aucun GPU CUDA détecté. Le processeur entraîne le modèle et lance les tests dans la même RAM.','No CUDA GPU detected. Training and checks share CPU and system memory.');
+  const principale=cartes.find(g=>'cuda:'+g.index===device);
+  const cible=principale?.nom||'CPU';
+  return t('Entraînement sur ','Training on ')+cible+t(' · tests compatibles sur ',' · supported checks on ')+(aux?.nom||'CPU')+'. '+
+    (cartes.length===1?t('Une seule carte. Les tests sur CPU laissent sa mémoire disponible pour le modèle.','One GPU. CPU checks leave its memory available for the model.'):
+    t('Chaque carte a sa propre mémoire. Les capacités ne s’additionnent pas.','Each GPU has its own memory. Capacities do not add up.'));
+}
+function cibleFabrique(){
+  const choix=$('fab-device').value;
+  if(choix!=='auto')return choix;
+  if(telemetrie?.run?.actif)return cibleAux(principale(),'auto');
+  return telemetrie?.ressources?.gpu?.length?'auto':'cpu';
+}
+function afficherMateriel(liste){
+  const t=trMateriel,solo=liste.length<2,cpu=!liste.length,run=telemetrie?.run;
+  for(const id of ['devices','auto-materiel','chat-device','jury-appareil','gpu-aux'])
+    $(id).closest('label').hidden=id==='gpu-aux'?solo:cpu;
+  $('aide-aux').hidden=solo;
+  const host=contexteHote?.distant?t('Serveur du Studio','Studio server'):t('Station locale','Local workstation');
+  texteSiChange($('host-info'),host+' · '+(cpu?t('CPU uniquement · la mémoire de travail est la RAM.','CPU only · system RAM is the working memory.'):
+    liste.map(g=>g.nom+' ('+tailleLibre(g)+')').join(' · ')));
+  const action=run?.actif?t('Entraînement en cours sur ','Training on ')+principale()+t(' · évaluations périodiques sur ',' · periodic checks on ')+(run.auxiliaire||'cpu'):
+    t('Aucun entraînement en cours.','No training in progress.');
+  texteSiChange($('run-hardware'),host+' · '+action);
+  const fab=cibleFabrique(),sel=$('fab-device'),f=$('fab-form').elements;
+  sel.closest('label').hidden=cpu;
+  texteSiChange($('fab-device-title'),t('Filtrage local · prochain démarrage ou reprise','Local filtering · next start or resume'));
+  texteSiChange(sel.options[0],t('Automatique','Automatic'));
+  const nom=liste.find(g=>'cuda:'+g.index===fab)?.nom||fab;
+  const actif=f.semantique.checked||(f.mode.value==='intelligent'&&f.classifieur.checked);
+  const conseil=fab===principale()&&run?.actif&&fab!=='cpu'?
+    t('Attention, ce GPU entraîne déjà le modèle. Le partage peut épuiser sa mémoire.','This GPU is already training. Sharing it may exhaust its memory.'):
+    fab==='auto'?t('Au repos, le classement peut utiliser jusqu’à deux GPU. Choisis une seule carte pour laisser les autres libres.','While idle, scoring can use up to two GPUs. Pick one to leave the others free.'):
+    t('Cible des encodeurs locaux · ','Local encoder target · ')+nom+(fab==='cpu'?'.':t('. Si la mémoire manque, seul le CPU prend le relais.','. If memory runs low, only the CPU takes over.'));
+  texteSiChange($('fab-gpu'),(!contexteHote?.fabrique_placement?t('Redémarre le Studio après ton entraînement pour activer ce choix. ','Restart Studio after training to enable this choice. '):'')+conseil+' '+(!actif?t('Aucun encodeur actif. Active le classificateur en mode Intelligent ou la similarité pour utiliser ce réglage. ','No encoder enabled. Enable the classifier in Intelligent mode or similarity to use this setting. '):'')+
+    t('Le réseau télécharge les textes. Le CPU applique les règles. Ce choix ne déplace ni le juge externe ni une tâche en cours.','The network fetches texts. Rules run on CPU. This does not move the external judge or a running job.'));
+  texteSiChange($('chat-hardware'),t('Tests de compréhension · ','Comprehension checks · ')+appareilAux());
+  texteSiChange($('chat-explication'),cpu?t('Les poids et la mémoire du texte partagent la RAM. Raccourcis le texte si elle manque.','Weights and text share system RAM. Shorten the text if memory runs low.'):
+    t('En automatique, ','In automatic mode, ')+(solo?t('le GPU peut générer au repos. Pendant l’entraînement, le CPU prend le relais.','the GPU can generate while idle. During training the CPU takes over.'):
+    t('le Studio privilégie le GPU auxiliaire et évite la carte qui entraîne le modèle.','Studio prefers the auxiliary GPU and avoids the training GPU.'))+
+    t(' Si la mémoire disponible ne suffit pas, la génération passe sur CPU.',' If memory is insufficient, generation falls back to CPU.'));
+}
 function choixAux(){return $('gpu-aux').value||'auto';}
 function cibleAux(principal,choix=choixAux()){
   const cartes=telemetrie?.ressources?.gpu||[];
@@ -1609,7 +1666,10 @@ function cibleAux(principal,choix=choixAux()){
     (choix==='auto'||choix==='cuda:'+g.index)).sort((a,b)=>b.libre-a.libre)[0];
   return g?'cuda:'+g.index:'cpu';
 }
-function principale(){return telemetrie?.run?.actif?(telemetrie.run.device||'cuda:0'):$('devices').value;}
+function principale(){
+  const cible=telemetrie?.run?.actif&&telemetrie.run.device||$('devices').value;
+  return cible==='cuda'?'cuda:0':cible;
+}
 function appareilAux(){return cibleAux(principale());}
 function cartesAux(liste){
   const sel=$('gpu-aux'),sig=JSON.stringify(liste.map(g=>[g.index,g.nom]));
@@ -1619,22 +1679,36 @@ function cartesAux(liste){
     const avant=localStorage.getItem('synchro-gpu-aux');
     if([...sel.options].some(o=>o.value===avant))sel.value=avant;
   }
-  for(const o of sel.options)o.disabled=o.value===principale()&&o.value!=='cpu';
-  const cible=appareilAux(),run=telemetrie?.run;
-  const charge=g=>g.utilisation==null?'': ' · calcul '+n(g.utilisation)+' %';
-  const role=g=>'cuda:'+g.index===principale()?'Entraînement':'cuda:'+g.index===cible?'Auxiliaire':'Disponible';
-  htmlSiChange($('gpu-suivi'),liste.map(g=>'<div class="panel"><b>GPU '+g.index+' · '+esc(g.nom)+'</b><p>'+role(g)+charge(g)+'</p><div class="meter"><div style="width:'+100*(1-g.libre/g.total)+'%"></div></div><small>'+gio(g.total-g.libre)+' occupés sur '+gio(g.total)+' · '+gio(g.libre)+' libres</small></div>').join('')+(run?.actif?'<p>Mesures périodiques si activées · '+esc(run.auxiliaire||'cpu')+'</p>':''));
-  texteSiChange($('fab-gpu'),'Encodeurs locaux · '+cible+' demandé');
+  for(const o of sel.options)o.disabled=o.value===$('devices').value&&o.value!=='cpu';
+  if(liste.length<2||sel.selectedOptions[0]?.disabled)sel.value='auto';
+  for(const id of ['collab-gpu','jury-appareil','fab-device']){
+    const el=$(id);
+    if(el.dataset.sig===sig)continue;
+    const avant=el.dataset.sig?el.value:id==='fab-device'?localStorage.getItem('synchro-fab-device'):null;
+    el.dataset.sig=sig;
+    el.length=id==='collab-gpu'?1:2;
+    for(const g of liste)el.add(new Option('GPU '+g.index+' · '+g.nom,'cuda:'+g.index));
+    el.value=[...el.options].some(o=>o.value===avant)?avant:id==='collab-gpu'?appareilAuto(liste):id==='fab-device'&&avant?.startsWith('cuda:')?'cpu':'auto';
+  }
+  const run=telemetrie?.run,t=trMateriel;
+  const role=g=>!run?.actif?'':'cuda:'+g.index===principale()?t('Entraînement · ','Training · '):'cuda:'+g.index===run.auxiliaire?t('Assistance · ','Assistance · '):'';
+  htmlSiChange($('gpu-suivi'),liste.map(g=>'<div class="panel"><b>GPU '+g.index+' · '+esc(g.nom)+'</b><p>'+role(g)+tailleLibre(g)+(g.utilisation==null?'':t(' · calcul ',' · load ')+n(g.utilisation)+' %')+'</p><div class="meter"><div style="width:'+100*(1-g.libre/g.total)+'%"></div></div></div>').join(''));
+  afficherMateriel(liste);
 }
+$('fab-device').onchange=()=>{
+  localStorage.setItem('synchro-fab-device',$('fab-device').value);
+  afficherMateriel(telemetrie.ressources.gpu);
+};
+$('fab-form').addEventListener('change',()=>{if(telemetrie?.ressources)afficherMateriel(telemetrie.ressources.gpu);});
 $('gpu-aux').onchange=()=>{localStorage.setItem('synchro-gpu-aux',choixAux());estimer();planChat();};
 function appareilAuto(liste){
   const gpu=[...liste].sort((a,b)=>b.total-a.total||b.libre-a.libre)[0];
   return gpu?'cuda:'+gpu.index:'cpu';
 }
-$('devices').addEventListener('change',()=>{$('auto-materiel').checked=false;});
+$('devices').addEventListener('change',()=>{$('auto-materiel').checked=false;cartesAux(telemetrie?.ressources?.gpu||[]);});
 $('auto-materiel').onchange=()=>{
   if($('auto-materiel').checked)$('devices').value=appareilAuto(telemetrie?.ressources?.gpu||[]);
-  estimer();
+  cartesAux(telemetrie?.ressources?.gpu||[]);estimer();
 };
 function estimer(){
   const c=config(), b=catalog.find(r=>r.id===c.base), d=c.width;
@@ -1862,7 +1936,7 @@ function estimer(){
       }
     }
   }
-  const stats=[['Paramètres totaux',n(params)],...estimationMoE,...efficacite.lignes(c),['Actifs / token texte',n(actifs)],['VRAM estimée',c.device==='cpu'?'CPU':gio(vram),detailVram],
+  const stats=[['Paramètres totaux',n(params)],...estimationMoE,...efficacite.lignes(c),['Actifs / token texte',n(actifs)],c.device==='cpu'?['RAM · CPU',gio(ramProjet(c,memoire))]:['VRAM estimée',gio(vram),detailVram],
     ...(placement?[['Global résident · pic estimé',gio(placement.resident)],['Global paginé · pic estimé',gio(placement.pagine)],['Placement prévu',rejoue?'Paginé':'Résident']]:[]),
     ...(c.stockage==='ram'?[['RAM de travail',gio(memoire.residentCpu+relaisRam)],['RAM avec copie de sécurité',gio(memoire.residentCpu+relaisRam+fichier),'La copie supplémentaire permet au calcul de continuer pendant l’écriture.']]:[]),
     ['Relais inter-étages · RAM système',gio(relaisRam),detailRelais],
@@ -1881,6 +1955,7 @@ function estimer(){
     return '<div><dt>'+esc(label)+'</dt><dd'+info+'>'+esc(valeur)+'</dd></div>';
   }).join(''));
   const ratio=gpu?vram/gpu.libre:0;
+  $('vram-meter').parentElement.hidden=$('vram-label').hidden=c.device==='cpu';
   $('vram-meter').style.width=(c.device==='cpu'?0:Math.min(100,ratio*100))+'%';
   $('vram-meter').classList.toggle('limite',ratio>.85);
   texteSiChange($('vram-label'),gpu?gpu.nom+' · '+gio(gpu.libre)+' libres / '+gio(gpu.total):'VRAM détectée indisponible pour ce périphérique.');
@@ -1923,7 +1998,7 @@ function estimer(){
     alertes.push('Marge faible sur le worker '+w.etage+' · '+gio(w.vram_libre)+' libres pour une estimation de '+gio(memoire.vramEtages[w.etage])+'.');
   const ramLibre=telemetrie?.ressources?.ram?.libre;
   if ($('gp-capacite-machine') && telemetrie?.ressources) {
-    const besoinRam = relaisRam + memoire.residentCpu;
+    const besoinRam = ramProjet(c,memoire);
     const carte = c.device === 'cpu' ? 'CPU' : (gpu?.nom || 'GPU non détecté');
     const manque = [];
     if (besoinDisque > (disque ?? Infinity) * (pagine ? .9 : 1)) manque.push('disque');
@@ -1931,7 +2006,7 @@ function estimer(){
     if (gpu && vram > gpu.libre * (pagine ? .9 : .85)) manque.push('VRAM');
     const calcul = c.device === 'cpu' ? 'CPU' : 'VRAM · ' + gio(vram) + ' estimés sur ' + gio(gpu?.libre) + ' libres';
     const carteReference=(telemetrie.ressources.gpu||[]).reduce((a,b)=>!a||b.libre>a.libre?b:a,null);
-    const repere=repereMachine(carteReference,ramLibre,telemetrie.ressources.disque?.libre);
+    const repere=carteReference?repereMachine(carteReference,ramLibre,telemetrie.ressources.disque?.libre):trMateriel('Sur CPU, commence avec un petit modèle et mesure le temps par pas.','On CPU, start with a small model and measure time per step.');
     texteSiChange($('gp-cap-taille'),repere);
     const bilan = 'Modèle de l’atelier · '+tailleModele({params})+' de paramètres · ' + carte + ' · disque ' + gio(besoinDisque) + ' estimés sur ' +
       gio(disque) + ' libres · RAM ' + gio(besoinRam) + ' estimés sur ' + gio(ramLibre) + ' libres · ' + calcul;
@@ -1943,7 +2018,7 @@ function estimer(){
   }
   if(c.stockage==='ram'&&ramLibre!=null&&memoire.residentCpu+relaisRam<=ramLibre*.82&&memoire.residentCpu+relaisRam+fichier+2**30>ramLibre)
     alertes.push('La copie supplémentaire risque de manquer de RAM. Le calcul pourra attendre la fin de la sauvegarde.');
-  if((!pagine&&c.device==='cpu'&&ramLibre<16*params)||((relaisRam+memoire.residentCpu)>0&&ramLibre!=null&&(relaisRam+memoire.residentCpu)>ramLibre*.8))
+  if(ramLibre!=null&&((!pagine&&c.device==='cpu'&&ramLibre<16*params)||ramProjet(c,memoire)>ramLibre*.8))
     alertes.push('Marge RAM faible. Réduis le batch ou la taille des paquets.');
   if(c.etage_actif>=0&&(distant||c.offload||projection||c.geler_llm))alertes.push('Le mode séquentiel nécessite un modèle texte local et les options Offload et Workers désactivées.');
   if(c.cycle_memes_lots&&(!c.hf_dataset||!c.streaming))
@@ -1985,13 +2060,20 @@ function estimer(){
   if(c.layers>128||profils.some(p=>p.couches<1||p.experts<0||p.experts>128||p.top_k<1||p.experts&&p.top_k>p.experts))
     alertes.push('Vérifie les couches et les experts de chaque étage ainsi que le Top-K de chaque étage.');
   assistantGuide?.actualiser(c,b,{params,actifs,vram,tokens,duree,alertes});
-  if(pagePlan===1)afficherConstructionUI(c,params);
+  const pointDepart=espacesPages[c.volume_pages]?.reprises[c.reprise_pages];
+  const suiviBase=pointDepart?.croissance;
+  const croissance=suiviBase?.series?.[intervalleCroissance(suiviBase.etages)]&&suiviBase.dernier?
+    {gains:avisCroissance(suiviBase).gains,patience:+$('croissance-patience').value,marge:+$('croissance-marge').value}:null;
+  const avis={cartes:telemetrie?.ressources?.gpu,mode:form.elements.mode.value,objectifs,gpu,memoire,croissance,ram:telemetrie?.ressources?.ram?.libre,
+    disque,besoinDisque,corpusSft,sft,recette:pointDepart?.source?.atelier_corpus,
+    aux:telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===cibleAux(c.device))?.nom};
+  if(pagePlan===1)afficherConstructionUI(c,params,avis);
   afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes});
-  if(pagePlan===2||pagePlan===3)afficherAtelier(pagePlan,c);
+  if(pagePlan===2||pagePlan===3)afficherAtelier(pagePlan,c,avis);
   if(pagePlan===0||pagePlan===4){
     const aide=$(pagePlan===0?'aide-intentions':'aide-lancement');
     aide.hidden=!modeleSimple();
-    if(!aide.hidden)htmlSiChange(aide,comparerDecision(pagePlan,pagePlan===0?'objectifs':'final',c));
+    if(!aide.hidden)htmlSiChange(aide,comparerDecision(pagePlan,pagePlan===0?'objectifs':'final',c,avis));
   }
   htmlSiChange($('warnings'),alertes.map(t=>'<li>'+esc(t)+'</li>').join(''));
 }
@@ -3077,13 +3159,15 @@ function afficherEmpreintes(modele,mesure){
   }
   bouton.hidden=!modele?.recette?.hf_dataset;
   const select=$('reference-donnees'), avant=select.value;
-  const autres=catalog.filter(m=>m.id!==modele?.id);
+  const actuel=mesure.empreintes||modele?.empreintes;
+  const rang=mesure.empreintes?mesure.step:modele?.pas;
+  const autres=catalog.filter(m=>m.id!==modele?.id&&actuel?.train&&rang>actuel.depart&&m.empreintes?.train&&m.pas===rang&&m.empreintes.depart===actuel.depart);
+  $('donnees-verification').hidden=!autres.length;
   htmlSiChange(select,'<option value="">Choisir un checkpoint</option>'+autres.map(m=>
     '<option value="'+esc(m.id)+'">'+esc(libelleModele(m,catalog)+' · pas '+n(m.pas))+'</option>').join(''));
   if(autres.some(m=>m.id===avant))select.value=avant;
   const ref=autres.find(m=>m.id===select.value);
-  const a=mesure.empreintes||modele?.empreintes, b=ref?.empreintes;
-  const pas=mesure.empreintes?mesure.step:modele?.pas;
+  const a=actuel,b=ref?.empreintes,pas=rang;
   const graine=a?.seed??modele?.recette?.seed;
   texteSiChange($('titre-empreintes'),'Comparer les données · graine '+(graine??'inconnue')+' · pas '+n(pas));
   const champ=(titre,hash)=>'<p><strong>'+titre+'</strong><br><code>'+esc(hash)+'</code></p>';
@@ -3134,7 +3218,7 @@ function afficherControleur(mesure){
     ' — '+n(b.apprentissage)+' tokens de calibration. Un écart positif indique une perte de qualité sur cet échantillon.');
 }
 function afficherKernels(k,anticipation,copie,lots){
-  $('run-kernels').hidden=!k;
+  $('run-kernels').hidden=!(k?.mesures?.length||Object.keys(k?.erreurs||{}).length);
   if(!k)return;
   const noms={lion4:'Lion INT4',routage:'Routage',experts:'Experts',rope:'RoPE',entropie:'Entropie',pages:'Cache KV'};
   const ops=(k.operations||[]).map(o=>(noms[o]||o)+(k.appels?.[o]?' × '+n(k.appels[o]):''));
@@ -3188,13 +3272,14 @@ function afficherRun(){
     ...(t.etage_actif>=0?[['Étage actif','E'+t.etage_actif]]:[]),
     ...(Number.isFinite(t.lr_effectif)?[['LR appliqué',t.lr_effectif.toExponential(3)]]:[]),
     ['Débit',n(r?.vitesse)+' tok/s'],[t.etage_actif>=0?'Temps restant · étage':'Temps restant',temps(r?.actif?r.eta:null)],
-    ['Coût actif',r?.cout==null?'—':n(r.cout)+' $'],['VRAM libre · maître',gio(m?.gpu?.find(g=>'cuda:'+g.index===principale())?.libre)],[m?.ram?.conteneur?'RAM libre · conteneur':'RAM libre',m?.ram?.libre==null?'—':n(m.ram.libre/2**30)+' / '+gio(m.ram.total)],['Disque libre',gio(m?.disque.libre)]]));
+    ['Coût actif',r?.cout==null?'—':n(r.cout)+' $'],...(principale()==='cpu'?[]:[['VRAM libre · maître',gio(m?.gpu?.find(g=>'cuda:'+g.index===principale())?.libre)]]),[m?.ram?.conteneur?'RAM libre · conteneur':'RAM libre',m?.ram?.libre==null?'—':n(m.ram.libre/2**30)+' / '+gio(m.ram.total)],['Disque libre',gio(m?.disque.libre)]]));
   $('stop').disabled=$('pause').disabled=!r?.actif || r.statut==='Sauvegarde en cours';
   const cible=cibleCourbes(r).modele;
   $('resume').disabled=Boolean(r?.actif)||!cible;
   $('refine').disabled=$('resume').disabled||!!cible?.int4;
   $('refine').title=cible?.int4?limiteINT4:'';
   texteSiChange($('journal'),(r?.journal||[]).join('\n'));
+  $('worker-state').closest('section').hidden=!telemetrie?.workers?.length;
   htmlSiChange($('worker-state'),(telemetrie?.workers||[]).map(w=>'<div class="badge">'+esc('Étage '+(w.etage??'—')+' · '+w.statut+' · '+w.url+(w.pas!=null?' · pas '+n(w.pas):'')+(w.vram_libre!=null?' · '+gio(w.vram_libre)+' libres':''))+'</div>').join('')||'<span class="hint">Aucun worker renseigné.</span>');
 }
 let enCours=false, erreurTelemetrie=null;
@@ -3730,7 +3815,7 @@ function obstacleModele(c){
     return t('Clique sur Appliquer pour utiliser ce profil ou efface la sélection.','Apply this profile or clear the selection.');
   return '';
 }
-function questionsModele(c,mode,t){
+function questionsModele(c,mode,t,materiel=''){
   const ajout=mode==='ajouter_etage',neuf=mode==='nouveau',pages=c.stockage!=='standard';
   const questions=[];
   const ajouter=(id,titre,question='',conseil='')=>questions.push({id,titre,question,conseil});
@@ -3740,7 +3825,7 @@ function questionsModele(c,mode,t){
     neuf?t('Un profil remplit les réglages pour toi. Clique sur Appliquer pour le choisir. Tu pourras ensuite modifier chaque partie.','A preset fills in the settings for you. Click Apply to use it. You can adjust each part next.'):
     t('Vérifie le nom et le numéro du dernier pas. La taille seule ne suffit pas pour reconnaître ta sauvegarde.','Check the name and the last step number. Size alone cannot identify your checkpoint.'));
   ajouter('machine',t('Matériel','Hardware'),t('Qui fait le travail ?','Which device does the work?'),
-    t('Laisse le choix automatique pour utiliser la carte la plus puissante disponible. Une seconde carte peut faire les tests. Sa mémoire ne s’ajoute pas à celle de la première. Laisse les workers vides sur un seul ordinateur.','Keep automatic selection to use the highest-capacity available GPU. A second card can run tests. It does not add memory to the first. Leave workers empty on a single computer.'));
+    materiel+t(' Laisse les workers vides si tu travailles sur cette machine seule.',' Leave workers blank when using only this machine.'));
   ajouter('architecture',ajout?t('Nouvel étage','New stage'):t('Architecture','Architecture'),
     ajout?t('Que va apprendre E','What will E')+(c.etages-1)+t(' ?',' learn?'):t('Comment le modèle est-il construit ?','How is the model built?'),
     (ajout?t('Le nouvel étage relit le travail du précédent. Pour commencer, garde les dimensions proposées. ','The new stage builds on the previous one. Start with the suggested dimensions. '):
@@ -3765,12 +3850,12 @@ function questionsModele(c,mode,t){
     t('Vérifie la base et les étages qui apprendront. Clique sur une étape précédente pour la corriger. Valider ouvre le choix des données.','Check the base and the stages that will train. Select an earlier step to make changes. Confirm to choose the data.'));
   return questions;
 }
-function presenterQuestion(q,simple,c){
+function presenterQuestion(q,simple,c,avis){
   const id=q.id,bloc=$('modele-direct');
   bloc.dataset.question=simple?id:'';
   const intro=$('construction-question');
   $('aide-choix-modele').hidden=!simple;
-  if(simple)htmlSiChange($('aide-choix-modele'),comparerDecision(1,id,c));
+  if(simple)htmlSiChange($('aide-choix-modele'),comparerDecision(1,id,c,avis));
   intro.hidden=!simple||!q.question;
   htmlSiChange(intro,'<h3>'+esc(q.question)+'</h3><p>'+esc(q.conseil)+'</p>');
   const voir=(el,...ids)=>el.classList.toggle('hors-question',simple&&!ids.includes(id));
@@ -3818,7 +3903,7 @@ function restaurerFilm(){
     $('place-film').after(film);
   }
 }
-function afficherConstructionUI(c,params){
+function afficherConstructionUI(c,params,avis){
   const simple=modeleSimple(),mode=form.elements.mode.value,t=langageModele;
   const ui=constructionUI,strategies=strategiesModele(),neuf=mode==='nouveau';
   if(ui.choix!==mode){ui.choix=mode;ui.page=0;ui.validation='';}
@@ -3834,7 +3919,7 @@ function afficherConstructionUI(c,params){
   }
   const manque=obstacleModele(c);
   if(ui.page>=2&&manque)ui.page=1;
-  const questions=questionsModele(c,mode,t);
+  const questions=questionsModele(c,mode,t,descriptionMachine(c.device,avis.cartes,avis.aux?{nom:avis.aux}:null,t));
   ui.page=Math.min(ui.page,questions.length-1);
   const p=ui.page;
   const cleVue=mode+':'+simple;
@@ -3851,7 +3936,7 @@ function afficherConstructionUI(c,params){
   $('construction-base').hidden=simple&&neuf;
   $('construction-profils').hidden=simple&&(['greffe','ajouter_etage'].includes(mode)||!neuf&&!Array.from(choixPreset.options).some(opt=>opt.value&&!opt.hidden)&&!$('preset-recherche').value&&!Object.values(presets).some(p=>p.mode===mode));
   $('construction-resultat').hidden=simple&&p<2;
-  presenterQuestion(questions[p],simple,c);
+  presenterQuestion(questions[p],simple,c,avis);
   if(!simple)return;
   const noms=questions.map(q=>q.titre);
   htmlSiChange($('construction-nav'),noms.map((x,i)=>'<button type="button" class="subtle" data-construction="'+i+'" '+(i>p?'disabled':'')+' aria-current="'+(i===p?'step':'false')+'">'+(i+1)+' · '+x+'</button>').join(''));
@@ -3913,7 +3998,7 @@ new MutationObserver(()=>{
   if([1,2,3].includes(pagePlan))allerEtape(pagePlan,false);
   else estimer();
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
-new MutationObserver(()=>{estimer();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+new MutationObserver(()=>{if(telemetrie?.ressources)cartesAux(telemetrie.ressources.gpu);estimer();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
 // Les mêmes contrôles et les mêmes valeurs servent aux deux modes du Studio.
 const parcoursAtelier = {
   2:{id:'',options:new Set()},3:{id:'',options:new Set()}
@@ -4019,7 +4104,7 @@ function questionsAtelier(page,c,t){
     ['jury',t('Comparer les prédictions','Compare predictions'),t('Un arbitre apprend à combiner les avis des étages. Compare le résultat avec la sortie finale seule.','An arbiter learns to combine stage predictions. Compare it with the final stage alone.'),$('conseil-etages')],
     ['vitesse',t('Choisir le moteur','Choose the engine'),t('Teste un seul changement à la fois et compare le débit sur le même lot.','Try one change at a time and compare throughput on the same batch.'),f.moteur.closest('details')],
     ['gpu',t('Accélérer le GPU','Speed up GPU computation'),t('Les kernels spécialisés dépendent du matériel. Mesure leur effet avant de les généraliser.','Specialized kernels depend on hardware. Measure their effect before wider use.'),$('kernel-mode').closest('details')]
-  ].filter(x=>x[3]&&!x[3].hidden&&!x[3].parentElement.closest('[hidden]:not([data-etape])'));
+  ].filter(x=>(x[0]!=='gpu'||c.device!=='cpu')&&x[3]&&!x[3].hidden&&!x[3].parentElement.closest('[hidden]:not([data-etape])'));
   liste.at(-1).options=options.map(([id,titre])=>[id,titre]);
   for(const [id,titre,texte,zone] of options)if(choix.has(id))ajouter(id,titre,titre,texte,zone);
   ajouter('cout',t('Bilan','Review'),t('Le budget te convient-il ?','Does the budget fit?'),
@@ -4042,7 +4127,7 @@ function erreurAtelier(page,q,c,t){
   }
   return '';
 }
-function afficherAtelier(page,c){
+function afficherAtelier(page,c,avis){
   const root=document.querySelector('#formation [data-etape="'+page+'"]'),ui=parcoursAtelier[page];
   const intro=$('questions-'+page),t=langageModele;
   let comparaison=$('aide-choix-'+page);
@@ -4076,7 +4161,7 @@ function afficherAtelier(page,c){
   for(const d of root.querySelectorAll('details')){
     if(!d.open&&!d.closest('.question-masquee,[hidden]')){d.dataset.ouvertGuide='';d.open=true;}
   }
-  htmlSiChange(comparaison,comparerDecision(page,q.id,c));
+  htmlSiChange(comparaison,comparerDecision(page,q.id,c,avis));
   const compact=questions.length>7;
   const debut=compact?Math.max(0,Math.min(index-1,questions.length-3)):0;
   const boutons=questions.map((v,i)=>compact&&(i<debut||i>=debut+3)?'':'<button type="button" class="subtle" data-question="'+v.id+'" aria-current="'+(i===index?'step':'false')+'" '+(i>index?'disabled':'')+'>'+(i+1)+' · '+esc(v.titre)+'</button>').join('');
@@ -4243,7 +4328,7 @@ function afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase
   const lignes=items=>'<dl class="stats">'+items.map(([t,d])=>'<div><dt>'+esc(t)+'</dt><dd>'+esc(d)+'</dd></div>').join('')+'</dl>';
   const graphe=profils.map((p,i)=>'<span title="Étage '+i+' · '+p.couches+' couches" style="flex:'+p.couches+'">'+(profils.length<=8?'E'+i:'')+'</span>').join('');
   htmlSiChange($('vue-plan'),'<p class="hint">'+esc(resume)+'</p><div class="schema-etages" aria-hidden="true">'+graphe+'</div><p class="hint">'+n(c.layers)+' couches · '+n(c.etages)+' étages · '+n(c.contexte)+' tokens de contexte</p>'+
-    lignes([['Paramètres',n(params/1e6)+' M'],['Actifs par token',n(actifs/1e6)+' M'],['Volume estimé',budget],['Mémoire GPU',c.device==='cpu'?'CPU':gio(vram)]])+
+    lignes([['Paramètres',n(params/1e6)+' M'],['Actifs par token',n(actifs/1e6)+' M'],['Volume estimé',budget],c.device==='cpu'?['Calcul','CPU']:['Mémoire GPU',gio(vram)]])+
     '<p class="hint">Les poids actifs indiquent le calcul par token. La réussite sur une tâche se mesure sur des exemples inédits.</p>');
   const supervision=!adaptation?'Le pré-entraînement apprend à prédire la suite du texte.':corpusSft?.exemples!=null?
     'Format conversationnel reconnu. La perte porte sur les réponses de l’assistant et la fin des échanges.':corpusSft?

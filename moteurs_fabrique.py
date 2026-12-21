@@ -104,6 +104,16 @@ class Eleve:
             self.apprendre(t,"commun",score,note,doc)
 
 
+def cibles_encodeur(torch,device,classification):
+    if device=="cpu" or not torch.cuda.is_available():
+        return []
+    cartes=[f"cuda:{i}" for i in range(torch.cuda.device_count())]
+    if device!="auto":
+        return [device] if device in cartes else []
+    cartes.sort(key=lambda d:torch.cuda.mem_get_info(d)[0],reverse=True)
+    return cartes[:2 if classification else 1]
+
+
 class Encodeur:
     def __init__(self,dossier,classification,device="cpu"):
         from transformers import AutoTokenizer,AutoModel,AutoModelForSequenceClassification
@@ -117,46 +127,33 @@ class Encodeur:
         self.compteur=0
         self.workers=[]
 
-        if classification and torch.cuda.is_available() and torch.cuda.device_count()>=2:
-            # Charger sur cuda:0 (RTX 3060 en float16) et cuda:1 (GTX 1650 en float32)
-            for dev, dtype in (("cuda:0", torch.float16), ("cuda:1", torch.float32)):
-                try:
-                    libre,_=torch.cuda.mem_get_info(dev)
-                    m=classe.from_pretrained(
-                        dossier,local_files_only=True,trust_remote_code=False,
-                        use_safetensors=True,torch_dtype=dtype
-                    ).eval()
-                    if m.get_memory_footprint()+384*2**20 < libre*.90:
-                        m.to(dev)
-                        self.workers.append((dev, m, threading.Lock()))
-                except torch.cuda.OutOfMemoryError:
-                    torch.cuda.empty_cache()
-
-        if not self.workers:
-            cible = "cuda:0" if torch.cuda.is_available() else device
-            dtype = torch.float16 if cible != "cpu" else torch.float32
-            m=classe.from_pretrained(
+        # Une cible explicite ne doit jamais déborder sur une autre carte.
+        def charger(dtype):
+            return classe.from_pretrained(
                 dossier,local_files_only=True,trust_remote_code=False,
                 use_safetensors=True,torch_dtype=dtype
             ).eval()
-            dev_actif="cpu"
-            if cible!="cpu" and torch.cuda.device_count()>torch.device(cible).index:
-                try:
-                    libre,_=torch.cuda.mem_get_info(cible)
-                    if m.get_memory_footprint()+512*2**20 < libre*.85:
-                        m.to(cible)
-                        dev_actif=cible
-                except torch.cuda.OutOfMemoryError:
-                    m.cpu()
-                    m.float()
-                    torch.cuda.empty_cache()
-            self.workers.append((dev_actif, m, threading.Lock()))
+
+        for dev in cibles_encodeur(torch,device,classification):
+            try:
+                libre,_=torch.cuda.mem_get_info(dev)
+                dtype=torch.float16 if torch.cuda.get_device_capability(dev)[0]>=8 else torch.float32
+                m=charger(dtype)
+                if m.get_memory_footprint()+512*2**20 < libre*.85:
+                    m.to(dev)
+                    self.workers.append((dev,m,threading.Lock()))
+                del m
+            except torch.cuda.OutOfMemoryError:
+                m=None
+                torch.cuda.empty_cache()
+        if not self.workers:
+            self.workers.append(("cpu",charger(torch.float32),threading.Lock()))
 
         self.device = "+".join(d for d,_,_ in self.workers)
 
     def __call__(self,t):
         import torch
-        # Répartition pondérée : ~3 appels sur cuda:0 (RTX 3060) pour 1 appel sur cuda:1 (GTX 1650)
+        # Même partage 3:1 que les deux branches de lecture.
         if len(self.workers) == 2:
             with self.lock:
                 idx = 0 if (self.compteur % 4) != 3 else 1
@@ -191,9 +188,22 @@ class Encodeur:
             return [self(t) for t in textes]
         idx = gpu_idx if gpu_idx < len(self.workers) else 0
         dev, modele, verrou = self.workers[idx]
+        # Un document peut produire plusieurs extraits. Borner le lot réel
+        # même si la carte de 4 Gio travaille seule sur toutes les sources.
+        limite = 8 if dev=="cpu" or torch.cuda.get_device_properties(dev).total_memory<=5*2**30 else 32
+        if len(textes)>limite:
+            return [score for i in range(0,len(textes),limite)
+                    for score in self.noter_lot(textes[i:i+limite],idx)]
         with verrou, torch.inference_mode():
             batch = self.tok(textes, return_tensors="pt", padding=True, truncation=True, max_length=512)
-            sortie = modele(**{k: v.to(dev) for k, v in batch.items()})
+            try:
+                sortie = modele(**{k: v.to(dev) for k, v in batch.items()})
+            except torch.cuda.OutOfMemoryError:
+                if dev=="cpu":raise
+                modele.cpu().float()
+                self.workers[idx]=("cpu",modele,verrou)
+                self.device="+".join(d for d,_,_ in self.workers)
+                sortie=modele(**batch)
             logits = sortie.logits.float()
             if logits.size(-1) == 1:
                 return [float(y.clamp(0, 5)) * 20 for y in logits[:, 0]]

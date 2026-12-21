@@ -13,6 +13,21 @@ class Flux(list):
 
 
 class TestFabrique(unittest.TestCase):
+    def test_placement_encodeur(self):
+        from moteurs_fabrique import cibles_encodeur
+        from unittest.mock import Mock
+        torch=Mock()
+        torch.cuda.device_count.return_value=3
+        torch.cuda.mem_get_info.side_effect=lambda d:({"cuda:0":4,"cuda:1":12,"cuda:2":6}[d],16)
+        self.assertEqual(cibles_encodeur(torch,"cpu",True),[])
+        torch.cuda.is_available.assert_not_called()
+        self.assertEqual(cibles_encodeur(torch,"cuda:0",True),["cuda:0"])
+        self.assertEqual(cibles_encodeur(torch,"cuda:3",True),[])
+        self.assertEqual(cibles_encodeur(torch,"auto",True),["cuda:1","cuda:2"])
+        self.assertEqual(cibles_encodeur(torch,"auto",False),["cuda:1"])
+        torch.cuda.is_available.return_value=False
+        self.assertEqual(cibles_encodeur(torch,"cuda:1",True),[])
+
     def test_reprise_et_export(self):
         c=Projet(nom="test",modele="qwen",recette="a/b:part:text=1",nombre=50,validation=25,filtre=False)
         flux=Flux({"texte":f"Récit numéro {i} " + "x"*600} for i in range(60))

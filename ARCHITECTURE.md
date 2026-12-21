@@ -81,6 +81,8 @@ En pré-entraînement texte, un dossier de 256 Mio ou plus passe automatiquement
 
 ## Fabrique et diffusion des corpus
 
+Le sélecteur de filtrage est indépendant de l’entraînement. Au démarrage, le Studio traduit le choix automatique en cible auxiliaire si un entraînement est actif, sinon il autorise deux GPU au maximum pour le classement et un pour la similarité. Une cible explicite limite les encodeurs à cette carte avec repli CPU, sans changer l’identité du corpus. Les règles restent sur CPU. Les périphériques réels figurent dans le suivi. Le démarrage ultérieur d’un entraînement ne déplace pas les encodeurs déjà chargés.
+
 La bibliothèque locale de `publication_corpus.py` recense les exports terminés. Les nouveaux exports indiquent la longueur UTF-8 de chaque document. Pour les anciens, la lecture rapproche les paragraphes des empreintes des annotations. Une incohérence bloque la préparation, sans modifier le corpus local.
 
 À la demande, l’audit consulte les fiches publiques des dépôts sources. La révision observée est celle de l’audit et peut différer de la collecte. Une licence reconnue autorise seulement l’examen manuel. L’utilisateur vérifie les droits sur les textes et renseigne les crédits. La détection de données sensibles reste heuristique.

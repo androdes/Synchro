@@ -89,3 +89,53 @@ test('Lecture distingue le dossier local du flux et suit la case active',()=>{
   assert.match(flux,/Case décochée<small>✓/);
   assert.doesNotMatch(flux,/256 Mio/);
 });
+
+const recommander = vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/studio_web/conseils.js','utf8')+';conseilAtelier',{esc:String});
+function conseil(id,options={},en=false){
+  const c=Object.freeze({stockage:'ram',etages:2,device:'cuda:0',batch:8,pas:500,etage_actif:-1,cout_h:0});
+  const contexte={mode:'nouveau',objectifs:new Set(['texte']),memoire:{vram:5e9,paire:6e9,residentCpu:1e9,relaisRam:2e9},
+    gpu:{nom:'GPU',libre:10e9},ram:20e9,...options};
+  return recommander(2,id,c,contexte,en);
+}
+test('Conseils selon les objectifs, la mémoire et le checkpoint sans mutation',()=>{
+  assert.match(conseil('score',{objectifs:new Set(['python'])}),/domaine/);
+  assert.match(conseil('score'),/Récits/);
+  assert.match(conseil('lot',{gpu:{libre:5e9}}),/batch de 4/);
+  assert.match(conseil('lot',{gpu:null}),/inconnue/);
+  assert.match(conseil('lot',{sft:true}),/premier passage/);
+  assert.match(conseil('joint',{gpu:{libre:6e9}}),/gel strict/);
+  assert.match(conseil('fenetres',{mode:'ajouter_etage',recette:{packing:false}}),/désactivé/);
+  assert.match(conseil('bilan',{mode:'ajouter_etage',croissance:{patience:3,gains:[1],marge:0.5}}),/1\/3/);
+});
+test('Every workflow step has advice in both languages',()=>{
+  const keys=src.slice(src.indexOf('function questionsModele('),src.indexOf('function erreurAtelier('));
+  const ids=new Set([...keys.matchAll(/(?:ajouter\('|^    \[')([a-z]+)',t\(/gm)].map(m=>m[1]));
+  for(const id of ['base','objectifs','final'])ids.add(id);
+  assert.ok(ids.size>40);
+  for(const id of ids){
+    assert.match(conseil(id),/Mon conseil/,id);
+    assert.match(conseil(id,{},true),/Recommendation/,id);
+    assert.doesNotMatch(conseil(id),/undefined|NaN/,id);
+  }
+});
+test('La Fabrique peut réserver un GPU sans modifier le choix de l’atelier',()=>{
+  const cartes=[{index:0,total:12e9,libre:10e9},{index:1,total:4e9,libre:3e9}];
+  const ctx={telemetrie:{ressources:{gpu:cartes},run:{actif:true,device:'cuda:0'}},$:id=>({value:id==='fab-device'?ctx.fab:'cpu'})};
+  vm.runInNewContext(src.slice(src.indexOf('function descriptionMachine('),src.indexOf('function afficherMateriel('))+
+    src.slice(src.indexOf('function choixAux('),src.indexOf('function cartesAux(')),ctx);
+  ctx.fab='auto';
+  assert.equal(ctx.cibleFabrique(),'cuda:1');
+  ctx.fab='cpu';
+  assert.equal(ctx.cibleFabrique(),'cpu');
+  ctx.telemetrie.run.actif=false;
+  ctx.fab='cuda:1';
+  assert.equal(ctx.cibleFabrique(),'cuda:1');
+  ctx.fab='auto';
+  assert.equal(ctx.cibleFabrique(),'auto');
+  ctx.telemetrie.run.actif=true;
+  cartes.pop();
+  assert.equal(ctx.cibleFabrique(),'cpu');
+  assert.match(ctx.descriptionMachine('cuda:0',cartes,null,(fr,en)=>en),/One GPU/);
+  cartes.pop();
+  assert.match(ctx.descriptionMachine('cpu',cartes,null,fr=>fr),/Aucun GPU/);
+});

@@ -1233,7 +1233,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
 
     @app.get("/api/contexte")
     def contexte():
-        return {"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
+        return {"fabrique_placement":True,"gpu_aux":True,"generaliste_v1":True,"efficacite_v1":True,"gradient_pagine":True,"laboratoire":True,"recits_v1":True,"gradient_groupes":True,"arbitre_continu":True,"arbitre_contextuel":True,"melange_v2":True,"collectif":True,"atelier_corpus":True,"construction_int4":True, "progression_int4": True, "chat_memoire": True, "inference_int4": True, "pages_profils": True, "pages_int4": True, "objectifs_multiples": True, "parcours_sft": True, "syncro_v2": True, "sortie_multicritere": True, "controleur_appris": True, "automatismes": True, "distant": distant, "hote": platform.node() if distant else None,
                 "racine_modeles": str(racine.resolve()) if distant else None}
 
     @app.get("/api/checkpoint/eclat")

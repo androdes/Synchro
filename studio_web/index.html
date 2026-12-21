@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Syncro Studio</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/studio.css?v=decisions12">
+  <link rel="stylesheet" href="/assets/studio.css?v=hardware15">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
@@ -15,17 +15,18 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/decisions.js?v=decisions12"></script>
-  <script defer src="/assets/studio.js?v=decisions12"></script>
+  <script defer src="/assets/conseils.js?v=hardware15"></script>
+  <script defer src="/assets/decisions.js?v=hardware15"></script>
+  <script defer src="/assets/studio.js?v=hardware15"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
-  <script defer src="/assets/fabrique.js?v=5"></script>
+  <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
   <script defer src="/assets/grand_public.js?v=local4-10"></script>
   <link rel="stylesheet" href="/assets/collab.css?v=3">
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=decisions12"></script>
+  <script defer src="/assets/en.js?v=hardware15"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -98,7 +99,7 @@
       <div id="erreur" class="message danger" role="alert" hidden></div>
 
       <section id="accueil" class="view" hidden>
-        <div class="intro"><div><h1>Bienvenue sur Synchro Studio</h1><p>Crée, entraîne et fais dialoguer tes propres modèles d’intelligence artificielle directement sur ton ordinateur — quelle que soit la mémoire de ta carte graphique.</p></div></div>
+        <div class="intro"><div><h1>Bienvenue sur Synchro Studio</h1><p><span id="host-info" translate="no"></span></p></div></div>
         <div class="gp-archi">
           <button type="button" id="gp-btn-archi" class="gp-btn-archi" aria-expanded="false" aria-controls="gp-panneau-archi">
             <span>Comprendre l’architecture Synchro</span><span class="gp-archi-fleche" aria-hidden="true">▸</span>
@@ -379,7 +380,7 @@
                 <div class="fields">
                   <label hidden id="collab-archive-champ">Archive locale du corpus<input id="collab-archive-locale" placeholder="Chemin du .tar.gz reçu séparément"><small>Le SHA-256 sera vérifié avant de lancer le calcul.</small></label>
                   <label hidden id="collab-juge-champ"><input type="checkbox" id="collab-juge">Autoriser le juge local si la recette le demande. Il recevra les extraits à noter.</label>
-                  <label>GPU local<select id="collab-gpu"><option value="cuda:0">cuda:0</option><option value="cuda:1">cuda:1</option><option value="cpu">cpu</option></select></label>
+                  <label>CPU / GPU<select id="collab-gpu"><option value="cpu">CPU</option></select></label>
                   <label>Batch local<input id="collab-batch-local" type="number" min="1"></label>
                 </div>
                 <div class="actions">
@@ -467,8 +468,8 @@
                   <label>Workers distants<input name="workers" placeholder="http://127.0.0.1:8001, …"></label>
                   <label>Mode d’exécution des étages<select name="etage_actif" id="etage-actif"><option value="-1">Tous les étages simultanés (standard)</option></select></label>
                 </div>
-                <p class="hint" id="gpu-role"></p>
-                <details class="pli"><summary>Que fait la deuxième carte ?</summary>
+                <p class="hint" translate="no" id="gpu-role"></p>
+                <details class="pli" id="aide-aux"><summary>Que fait la deuxième carte ?</summary>
                 <p>La carte principale entraîne le modèle. La carte auxiliaire peut relire une sauvegarde pour les tests, la calibration et la génération. Elle peut aussi exécuter les encodeurs locaux de la Fabrique. Les deux mémoires restent séparées. Une carte de 12 Gio et une de 4 Gio ne permettent donc pas de charger 16 Gio sur une seule carte.</p>
                 <p>Auto choisit une autre carte avec au moins 1 Gio libre. Si elle manque de place, ces tâches peuvent revenir sur CPU. Le choix de la calibration périodique est fixé au lancement du run. L’apprentissage continu reste sur la carte principale. Le serveur juge externe (API OpenAI) gère lui-même son matériel.</p></details>
                 <p class="hint" id="cycle-etages-info" hidden>En mode cycle, le champ Pas s’applique à chaque étage. Studio reprend la sauvegarde précédente avant de passer au suivant.</p>
@@ -1132,7 +1133,7 @@
               </details>
           </div>
           <aside class="estimate stack">
-            <section class="panel" id="plan-direct"><h2>Modèle prévu</h2><div id="jauges"></div><div id="aux-plan" class="hint"></div><div id="vue-plan"></div><div id="corpus-plan" hidden></div><div id="jury-plan" hidden></div></section>
+            <section class="panel" id="plan-direct"><h2>Modèle prévu</h2><div id="jauges"></div><div translate="no" id="aux-plan" class="hint"></div><div id="vue-plan"></div><div id="corpus-plan" hidden></div><div id="jury-plan" hidden></div></section>
 
             <section class="panel" id="impact-guide" hidden></section>
             <section class="panel profil-modele" aria-labelledby="profil-titre">
@@ -1165,7 +1166,7 @@
 
       <section id="fabrique" class="view" hidden>
         <div class="intro"><div><h1>Fabrique du corpus</h1><p>Prépare, filtre et équilibre automatiquement tes fichiers d’entraînement et de validation depuis Hugging Face.</p></div></div>
-        <div class="lib-tabs" role="group" aria-label="Actions sur le corpus">
+        <div class="panel" translate="no"><label><span id="fab-device-title"></span><select id="fab-device"><option value="auto">Auto</option><option value="cpu">CPU</option></select></label><p id="fab-gpu" class="hint"></p></div><div class="lib-tabs" role="group" aria-label="Actions sur le corpus">
           <button type="button" data-library="list" aria-pressed="true">Mes corpus</button>
           <button type="button" data-library="build" aria-pressed="false">Préparer des textes</button>
           <button type="button" data-library="share" aria-pressed="false">Partager sur Hugging Face</button>
@@ -1338,7 +1339,7 @@
               <p>À 60 avec une marge de 12, les prédictions de 48 à 72 sont revues par le serveur juge externe. Si l’erreur récente dépasse la tolérance, le professeur reprend la main. Le contrôle aléatoire déterministe permet de corriger les erreurs trop confiantes. La validation et les textes réservés au banc restent exclus de l’apprentissage.</p>
             </details>
             <details class="pli"><summary>Classificateur spécialisé et similarité sémantique</summary>
-              <p id="fab-gpu"></p><small>La carte auxiliaire accélère les deux modèles locaux ci-dessous quand ils tiennent en mémoire. Les règles et le petit élève restent sur CPU.</small><label class="check"><input name="classifieur" type="checkbox">Intelligent · utiliser un classificateur local spécialisé</label>
+              <label class="check"><input name="classifieur" type="checkbox">Intelligent · utiliser un classificateur local spécialisé</label>
               <label class="check"><input name="semantique" type="checkbox">Écarter les textes sémantiquement très proches</label>
               <label>Similarité cosinus maximale<input type="number" name="similarite" min="0.7" max="1" step="0.01" value="0.96"></label>
               <p>Ces deux options demandent des modèles Transformers locaux au format safetensors, avec leur tokenizer, dans corpus_synchro/moteurs/qualite (score de 0 à 5 ou classe positive 1 sur deux classes) et corpus_synchro/moteurs/embeddings (encodeur à moyenne des tokens). Aucun téléchargement automatique.</p>
@@ -1411,7 +1412,7 @@
           <div class="actions"><button id="pause">Pause avec sauvegarde</button><button id="stop" class="danger">Arrêt propre</button></div>
         </div>
         <div class="summary" id="run-metrics"></div>
-        <div id="gpu-suivi" class="fields"></div><div class="summary" id="run-direct" hidden></div>
+        <p id="run-hardware" translate="no" class="hint"></p><div translate="no" id="gpu-suivi" class="fields"></div><div class="summary" id="run-direct" hidden></div>
         <section id="recits-live" class="panel" hidden></section>
         <section class="panel" id="eff-live" hidden></section>
         <section id="corpus-live" class="panel" hidden></section><div id="sonde-live" class="panel skills" translate="no"></div>
@@ -1428,12 +1429,12 @@
           <button id="resume" disabled>Reprendre ce checkpoint</button><button id="refine" disabled>Fine-tuner ce checkpoint</button>
         </div>
         <p id="courbes-source-info" class="hint" role="status"></p>
-        <details class="panel" id="donnees-verification">
+          <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
+          <div id="extraits-validation" class="stack" role="status"></div>
+        <details class="panel" id="donnees-verification" hidden>
           <summary id="titre-empreintes">Comparer les données</summary>
           <label>Comparer avec un autre checkpoint<select id="reference-donnees"></select></label>
           <p id="verdict-donnees" role="status"></p>
-          <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
-          <div id="extraits-validation" class="stack" role="status"></div>
           <details><summary>Empreintes complètes</summary><div id="hash-donnees"></div></details>
           <p class="hint">Les empreintes SHA-256 portent sur les entrées et les cibles tokenisées, dans l’ordre et par lot. Elles ne couvrent ni les images ni le format brut des documents.</p>
         </details>
@@ -1498,7 +1499,7 @@
         </details>
         <div class="workgrid">
           <section class="panel chat-panel"><div id="conversation" role="log" aria-live="polite"></div>
-            <p id="chat-etat" role="status"></p><form id="chat-form"><label>Message ou amorce<textarea id="prompt" rows="4" required placeholder="Explique ce que fait une liste Python…"></textarea></label><button class="primary" id="envoyer">Générer</button></form>
+            <p id="chat-hardware" translate="no" class="hint"></p><p id="chat-etat" role="status"></p><form id="chat-form"><label>Message ou amorce<textarea id="prompt" rows="4" required placeholder="Explique ce que fait une liste Python…"></textarea></label><button class="primary" id="envoyer">Générer</button></form>
           </section>
           <section class="panel settings"><h2>Génération</h2>
             <label>Mode<select id="chat-mode"><option value="assistant">Assistant · Human / Assistant</option><option value="brut">Complétion brute</option></select></label>
@@ -1524,7 +1525,7 @@
                 <label>Dimension de l’attention<select id="jury-dimension-chat"><option value="16">16 · léger</option><option value="32" selected>32 · standard</option><option value="64">64 · plus de capacité</option></select></label>
                 <small>Garde 32 pour commencer. Avec cette option, une seule calibration prépare les deux modes. Sur un ancien checkpoint, fournis un texte puis sélectionne chaque arbitre avec la même graine. Le mode adaptatif utilise le vote statistique.</small>
                 <label>Calcul de la calibration<select id="jury-appareil"><option value="auto">Automatique</option><option value="cpu">CPU</option></select></label>
-                <small>Automatique utilise le réglage de calcul auxiliaire de l’atelier, puis le CPU si la mémoire manque. Choisis un GPU dédié pour l’utiliser explicitement. La calibration manuelle remplace les arbitres utilisés en génération. Les poids intégrés au checkpoint restent disponibles à la reprise.</small>
+                <small>La calibration manuelle remplace les arbitres utilisés en génération. Les poids intégrés au checkpoint restent disponibles à la reprise.</small>
                 <label>Texte représentatif à prédire<textarea id="jury-texte" rows="4" maxlength="100000" placeholder="Colle un passage suivi, de préférence inédit…"></textarea></label>
                 <small>Entre 512 et 8 192 cibles. La calibration ajuste uniquement les arbitres sur les premiers blocs et mesure le résultat sur les derniers. Une calibration réussie remplace la précédente pour ce checkpoint. Le texte ne figure pas dans le fichier de l’arbitre.</small>
                 <button type="button" id="jury-calibrer">Calibrer et comparer</button>
@@ -1553,7 +1554,7 @@
               <summary>Performance et mémoire <small id="chat-plan"></small></summary>
               <p id="chat-repere" class="hint"></p>
               <label class="check"><input type="checkbox" id="chat-auto" checked>Gérer automatiquement la mémoire</label>
-              <p>Imagine le GPU comme un bureau rapide mais étroit. Studio estime la place nécessaire aux poids et aux fiches de lecture KV, puis garde une marge pour le calcul. Studio privilégie la carte auxiliaire. Pendant un entraînement, il évite la carte principale. Si la place manque, il utilise le CPU. Si la VRAM manque en cours de génération automatique, Studio réessaie sur le CPU. Décoche la case pour régler toi-même le matériel.</p>
+              <p id="chat-explication" translate="no">Imagine le GPU comme un bureau rapide mais étroit. Studio estime la place nécessaire aux poids et aux fiches de lecture KV, puis garde une marge pour le calcul. Studio privilégie la carte auxiliaire. Pendant un entraînement, il évite la carte principale. Si la place manque, il utilise le CPU. Si la VRAM manque en cours de génération automatique, Studio réessaie sur le CPU. Décoche la case pour régler toi-même le matériel.</p>
               <label>Périphérique<select id="chat-device"><option value="auto">Automatique</option><option value="cpu">CPU · mémoire système</option></select></label>
               <small>En manuel, choisis le CPU pour laisser la carte libre, ou un GPU pour accélérer le calcul. Le CPU peut être plus lent et doit disposer de suffisamment de RAM.</small>
               <p id="chat-budget" role="status"></p>
