@@ -371,3 +371,15 @@ button:enabled:hover,.button:hover { border-color:var(--mint) }
 .mode-simple #formation #domaines-liste details[open]>summary {display:block!important;pointer-events:none;list-style:none;color:var(--mint)}
 .progression-questions {display:flex;align-items:center;gap:14px;margin-bottom:12px;color:var(--mint);font-size:.88rem}
 .progression-questions progress {flex:1;min-width:0;height:7px;accent-color:var(--mint)}
+.decision-guide {margin:18px 0 6px;font-size:.91rem;line-height:1.45;overflow-wrap:anywhere}
+.table-decision {border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.decision-guide table {width:100%;border-collapse:collapse;table-layout:fixed;text-align:left}
+.decision-guide :is(th,td) {padding:10px 12px;text-align:left;vertical-align:top;white-space:normal}
+.decision-guide thead {background:#101b28;color:#bcd3ec}
+.decision-guide tbody tr {border-top:1px solid var(--line)}
+.decision-guide .actuel {background:#163738;color:#adf2e5}
+.decision-guide small {display:block;color:var(--mint);font-size:.76rem}
+.decision-guide .decision-image {padding:11px 15px;border-left:3px solid var(--mint);background:#10262d;border-radius:4px 10px 10px 4px;margin:12px 0}
+.decision-image b {display:block;color:var(--mint);margin-bottom:3px}
+.decision-exemple {color:#bcd3ec;margin:10px 0}
+@media(max-width:600px){.decision-guide :is(th,td){padding:7px 5px;font-size:.8rem}}

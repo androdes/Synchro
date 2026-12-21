@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Syncro Studio</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/studio.css?v=lecture11">
+  <link rel="stylesheet" href="/assets/studio.css?v=decisions12">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
   <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
@@ -15,7 +15,8 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/studio.js?v=lecture11"></script>
+  <script defer src="/assets/decisions.js?v=decisions12"></script>
+  <script defer src="/assets/studio.js?v=decisions12"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=5"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -24,7 +25,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=lecture11"></script>
+  <script defer src="/assets/en.js?v=decisions12"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -403,6 +404,7 @@
               <div class="panel-title"><h2 id="titre-etape" tabindex="-1">Quel est ton objectif ?</h2><span class="badge" id="numero-etape"></span></div>
               <section data-etape="0">
                 <p class="hint" id="aide-objectifs">Sélectionne une ou plusieurs compétences. Clique à nouveau pour retirer un choix.</p>
+                <div id="aide-intentions" translate="no" hidden></div>
                 <div id="objectifs" role="group" aria-describedby="aide-objectifs" aria-label="Compétences visées"></div>
                 <details class="pli"><summary>Préférences du comparateur</summary>
                 <div class="g-essai" id="ambitions">
@@ -698,6 +700,7 @@
                 <div id="conseiller"></div>
                   <div id="verrous"></div>
                 </details></details></div>
+                <div id="aide-choix-modele" translate="no" hidden></div>
                 </section>
                 <section data-etape="2" hidden>
                 <div id="questions-2" class="questions-atelier" translate="no" hidden></div>
@@ -1094,7 +1097,7 @@
                   <label class="check"><input type="checkbox" id="sft-confirmer"> Je confirme plus de deux passages sur ces données.</label>
                   <p>Le modèle risque de répéter des réponses apprises. Réduis le nombre de pas ou ajoute des exemples variés, notamment des dialogues à plusieurs tours. Si la perte de validation remonte, compare les sauvegardes précédentes.</p>
                 </div>
-                <div id="bilan-plan"></div>
+                <div id="bilan-plan"></div><div id="aide-lancement" translate="no" hidden></div>
                 <p class="guide" id="bilan-automatismes"></p>
                 <div class="actions"><a href="#audit" id="audit-plan" class="button subtle">Ouvrir l’audit de la base ↗</a></div>
               </section>

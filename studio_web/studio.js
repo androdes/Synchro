@@ -1988,6 +1988,11 @@ function estimer(){
   if(pagePlan===1)afficherConstructionUI(c,params);
   afficherPlan({c,b,profils,placement,params,actifs,tokens,tokensParPhase,cycle,cycleSft,corpusSft,sft,duree,prix,vram,alertes});
   if(pagePlan===2||pagePlan===3)afficherAtelier(pagePlan,c);
+  if(pagePlan===0||pagePlan===4){
+    const aide=$(pagePlan===0?'aide-intentions':'aide-lancement');
+    aide.hidden=!modeleSimple();
+    if(!aide.hidden)htmlSiChange(aide,comparerDecision(pagePlan,pagePlan===0?'objectifs':'final',c));
+  }
   htmlSiChange($('warnings'),alertes.map(t=>'<li>'+esc(t)+'</li>').join(''));
 }
 $('calibrer-lr').onclick=()=>{
@@ -3764,6 +3769,8 @@ function presenterQuestion(q,simple,c){
   const id=q.id,bloc=$('modele-direct');
   bloc.dataset.question=simple?id:'';
   const intro=$('construction-question');
+  $('aide-choix-modele').hidden=!simple;
+  if(simple)htmlSiChange($('aide-choix-modele'),comparerDecision(1,id,c));
   intro.hidden=!simple||!q.question;
   htmlSiChange(intro,'<h3>'+esc(q.question)+'</h3><p>'+esc(q.conseil)+'</p>');
   const voir=(el,...ids)=>el.classList.toggle('hors-question',simple&&!ids.includes(id));
@@ -3904,9 +3911,9 @@ $('construction-cartes').onclick=e=>{
 };
 new MutationObserver(()=>{
   if([1,2,3].includes(pagePlan))allerEtape(pagePlan,false);
-  else if(!modeleSimple())$('ajout-plan').classList.remove('resume-deja-visible');
+  else estimer();
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
-new MutationObserver(()=>{if([1,2,3].includes(pagePlan))estimer();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+new MutationObserver(()=>{estimer();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
 // Les mêmes contrôles et les mêmes valeurs servent aux deux modes du Studio.
 const parcoursAtelier = {
   2:{id:'',options:new Set()},3:{id:'',options:new Set()}
@@ -3945,11 +3952,11 @@ function questionsAtelier(page,c,t){
       if(!sft&&!$('sft-pretrain').hidden){
         const controle=id=>$('corpus-'+id).closest('label');
         ajouter('lecture',t('Lecture','Reading'),t('Veux-tu régler la lecture des textes ?','Do you want to customize how texts are read?'),
-          t('Active l’atelier pour remplir les fenêtres, répartir les sources et filtrer les textes. Laisse-le désactivé pour lire les documents avec les réglages standard.','Enable the workshop to fill windows, balance sources and filter texts. Leave it off to read documents using standard settings.'),controle('on'));
+          t('Cette case détermine comment Synchro prépare les textes avant de les donner au modèle. Elle ne modifie pas les fichiers d’origine.','This controls how Synchro prepares texts before the model reads them. It leaves the original files unchanged.'),controle('on'));
         const o=c.atelier_corpus;
         if(o){
           ajouter('fenetres',t('Fenêtres','Windows'),t('Mettre plusieurs textes dans une même fenêtre ?','Pack several texts into one window?'),
-            t('Imagine une étagère. Si un livre ne la remplit pas, tu peux placer le suivant à côté. Un marqueur sépare les textes, mais le modèle peut encore voir le précédent. Compare la barre en cochant puis en décochant.','Think of a bookshelf. If one book leaves space, the next one can fit beside it. A marker separates documents, but the model can still see the previous text. Toggle packing to compare the bars.'),controle('pack'),$('corpus-schema'));
+            t('Un marqueur sépare les textes, mais le modèle peut encore voir le précédent. Coche puis décoche pour comparer la barre.','A marker separates documents, but the model can still see the previous text. Toggle packing to compare the bars.'),controle('pack'),$('corpus-schema'));
           ajouter('unite',t('Proportions','Proportions'),t('Que signifie une part de 20 % ?','What does a 20% share mean?'),
             o.unite==='documents'?t('Sur 100 documents, vise 20 textes de cette source. Si ces textes sont longs, ils peuvent représenter bien plus de 20 % de ce que le modèle lit.','Aim for 20 of every 100 documents from this source. Long documents may account for much more than 20% of what the model reads.'):
               t('Sur 100 tokens, vise en moyenne 20 tokens de cette source. Garde ce choix pour équilibrer le volume lu, même si les textes ont des longueurs différentes.','Aim for about 20 of every 100 tokens from this source. Keep this setting to balance reading volume even when texts vary in length.'),controle('unit'));
@@ -4038,6 +4045,14 @@ function erreurAtelier(page,q,c,t){
 function afficherAtelier(page,c){
   const root=document.querySelector('#formation [data-etape="'+page+'"]'),ui=parcoursAtelier[page];
   const intro=$('questions-'+page),t=langageModele;
+  let comparaison=$('aide-choix-'+page);
+  if(!comparaison){
+    comparaison=document.createElement('div');
+    comparaison.id='aide-choix-'+page;
+    comparaison.translate=false;
+    root.append(comparaison);
+  }
+  comparaison.hidden=!modeleSimple();
   intro.hidden=!modeleSimple();
   if(!modeleSimple()){
     root.querySelectorAll('.question-masquee').forEach(el=>el.classList.remove('question-masquee'));
@@ -4048,19 +4063,20 @@ function afficherAtelier(page,c){
   const index=Math.max(0,questions.findIndex(q=>q.id===ui.id)),q=questions[index];
   ui.id=q.id;
   // Conserver les nœuds du formulaire, leur état et leurs écouteurs.
-  const chemin=new Set([intro]);
+  const chemin=new Set([intro,comparaison]);
   for(const zone of q.zones)for(let el=zone;el&&el!==root;el=el.parentElement)chemin.add(el);
   function parcourir(parent){
     for(const el of parent.children){
       const visible=chemin.has(el);
       el.classList.toggle('question-masquee',!visible);
-      if(visible&&el!==intro&&!q.zones.includes(el))parcourir(el);
+      if(visible&&el!==intro&&el!==comparaison&&!q.zones.includes(el))parcourir(el);
     }
   }
   parcourir(root);
   for(const d of root.querySelectorAll('details')){
     if(!d.open&&!d.closest('.question-masquee,[hidden]')){d.dataset.ouvertGuide='';d.open=true;}
   }
+  htmlSiChange(comparaison,comparerDecision(page,q.id,c));
   const compact=questions.length>7;
   const debut=compact?Math.max(0,Math.min(index-1,questions.length-3)):0;
   const boutons=questions.map((v,i)=>compact&&(i<debut||i>=debut+3)?'':'<button type="button" class="subtle" data-question="'+v.id+'" aria-current="'+(i===index?'step':'false')+'" '+(i>index?'disabled':'')+'>'+(i+1)+' · '+esc(v.titre)+'</button>').join('');

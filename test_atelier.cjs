@@ -56,3 +56,36 @@ test('Lecture locale, une décision par écran et un seuil seulement si le tri e
   assert.equal(questions.find(q=>q.id==='fenetres').zones[1].id,'corpus-schema');
   assert.ok(!a.ids(2,{atelier_corpus:{pedagogie:'non'}}).includes('seuil'));
 });
+
+function decisions(lang){
+  const ctx={document:{documentElement:{lang}},form:{elements:{mode:{value:'nouveau'}}},
+    esc:String,$:()=>({hidden:true,value:'0'})};
+  vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/studio_web/decisions.js','utf8'),ctx);
+  return ctx.comparerDecision;
+}
+test('Chaque question du parcours inclut un comparatif et une analogie dans les deux langues',()=>{
+  const questions=src.slice(src.indexOf('function questionsModele('),src.indexOf('function erreurAtelier('));
+  const ids=new Set([...questions.matchAll(/ajouter\('([a-z]+)'/g)].map(m=>m[1]));
+  const options=questions.slice(questions.indexOf('const options=[',questions.indexOf('function questionsAtelier(')));
+  for(const m of options.matchAll(/^    \['([a-z]+)',t\(/gm))ids.add(m[1]);
+  for(const id of ['objectifs','final','economie','passages','experts','base'])ids.add(id);
+  assert.ok(ids.size>40);
+  for(const lang of ['fr','en']){
+    const rendre=decisions(lang);
+    for(const id of ids){
+      const html=rendre(2,id,{contexte:1024,pas:500,batch:8,report:50,atelier_corpus:{seuil:40}});
+      assert.match(html,/<table>/,id);
+      assert.match(html,lang==='fr'?/Pour te le représenter/:/Picture it/,id);
+      assert.doesNotMatch(html,/undefined|NaN/,id);
+    }
+  }
+});
+test('Lecture distingue le dossier local du flux et suit la case active',()=>{
+  const rendre=decisions('fr');
+  const local=rendre(2,'lecture',{data:'corpus',atelier_corpus:{}});
+  assert.match(local,/Case cochée<small>✓/);
+  assert.match(local,/256 Mio/);
+  const flux=rendre(2,'lecture',{hf_dataset:'exemple',streaming:true});
+  assert.match(flux,/Case décochée<small>✓/);
+  assert.doesNotMatch(flux,/256 Mio/);
+});
