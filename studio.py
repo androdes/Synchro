@@ -181,6 +181,7 @@ class CalibrageLR(BaseModel):
 
 
 class ParcoursInt4(BaseModel):
+    bits_kv: Literal[0,4,8] = 4
     cible: int = Field(ge=8, le=1048576)
     segment: int = Field(ge=64, le=4096)
     tours: int = Field(ge=1, le=10000)
@@ -308,6 +309,7 @@ class Entrainement(CalibrageLR):
     tranche: int = Field(4,ge=1,le=32)
     sauvegarde_minutes: int = Field(5,ge=1,le=1440)
     cache_mio: int = Field(256,ge=0,le=8192)
+    precision_experts: Literal["bf16","int4"] | None = None
     cache_adaptatif: bool = False
     cache_predictif: bool = False
     ouverture_fusionnee: bool = False
@@ -393,6 +395,7 @@ class Generation(BaseModel):
     cache_int4: int = Field(256, ge=0, le=8192)
     groupe_int4: int = Field(4, ge=1, le=32)
     anticiper_int4: bool = True
+    etages_dynamiques: bool = False
     placement_auto: bool = False
     favoris: bool = False
     prediction: bool = False
@@ -1002,7 +1005,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 try:
                     m=json.loads(f.read_text())
                     arch=m["architecture"]
-                    cles=("vocab","width","layers","etages","experts","top_k","partage","porte_contexte","contexte","batch","seed","tranche","attention_config","contexte_direct")
+                    cles=("precision_experts","vocab","width","layers","etages","experts","top_k","partage","porte_contexte","contexte","batch","seed","tranche","attention_config","contexte_direct")
                     controle=sortie.lire(f,f.stat().st_mtime_ns)
                     reprises[f.parent.name]=dict(recette=recette_int4(m,f.parent),modifie=f.stat().st_mtime,sft=bool(m.get("sft_masque")),branche=m.get("branche"),fusion=m.get("fusion"),croissance=m.get("croissance"),efficacite=m.get("efficacite"),gradient=m.get("gradient"),collectif=m.get("collectif"),corpus=m.get("corpus"),controleur=controle["bilan"] if controle else None,progression=m.get("progression"),step=m["step"],params=m["params"],pic=m.get("pic_gpu"),tokens=m.get("tokens"),stockage=m.get("stockage"),
                         config={k:arch[k] for k in (*cles,*CHAMPS_LARGEURS,*CHAMPS_REPARTITION) if k in arch}, source=arch.get("source"))
@@ -1031,7 +1034,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
     def lancer_verifie(c,continuation=None):
         local_requis = (c.workers.strip() or c.offload or c.vision or c.geler_llm or c.etage_actif != -1
                         or c.cycle_etages or c.cycle_sft_passages is not None or c.construction_int4
-                        or c.parcours_int4 or c.mode in ("greffe", "ajouter_etage"))
+                        or c.mode in ("greffe", "ajouter_etage"))
         if "profondeur" not in c.model_fields_set:
             c.profondeur = 1 if local_requis else 0
         base, mode = (None, "avec" if c.contexte_direct else "sans")
@@ -1067,7 +1070,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             elif c.atelier_corpus.etages:
                 raise ValueError("Les mélanges par étage nécessitent une source Hugging Face.")
         if c.profondeur != 1 and local_requis:
-            raise ValueError("Gradient partagé · sélectionne tous les étages simultanés, texte local sans offload classique, croissance ni parcours segmenté.")
+            raise ValueError("Gradient partagé · sélectionne tous les étages simultanés, texte local sans offload classique, ni croissance.")
         if c.experience and (c.mode!="resume" or c.stockage!="standard" or c.collectif or c.controleur_auto or c.workers.strip() or c.cycle_etages or c.etage_actif!=-1 or c.offload or c.moteur!="adamw" or c.adam8bit or not c.checkpointing or not c.atelier_corpus):
             raise ValueError("Ce checkpoint utilise un ancien protocole figé. Quitte ce protocole pour modifier les réglages.")
         pagine=c.stockage!="standard"
@@ -1113,6 +1116,9 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 if continuation and manifeste["step"]!=continuation.pas:
                     raise HTTPException(409,"La sauvegarde a changé.")
                 arch=manifeste["architecture"]
+                if c.precision_experts and c.precision_experts!=arch.get("precision_experts","int4"):
+                    raise ValueError("La précision des experts doit correspondre au checkpoint.")
+                c.precision_experts=arch.get("precision_experts","int4")
                 mode = "avec" if arch.get("contexte_direct", True) else "sans"
                 if c.parcours_int4 or croissance or c.atelier_corpus:
                     from construction_int4 import agrandir, profils
@@ -1238,7 +1244,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             if pagine and continuation:
                 dossier=reprise
             elif pagine:
-                dossier=reprise if c.reprise_pages and not (c.parcours_int4 or croissance or c.atelier_corpus) else destination / f"{time.strftime('%Y-%m-%d_%H-%M-%S')} · INT4 · {uuid4().hex[:5]}"
+                dossier=reprise if c.reprise_pages and not (c.parcours_int4 or croissance or c.atelier_corpus) else destination / f"{time.strftime('%Y-%m-%d_%H-%M-%S')} · {(c.precision_experts or 'int4').upper()} · {uuid4().hex[:5]}"
                 if not c.reprise_pages or c.parcours_int4 or croissance or c.atelier_corpus:dossier.mkdir(parents=True)
             elif c.mode == "resume" and (c.etage_actif >= 0 or c.cycle_etages or c.cycle_sft_passages is not None):
                 dossier = base if base.is_dir() else base.parent
@@ -1250,7 +1256,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                            context=c.contexte, vocab_size=c.vocab, batch_size=c.batch, steps=c.pas,
                            report=c.report, refresh=c.refresh, lr=c.lr, device=c.device, text_field=c.text_field, seed=c.seed)
             if pagine:
-                options.update(placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
+                options.update(precision_experts=c.precision_experts or "int4",placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
                 if croissance:
                     options["construction_int4"]=croissance.model_dump_json()
                 if c.reprise_pages and manifeste.get("sft_masque"):

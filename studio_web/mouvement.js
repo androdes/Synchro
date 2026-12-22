@@ -47,7 +47,7 @@ const mouvementStudio=(()=>{
       if(!gen&&construction&&construction.actif!==i)add(i,'work','E'+i+' · lecture gelée','Les calculs transmettent le texte. Les experts, les poids communs et leur mémoire d’apprentissage restent identiques pendant cette phase.');
       if(!gen&&(!construction||construction.actif===i)&&(!one||i===stop))add(i,'learn','Corriger E'+i,
         (c.checkpointing?'Le moteur recalcule des activations pour économiser de la mémoire. ':'')+
-        (pg?'AdamW ajuste les poids communs et Lion INT4 les spécialistes. La correction est répétée pour chaque lot du paquet.':'La perte locale guide la mise à jour des poids entraînables. Les gradients ne traversent pas la frontière entre étages.'));
+        (pg?'AdamW ajuste les poids communs et Lion les spécialistes. La correction est répétée pour chaque lot du paquet.':'La perte locale guide la mise à jour des poids entraînables. Les gradients ne traversent pas la frontière entre étages.'));
       if(!gen&&construction?.joint&&construction.actif===i)add(i,'learn','Consolider E'+(i-1)+' et E'+i,'En fin de phase, les deux étages peuvent ajuster leurs poids ensemble. Le vocabulaire reste gelé. La paire doit tenir dans le budget mémoire.');
       const early=gen&&el('exit').checked&&i>0&&i<stop&&(!b.f||length()<=b.f);
       if(early||i===stop){
@@ -70,7 +70,7 @@ const mouvementStudio=(()=>{
     const k=Math.min(p.top_k,p.experts),a=c.attention_config;
     const heads=c.width>=256&&c.width%64===0?c.width/64:4,kv=a.kv_heads||heads;
     const chunk=Math.min(p.experts,Math.max(1,c.tranche||1));
-    const chunkBytes=chunk*Math.ceil(p.wExpert/128)*136;
+    const chunkBytes=chunk*Math.ceil(p.wExpert/128)*(c.precision_experts==='bf16'?512:136);
     const hue=({learn:gold,read:lilac,save:gold,load:blue})[action]||mint;
     const text=(x,y,s,color='#e6f4ff',font=19)=>`<text x="${x}" y="${y}" text-anchor="middle" style="fill:${color};font:600 ${font}px system-ui">${esc(String(s))}</text>`;
     const circle=(x,y,r,color)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>`;
@@ -92,10 +92,10 @@ const mouvementStudio=(()=>{
       caption=gen?'Les mots deviennent des fiches de mémoire':pg?'Les lots se rassemblent avant de partir vers E0':'Les textes sont découpés en tokens';
       legend=gen?'Le point vert suit une position du texte.':'Chaque carte verte représente un lot de textes.';
     }else if(action==='load'){
-      station(120,'RAM','Poids INT4');station(600,'GPU',chunk+' experts max.');
+      station(120,'RAM',(c.precision_experts||'int4').toUpperCase());station(600,'GPU',chunk+' experts max.');
       payload='tranche';
       caption='Une tranche à la fois entre dans le GPU';
-      legend='Bleu · poids compressés et mémoire Lion, jusqu’à '+size(chunkBytes)+' par tranche. Cache GPU de '+fmt(c.cache_mio)+' Mio.';
+      legend='Bleu · poids et mémoire Lion, jusqu’à '+size(chunkBytes)+' par tranche. Cache GPU de '+fmt(c.cache_mio)+' Mio.';
       svg+=text(360,111,c.anticiper?'Préchargement actif':'À la demande',blue,16);
     }else if(action==='work'){
       const total=Math.min(128,p.experts),cols=Math.min(16,Math.max(1,Math.ceil(Math.sqrt(total*2))));
@@ -181,7 +181,7 @@ const mouvementStudio=(()=>{
       ['Calcul',c.kernels.mode],['Recalcul',c.checkpointing?'Activé':'Désactivé'],
       ...(pg?[['Tranche',c.tranche+' experts max.'],['Cache GPU',c.cache_mio+' Mio'],['Préchargement',c.anticiper?'Oui':'Non'],['Sauvegarde',c.stockage==='ram'?c.sauvegarde_minutes+' min¹':'Par paquet']]:[])];
     el('facts').innerHTML=facts.map(([name,v])=>'<div>'+esc(name)+'<b>'+esc(String(v))+'</b></div>').join('');
-    el('note').textContent=gen?(pg?'Inférence INT4 · seuls les spécialistes sélectionnés sont dépliés. ':'')+(history()>c.contexte?'Historique au-delà du contexte configuré. ':'')+'¹ KV intégral pour une séquence, sans fenêtre ni compression.':
+    el('note').textContent=gen?(pg?'Inférence paginée · seuls les spécialistes sélectionnés sont dépliés. ':'')+(history()>c.contexte?'Historique au-delà du contexte configuré. ':'')+'¹ KV intégral pour une séquence, sans fenêtre ni compression.':
       (pg?'Un paquet traverse les étages dans l’ordre. '+(c.stockage==='ram'?'¹ À la fin du paquet si le délai est écoulé.':''):cycle()?'Vue simplifiée du cycle, une phase par étage.':'Vue logique d’un lot, sans reproduire le parallélisme.')+(p.experts>128?' Les cases regroupent plusieurs experts.':'');
   }
   function render(){
@@ -252,7 +252,7 @@ const mouvementStudio=(()=>{
   for(const type of ['input','change'])panel.addEventListener(type,e=>e.stopPropagation());
   return (config,profiles,memory,total)=>{
     const signature=JSON.stringify([profiles,total,memory.vram,memory.relaisRam,config.attention_config,config.parcours_int4,config.construction_int4,
-      ...['width','vocab','batch','contexte','pas','refresh','tranche','cache_mio','stockage','anticiper','sauvegarde_minutes','device','workers','etage_actif','cycle_etages','cycle_sft_passages','cycle_memes_lots','checkpointing','streaming','offload','moteur','kernels','partage'].map(k=>config[k])]);
+      ...['width','vocab','batch','contexte','pas','refresh','tranche','cache_mio','precision_experts','stockage','anticiper','sauvegarde_minutes','device','workers','etage_actif','cycle_etages','cycle_sft_passages','cycle_memes_lots','checkpointing','streaming','offload','moteur','kernels','partage'].map(k=>config[k])]);
     if(signature===key)return;
     key=signature;c=config;ps=profiles;mem=memory;params=total;
     if(panel.open)reset();

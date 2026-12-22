@@ -1,5 +1,5 @@
-"""Gradient global INT4, un étage résident. Un pas optimiseur par lot."""
-from contextlib import contextmanager
+"""Gradient global MoE BF16 ou INT4, un étage résident. Un pas optimiseur par lot."""
+from contextlib import contextmanager, nullcontext
 import time
 
 import torch
@@ -78,6 +78,28 @@ def restaurer(a, rng):
         torch.cuda.set_rng_state(rng[1], a.device)
 
 
+def traverser(a,i,h,lecture):
+    c = a.c
+    etage = a.model.etages[i]
+    if not c.get("segment"):
+        return entrainer_etage(etage,h,not lecture and c["checkpointing"])
+    from progression_int4 import etage_segment
+    from copy import copy
+    caches = a.caches[i]
+    if lecture:
+        # L’aller est provisoire. Seul le retour valide les nouvelles pages.
+        # Les tenseurs historiques sont immuables, seuls les conteneurs changent.
+        provisoires = []
+        for (page,) in caches:
+            p = copy(page)
+            if p is not None:
+                p.local = page.local.copy()
+                p.anciennes = page.anciennes.copy()
+            provisoires.append([p])
+        caches = provisoires
+    return etage_segment(etage,h,caches,not lecture and c["checkpointing"])
+
+
 def retour(a, i, etat, entree, contexte, y, dh, dc, rng, suite):
     from hierarchie import cpu
     c, m, dev = a.c, a.model, a.device
@@ -89,7 +111,7 @@ def retour(a, i, etat, entree, contexte, y, dh, dc, rng, suite):
             restaurer(a, rng)
         h = entree.to(dev).detach().requires_grad_()
         ctx = contexte.to(dev).detach().requires_grad_()
-        sortie, aux = entrainer_etage(m.etages[i], m.entree_etage(i, h, ctx, relier=True), c["checkpointing"])
+        sortie, aux = traverser(a,i,m.entree_etage(i,h,ctx,relier=True),False)
         if suite is not None:
             restaurer(a, suite)
         poids = c.get("auxiliaire", 0.)
@@ -161,12 +183,12 @@ def executer(a, lots, pool):
         entrees, graines = [h.cpu()], []
         with torch.no_grad():
             for i, etat in etats(a, range(n-1), pool, k > 0):
-                signal("Aller INT4", i)
+                signal("Aller · "+a.cache.precision.upper(), i)
                 with monter(a, i, etat, y, True):
                     if flux is not None:
                         restaurer(a, flux)
                     graines.append(etat_rng(a))
-                    h, _ = entrainer_etage(m.etages[i], m.entree_etage(i, h, source, relier=True))
+                    h, _ = traverser(a,i,m.entree_etage(i,h,source,relier=True),i>=gel)
                     if flux is not None:
                         flux = etat_rng(a)
                     if a.jury:
@@ -179,7 +201,7 @@ def executer(a, lots, pool):
         dh = dc = None
         # Le dernier étage s'exécute directement avec son graphe.
         for i, etat in etats(a, reversed(range(n)), pool, k > 0):
-            signal("Perte finale INT4" if i == n-1 else "Retour INT4 · recalcul", i)
+            signal("Perte finale" if i == n-1 else "Retour · recalcul", i)
             rng = graines[i] if i < n-1 else flux
             if i<gel:
                 if etat is not None:
@@ -192,7 +214,8 @@ def executer(a, lots, pool):
                     del opt,modules,routeurs
                 mesure=None
             else:
-                dh, dc, image, mesure = retour(a, i, etat, entrees[i], entrees[0], y, dh, dc,
+                with torch.autograd.graph.save_on_cpu() if c.get("deport") and a.gpu else nullcontext():
+                    dh, dc, image, mesure = retour(a, i, etat, entrees[i], entrees[0], y, dh, dc,
                                                rng, etat_rng(a) if i < n-1 else None)
             if mesure is not None:
                 pertes[i].append(mesure)
@@ -219,6 +242,6 @@ def executer(a, lots, pool):
             a.suivi.etat["gradient"] = grad.copy()
     if getattr(a, "temoin", None) is not None:
         if a.suivi:
-            a.suivi.actualiser("Validation INT4")
+            a.suivi.actualiser("Validation paginée")
         valider(a, pool)
     return [sum(v)/len(v) if v else None for v in pertes]

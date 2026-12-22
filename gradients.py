@@ -36,7 +36,6 @@ def verifier(args):
         or args.vision
         or args.geler_llm
         or getattr(args, "construction_int4", None)
-        or getattr(args, "base_longue", None)
         or args.greffer_etage0
         or args.ajouter_etage
     )
@@ -52,5 +51,5 @@ def verifier(args):
         raise ValueError("Choisis un stockage INT4 et une rétropropagation globale pour régler son placement.")
     if args.profondeur != 1 and local_requis:
         raise ValueError(
-            "Gradient partagé · choisis tous les étages simultanés, texte local, sans offload classique, croissance ni parcours segmenté."
+            "Gradient partagé · choisis tous les étages simultanés, texte local, sans offload classique, ni croissance."
         )

@@ -175,3 +175,22 @@ Les huit essais alternent les configurations par groupes ABBA. Le débit exclut
 le chargement et quatre tokens de chauffe. Comparer aussi la durée totale
 et la suite obtenue. La mesure porte sur l’ensemble des options compatibles,
 sans attribuer le gain à chaque mécanisme séparément.
+
+### MoE paginé en BF16 ou INT4
+
+Avec le stockage paginé en RAM ou sur disque, `--precision-experts bf16` conserve les spécialistes et leur moment Lion en BF16 sans quantification entière. Les poids communs suivent leur propre précision. INT4 reste le défaut à la création. Une reprise hérite du format enregistré et refuse une conversion implicite. Pour 128 paramètres avec leur moment, compter 512 octets en BF16 et 136 en INT4. La projection fusionnée INT4 est réservée à ce format.
+
+En correction globale paginée, chaque étage produit ses activations puis quitte le GPU. Le retour recalcule les étages dans l’ordre inverse et propage le gradient final à travers leurs frontières. Les pages KV déjà lues servent de contexte détaché. La relecture ne fait avancer la position qu’une fois. Le gradient traverse les étages du segment courant uniquement. En génération, le chargement dynamique déplace aussi les blocs communs étage par étage. Le vocabulaire et les normes de sortie restent résidents.
+
+Le parcours historique `--parcours-int4` accepte les deux formats jusqu’à 1 048 576 positions. La précision des anciennes pages KV est indépendante (0 conserve les tenseurs, 4 ou 8 quantifient). Les fenêtres locales et le nombre de pages relues limitent le passé directement accessible. Mesurer le rappel sur des documents inédits à plusieurs distances avant de conclure sur le contexte utile.
+
+#### Mesures synthétiques sur RTX 3060 12 Go
+
+Lancer `OMP_NUM_THREADS=2 python banc_precision.py` sur GPU 0. MoE de 59 351 072 paramètres, deux étages, quatre couches, huit experts, top-2, batch 1 × 256, stockage en RAM avec cache GPU de 64 Mio pour les experts. Débit médian sur cinq pas après deux pas de chauffe, pic alloué PyTorch du dernier pas.
+
+| Experts | Global résident | Global paginé |
+| --- | --- | --- |
+| INT4 | 1 335,5 tok/s · 273,7 Mio | 1 075,0 tok/s · 182,9 Mio |
+| BF16 | 1 081,2 tok/s · 284,6 Mio | 963,5 tok/s · 219,3 Mio |
+
+`OMP_NUM_THREADS=2 python banc_contexte_pagine.py` vérifie séparément le franchissement de 1 048 576 positions sur deux petits étages de largeur 64 en 256 pas de 4 096 tokens. Les deux formats ont atteint la dernière position. Ce contrôle ne mesure ni le rappel à longue distance ni les performances du 7B.

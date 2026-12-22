@@ -18,7 +18,8 @@ class BanqueLecture(Banque):
     """Les entrées du cache sont des spécialistes, indépendamment du découpage disque."""
 
     def __init__(self, d, routeur, tranche, cache, blocs, groupe):
-        super().__init__(d, len(routeur.experts), tranche, cache, 0, [], routeur.largeur)
+        super().__init__(d, len(routeur.experts), tranche, cache, 0, blocs, routeur.largeur)
+        self.etat = []
         self.groupe = groupe
         lignes = self.pas // 128
         if len(blocs) != (self.n + tranche - 1) // tranche:
@@ -26,10 +27,6 @@ class BanqueLecture(Banque):
         for i, bloc in enumerate(blocs):
             # Les deux tenseurs suivants du fichier appartiennent à Lion.
             codes, echelles = bloc[:2]
-            nb = min(tranche, self.n - i * tranche)
-            if (codes.dtype != torch.uint8 or codes.shape != (nb*lignes, 64)
-                    or echelles.shape != (nb*lignes, 1) or not echelles.is_floating_point()):
-                raise ValueError("Dimensions ou type des poids INT4 incompatibles.")
             self.etat.extend(zip(codes.split(lignes), echelles.split(lignes), strict=True))
 
     def __call__(self, x, indices, poids, pilote):
@@ -96,7 +93,7 @@ class BanqueLecture(Banque):
                     return
             except (ImportError,RuntimeError,AssertionError,OSError):
                 cache.repli = True
-        w = deplier(paire, x.device, x.dtype).view(len(groupe), self.pas)
+        w = (paire[0].to(x.dtype) if cache.precision=="bf16" else deplier(paire,x.device,x.dtype)).view(len(groupe),self.pas)
         for experts, plage, ns in self.decouper(tailles):
             pos = positions[plage]
             lignes = pos // poids.shape[-1]
@@ -116,7 +113,7 @@ def fichier(dossier, nom):
     return chemin
 
 
-def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper):
+def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper, etages_dynamiques=False):
     index = fichier(dossier, "hierarchie.json")
     version = revision(index)
     meta = json.loads(index.read_text(encoding="utf-8"))
@@ -135,6 +132,10 @@ def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper):
         r.experts = nn.ModuleList(nn.Identity() for _ in r.experts)
     cache = Cache(device, cache_mio if gpu else 0, anticiper and gpu)
 
+    cache.precision = arch.get("precision_experts","int4")
+    if cache.precision not in ("int4","bf16"):
+        raise ValueError("Précision inconnue.")
+
     def ouvrir(nom):
         path = fichier(dossier, f"page-{generation}-{nom}.pt")
         # Les pages restent adossées aux fichiers. Aucun moment Lion/AdamW n'est copié.
@@ -145,9 +146,39 @@ def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper):
         modules.to(device=device, dtype=dtype)
 
     installer(model.token, ouvrir("token")["poids"])
+    # Copies maîtresses immuables. Les hooks couvrent aussi les chemins
+    # de génération qui appellent les blocs directement.
+    import weakref
+    niveaux = weakref.ref(model.etages)
+    originaux = []
+    actif = None
+    cache.changements = cache.octets_communs = 0
+
+    def activer(i):
+        def entrer(bloc, args):
+            nonlocal actif
+            if actif==i:
+                return
+            etages = niveaux()
+            if actif is not None:
+                etages[actif].load_state_dict(originaux[actif],assign=True)
+            etages[i].to(device=device)
+            cache.octets_communs += sum(t.nbytes for t in originaux[i].values())
+            cache.changements += 1
+            actif = i
+        return entrer
+
     for i, etage in enumerate(model.etages):
         etat = ouvrir(i)
-        installer(nn.ModuleList([etage, model.normes_sortie[i]]), etat["commun"])
+        modules = nn.ModuleList([etage, model.normes_sortie[i]])
+        if gpu and etages_dynamiques and model.nb_etages>1:
+            modules.load_state_dict(etat["commun"],strict=True,assign=True)
+            etage.to(dtype=dtype)
+            model.normes_sortie[i].to(device=device,dtype=dtype)
+            originaux.append(etage.state_dict())
+            etage[0].register_forward_pre_hook(activer(i))
+        else:
+            installer(modules,etat["commun"])
         for r, blocs in zip(model.routeurs(i), etat["banques"], strict=True):
             r.banque = BanqueLecture(arch["width"], r, arch["tranche"], cache, blocs, groupe)
         del etat
@@ -166,7 +197,7 @@ def regler_cache(model,cache,c):
     from config import memoire_disponible
     banques = [r.banque for r in model.routeurs()]
     cache.predictif = getattr(c,"favoris",False)
-    cache.fusion = getattr(c,"projection","non")!="non"
+    cache.fusion = cache.precision=="int4" and getattr(c,"projection","non")!="non"
     cache.calibrer = getattr(c,"projection","non")=="auto"
     cache.prediction = getattr(c,"prediction",False)
     for a,b in zip(banques,banques[1:]):
@@ -196,12 +227,12 @@ def inferer(dossier, c, generer):
     try:
         try:
             charge, cache, pas = charger_pages(dossier, c.appareil_int4, c.cache_int4,
-                                               c.groupe_int4, c.anticiper_int4)
+                                               c.groupe_int4, c.anticiper_int4, getattr(c,"etages_dynamiques",False))
         except (KeyError, TypeError, IndexError, EOFError, UnpicklingError) as exc:
             raise ValueError("Checkpoint paginé incomplet ou incompatible.") from exc
         regler_cache(charge[0],cache,c)
         resultat = generer(charge)
-        resultat["int4"] = dict(total_s=time.perf_counter()-debut, pas=pas, appareil=str(charge[2]), succes=cache.succes,
+        resultat["int4"] = dict(changements=cache.changements,octets_communs=cache.octets_communs,precision=cache.precision,total_s=time.perf_counter()-debut, pas=pas, appareil=str(charge[2]), succes=cache.succes,
                                   octets=cache.transferts if charge[2].type == "cuda" else 0,
                                   cache=cache.taille, placement=cache.placement, **cache.bilan())
         return resultat

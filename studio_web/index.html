@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/assets/studio.css?v=mesures17">
   <link rel="stylesheet" href="/assets/guide.css?v=modele-direct-5">
   <link rel="stylesheet" href="/assets/mouvement.css?v=modele-direct-5">
-  <script defer src="/assets/mouvement.js?v=croissance-int4-1"></script>
+  <script defer src="/assets/mouvement.js?v=pagesbf16v1"></script>
   <script defer src="/assets/guide.js?v=modele-direct-5"></script>
   <script defer src="/assets/generaliste.js?v=sondes2"></script>
   <script defer src="/assets/corpus.js?v=sondes2"></script>
@@ -18,7 +18,7 @@
   <script defer src="/assets/conseils.js?v=mesures17"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=adaptive01"></script>
+  <script defer src="/assets/studio.js?v=pagesbf16v1"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=adaptive01"></script>
+  <script defer src="/assets/en.js?v=pagesbf16v1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -420,7 +420,7 @@
               </section>
               <form id="formation">
                 <div id="ajout-plan" class="aide-pas" role="status" hidden>
-                  <strong>Ajouter un étage INT4</strong> · <b id="ajout-cible" translate="no"></b>
+                  <strong>Ajouter un étage paginé</strong> · <b id="ajout-cible" translate="no"></b>
                   <p id="ajout-phase" translate="no"></p>
                   <small>Base conservée · nouveau modèle créé séparément</small>
                   <div id="ajout-base" translate="no"></div>
@@ -479,7 +479,7 @@
                 <p class="hint" id="greffe-info" hidden>La greffe reprend l’étage 0, la table de tokens et son tokenizer. Configure les étages supérieurs et la fenêtre de contexte du nouveau modèle.</p>
                 <p class="hint" id="ajout-etage-info" hidden>Studio copie et gèle les étages existants. Configure les couches et les experts du nouvel étage, qui apprend dans un nouveau run.</p>
                 <p class="hint" id="recette-reprise-info" role="status" hidden></p>
-                <details id="construction-pages" class="aide-pas" hidden><summary>Régler les étages INT4 et leur consolidation</summary>
+                <details id="construction-pages" class="aide-pas" hidden><summary>Régler les étages paginés et leur consolidation</summary>
                   <strong>Construire par étapes · INT4</strong>
                   <p id="construction-explication"></p>
                   <div id="parcours-3060" hidden>
@@ -525,7 +525,7 @@
                   </details>
                 </details>
                 <div id="extension-pages" class="guide" hidden>
-                  <label class="check"><input type="checkbox" id="long-actif"> Étendre le contexte INT4 par paliers</label>
+                  <label class="check"><input type="checkbox" id="long-actif"> Étendre le contexte par paliers</label>
                   <p id="long-base"></p>
                   <div id="long-options" hidden>
                     <div class="fields">
@@ -534,6 +534,8 @@
                       <label>Parcours par palier<input id="long-tours" type="number" min="1" max="10000" value="1"></label>
                     </div>
                     <p>Imagine un livre sur un petit bureau. RoPE numérote les pages. Le segment est la partie que tu travailles maintenant. La fenêtre garde le texte récent à portée de main. Le routeur de pages recherche quelques extraits plus anciens dans les archives en RAM.</p>
+                    <label>Anciennes pages en RAM<select id="long-kv"><option value="0">Sans quantification · plus de RAM</option><option value="8">INT8</option><option value="4">INT4</option></select></label>
+                    <small>La précision des souvenirs se règle séparément des experts. Pour rester sans quantification, choisis BF16 et des pages sans quantification. Le gradient global traverse les étages du segment courant. Les anciennes pages sont consultées sans être corrigées. Atteindre 1 048 576 positions ne garantit pas de retrouver un fait lointain.</small>
                     <div id="long-schema" class="hint"></div>
                     <details class="pli"><summary>Régler la mémoire et l’interpolation</summary>
                       <div class="fields">
@@ -542,7 +544,7 @@
                       </div>
                       <p>L’interpolation rapproche les positions. Un facteur trop élevé peut rendre les mots voisins difficiles à distinguer. La racine est un compromis expérimental. Aucun facteur ne réduit à lui seul la VRAM.</p>
                       <label class="check"><input type="checkbox" id="long-deport" checked> Déporter en RAM les activations gardées pour le gradient</label>
-                      <p>Les transferts ralentissent le calcul. Le réglage Gradient checkpointing permet aussi de recalculer la partie experts. Les anciennes pages sont détachées du gradient et archivées en INT4 sur le CPU. Un segment plus court réduit le pic, mais raccourcit la portée du gradient et multiplie les mises à jour.</p>
+                      <p>Un segment plus court réduit le pic de mémoire et raccourcit la portée du gradient. En mode global automatique, plusieurs étages sont chargés un par un et recalculés au retour.</p>
                       <p>Les fenêtres, le nombre de pages distantes par étage et leur taille restent réglables dans « Contexte long » ci-dessous. Les têtes KV et les poids viennent du checkpoint.</p>
                     </details>
                     <label class="check"><input id="long-sonde" type="checkbox" checked> Tester le rappel après chaque palier</label>
@@ -564,15 +566,23 @@
                 <label>Où garder les poids du modèle ?
                   <select name="stockage" id="stockage">
                     <option value="standard">Standard · réglages habituels</option>
-                    <option value="ram">Experts INT4 en RAM · moins de lectures disque</option>
-                    <option value="disque">Experts INT4 sur disque · moins de RAM</option>
+                    <option value="ram">MoE paginé en RAM · moins de lectures disque</option>
+                    <option value="disque">MoE paginé sur disque · moins de RAM</option>
                   </select>
                 </label>
+                <div id="choix-precision" class="guide">
+                  <label>Précision des experts et de Lion<select id="precision-experts" name="precision_experts">
+                    <option value="int4">INT4 · économiser la mémoire</option>
+                    <option value="bf16">BF16 · sans quantification INT4</option>
+                  </select></label>
+                  <small>Imagine un classeur par étage. INT4 range des copies compactes. BF16 garde davantage de détails, mais chaque tranche avec Lion passe de 136 à 512 octets par 128 poids. Sur une petite carte, commence avec deux experts par tranche et vérifie les jauges. Une reprise conserve le format initial.</small>
+                  <p id="precision-impact"></p>
+                </div>
                 <details class="pli" id="avance-modele"><summary>Options avancées · transferts, experts et contexte</summary>
                 <div id="reglages-pages" hidden class="guide">
                   <strong>Pré-entraînement paginé · expérimental</strong>
                   <div class="g-route" id="schema-pages"></div>
-                  <p>Les experts et leur mémoire d’apprentissage sont compressés à 4 bits. Le GPU déplie une tranche, calcule sa contribution, puis la met à jour avec Lion. L’arrondi aléatoire laisse passer de petites corrections, avec un risque de perte de précision.</p>
+                  <p>Le GPU traite les experts par tranches. Lion corrige les experts choisis. Le cache garde les tranches récentes dans leur précision d’origine.</p>
                   <p>Un paquet rassemble plusieurs pas. Un arrêt propre attend la fin du paquet et la sauvegarde du dernier pas terminé.</p>
                   <div id="cadence-ram" hidden>
                     <label>Intervalle de sauvegarde (minutes)
@@ -603,8 +613,8 @@
                     <label class="check"><input type="checkbox" name="anticiper" checked>Précharger la tranche et l’étage suivants</label>
                     <p>Une petite tranche limite le pic GPU. Un cache plus grand évite certains retours en RAM. À zéro, chaque tranche est relue. L’anticipation prépare les transferts connus pendant le calcul et demande davantage de mémoire.</p>
                   </details>
-                  <p>Modèle texte local avec experts à chaque étage. Le moteur utilise AdamW pour les poids communs et Lion INT4 pour les experts. Le LR automatique est fixe à 0,00006. Les kernels compatibles restent disponibles. La projection des experts utilise des multiplications groupées PyTorch.</p>
-                  <p>Le banc d’essai lit directement les experts INT4. L’export et le SFT restent indisponibles. La reprise classique utilise un lot témoin. En lecture segmentée, le rappel se mesure en fin de palier.</p>
+                  <p>AdamW ajuste les poids communs. Lion met à jour les experts. Le noyau de décompression INT4 ne sert pas en BF16.</p>
+                  <p>Le banc d’essai ouvre les deux formats paginés. En contexte long, contrôle le rappel à la fin de chaque palier.</p>
                 </div>
                 <details class="pli" id="taille-experts"><summary>Taille des experts · comparer à budget égal</summary>
                   <p>La largeur du modèle est la taille du vecteur transmis entre couches. La largeur interne est le nombre de valeurs que chaque expert utilise pour le transformer avant de revenir à la taille de départ.</p>
@@ -954,7 +964,7 @@
                 <fieldset><legend>Jusqu’où remonte la correction ?</legend>
                   <label>Rétropropagation<select id="profondeur" name="profondeur"></select></label>
                   <div id="placement-int4" class="guide" hidden>
-                    <label>Où calculer la correction globale en INT4 ?
+                    <label>Où calculer la correction globale du MoE ?
                       <select id="placement-global" name="placement_global">
                         <option value="auto">Automatique · selon la mémoire libre</option>
                         <option value="resident">Global résident · tous les étages ensemble</option>
@@ -965,19 +975,19 @@
                     <div id="placement-trajet"></div>
                     <details><summary>Comment la dernière erreur atteint-elle E0 ?</summary>
                       <p>Imagine un atelier avec un seul établi. À l’aller, chaque étage dépose son travail sur une étagère en RAM. Au retour, on remet chaque étage sur l’établi, avec son travail de départ, et on refait son calcul pour lui transmettre la correction venue du suivant.</p>
-                      <p>Le dernier étage calcule la perte. La correction traverse toutes les frontières jusqu’à E0. La table de vocabulaire commune attend la fin du retour pour être mise à jour. Les experts restent compressés dans les deux modes.</p>
+                      <p>Le dernier étage calcule la perte. La correction remonte à E0, puis le vocabulaire partagé est mis à jour. La précision des experts reste inchangée.</p>
                       <p>Le mode résident évite ce second passage. Le mode paginé échange de la vitesse contre de la VRAM. Il faut encore loger le plus gros étage, le vocabulaire et les calculs temporaires. Privilégie les experts en RAM si possible. Sur disque, les pages changent à chaque pas.</p>
-                      <p>Pour agrandir le modèle, entraîne d’abord le nouvel étage. Reprends ensuite le checkpoint avec tous les étages simultanés et la correction globale. La croissance, le gel et le parcours segmenté gardent leur fonctionnement local.</p>
+                      <p>Pour agrandir le modèle, entraîne le nouvel étage seul. Reprends ensuite la nouvelle sauvegarde avec tous les étages et la correction globale.</p>
                     </details>
                   </div>
                   <div id="schema-gradient" role="status"></div>
-                  <small>En automatique, la correction finale remonte tous les étages compatibles. Une phase isolée, un cycle, la croissance progressive, la lecture segmentée, la vision, les workers ou l’offload classique imposent le mode local. Si le pic dépasse ta VRAM, essaie un groupe hybride ou réduis le batch. En global INT4, le placement automatique vérifie les budgets au démarrage. Il ne réduit pas le batch et ne coupe pas le gradient.</small>
+                  <small>En global, le dernier étage corrige aussi les précédents. Pendant une extension de contexte, cette correction traverse les étages du segment courant. Une croissance avec gel reste locale. Sur une petite carte, privilégie le placement automatique.</small>
                   <details class="pli"><summary>Frontières et pertes intermédiaires</summary>
                     <label class="check"><input type="checkbox" name="rotation" id="rotation"> Décaler les groupes entre paquets</label>
                     <p>Les voisins séparés par une frontière peuvent ainsi apprendre ensemble au paquet suivant. Les groupes aux extrémités peuvent être plus petits.</p>
                     <label>Poids des prédictions intermédiaires<input name="auxiliaire" id="auxiliaire" type="number" min="0" max="1" step="0.05" value="0"></label>
                     <p>À 0, seule la fin de chaque groupe est notée. À 1, toutes ses prédictions comptent autant. Un poids intermédiaire peut aider les sorties précoces mais ajoute des projections et modifie l’objectif. La régularisation des experts reste active.</p>
-                    <p>En INT4 résident ou hybride, les poids communs des étages reliés résident ensemble sur le GPU. Les experts restent chargés par tranches. En cas de manque de mémoire, réduis le groupe ou le batch.</p>
+                    <p>En mode résident ou hybride, les étages reliés gardent leurs poids communs en VRAM. Les experts arrivent par tranches, en BF16 ou INT4.</p>
                   </details>
                   <div id="gradient-protocole" hidden><p id="gradient-note"></p><button type="button" id="gradient-libre">Quitter le protocole figé</button></div>
                 </fieldset>
@@ -1581,9 +1591,9 @@
               <small>Commence à 2 avec température 0 et sortie complète. E0 propose, le dernier étage vérifie. Si peu de tokens passent, reviens à 0. Ces deux options exigent une attention complète sans arbitre ni sortie anticipée. Le brouillon exige plusieurs étages.</small>
               <div id="chat-standard"><p>Les poids du modèle sont chargés ensemble sur le périphérique choisi. Le cache KV garde les informations déjà lues pour éviter de recalculer le texte à chaque token. Il grossit avec la conversation.</p></div>
               <div id="chat-pages" hidden>
-                <p>Les poids communs restent sur le bureau. Les spécialistes restent compressés dans les fichiers et le système garde les pages utiles en RAM. Seuls les spécialistes demandés par le routeur sont dépliés.</p>
+                <p>Les experts sont lus à la demande. Les poids communs peuvent rester sur le GPU ou être chargés étage par étage.</p>
                 <label>Experts dépliés ensemble<input type="number" id="int4-groupe" required min="1" max="32" step="1" value="4"><small>Comme des dossiers ouverts côte à côte, un groupe plus grand peut aller plus vite mais prend plus de place. Essaie 1 si la mémoire manque. Le Top-K reste identique.</small></label>
-                <label>Cache des experts sur le GPU (Mio)<input type="number" id="int4-cache" required min="0" max="8192" step="1" value="256"><small>Ce placard garde des spécialistes compressés pendant la réponse. À zéro, chaque nouvelle consultation demande un transfert. Ce budget est distinct de la mémoire KV du texte.</small></label>
+                <label>Cache des experts sur le GPU (Mio)<input type="number" id="int4-cache" required min="0" max="8192" step="1" value="256"><small>Ce cache garde les experts dans leur précision d’origine. À zéro, chaque nouvelle lecture reprend les poids en RAM.</small></label>
                 <label class="check"><input type="checkbox" id="int4-anticiper" checked>Précharger le spécialiste suivant</label>
                 <small>Le GPU reçoit le prochain dossier pendant le calcul. Deux tampons en RAM facilitent ce transfert. Le cache GPU et le préchargement sont inactifs sur CPU.</small>
                 <label class="check"><input type="checkbox" id="placement-auto">Placer les experts automatiquement</label>
@@ -1594,6 +1604,8 @@
                 <label>Calcul INT4 par token<select id="projection-int4"><option value="non">Classique · PyTorch</option><option value="auto">Comparer puis choisir</option><option value="oui">Essayer la fusion Triton</option></select></label>
                 <small>Sur CUDA, la fusion lit les poids compressés pendant la multiplication. Le premier essai inclut la compilation. Le mode comparatif conserve la fusion si le gain dépasse 5 % et l’écart relatif reste sous 2 % sur le premier exemple. Le texte peut changer.</small>
                 <small>Pour une réponse courte, commence en mode classique. Pour un texte long, essaie la comparaison. Regarde le temps de chargement et de réponse, car le débit seul exclut une partie de la préparation.</small>
+                <label class="check"><input id="etages-dynamiques" type="checkbox">Charger un seul étage à la fois sur GPU</label>
+                <small>Active ce mode si les poids communs dépassent la VRAM. À chaque token, le GPU doit relire les étages depuis la RAM. La réponse peut ralentir fortement. Le vocabulaire, les normes et la mémoire KV gardent leur propre budget.</small>
                 <p id="int4-estimation"></p>
                 <p>Fenêtres, pages KV et RoPE suivent le checkpoint. Tu peux choisir des seuils de sortie manuels. Le contrôleur appris est indisponible sur ce format.</p>
               </div>

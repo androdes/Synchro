@@ -25,6 +25,7 @@ class Cache:
         self.max = mio * 2**20
         self.taille = self.succes = self.transferts = 0
         self.valeurs = OrderedDict()
+        self.precision = "int4"
         self.prediction = self.predictif = self.fusion = False
         self.frequences = {}
         self.manques = self.ouvertures = self.utiles = self.inutiles = 0
@@ -36,6 +37,8 @@ class Cache:
         self._tampons(device, anticiper)
 
     def ouvrir(self, data, device):
+        if self.precision=="bf16":
+            return data[0].to(device=device,dtype=torch.float32)
         if self.fusion and self.device.type=="cuda" and not self.repli:
             try:
                 from projection_int4 import ouvrir
@@ -187,6 +190,23 @@ class Cache:
             yield i, infos, courant_data
 
 
+def verifier_bloc(bloc,precision,lignes):
+    bf = precision=="bf16"
+    if len(bloc)!=4:
+        raise ValueError("État Lion manquant.")
+    for z,s in (bloc[:2],bloc[2:]):
+        if (z.dtype!=(torch.bfloat16 if bf else torch.uint8) or z.shape!=(lignes,128 if bf else 64)
+                or s.shape!=(lignes,0 if bf else 1) or not s.is_floating_point()):
+            raise ValueError("Bloc incompatible avec la précision du checkpoint.")
+
+
+def arrondir_bf16(x):
+    # Arrondi stochastique des 16 bits bas pour préserver les petites mises à jour.
+    bits = x.contiguous().view(torch.int32)
+    bruit = torch.randint(65536,bits.shape,device=x.device,dtype=torch.int32)
+    return ((bits+bruit)>>16).to(torch.int16).view(torch.bfloat16)
+
+
 class Banque:
     def __init__(self, d, n, tranche, cache, lr, etat=None, largeur=None):
         self.d, self.n, self.tranche, self.cache, self.lr = d, n, tranche, cache, lr
@@ -194,10 +214,20 @@ class Banque:
         self.largeur = 2*d*self.h + self.h + d
         self.pas = (self.largeur + 127) // 128 * 128
         self.etat = [] if etat is None else etat
+        if etat is not None:
+            for i,bloc in enumerate(etat):
+                verifier_bloc(bloc,cache.precision,min(tranche,n-i*tranche)*self.pas//128)
+            if len(etat)!=(n+tranche-1)//tranche:
+                raise ValueError("Nombre de tranches incohérent.")
         if etat is None:
             for i in range(0, n, tranche):
                 x = torch.randn(min(tranche, n - i), self.pas, device=cache.device) * 0.02
                 x[:, 2*d*self.h :] = 0
+                if cache.precision=="bf16":
+                    w = x.reshape(-1,128).to(device="cpu",dtype=torch.bfloat16)
+                    vide = w.new_empty((len(w),0))
+                    self.etat.append((w,vide,torch.zeros_like(w),vide))
+                    continue
                 w, s = emballer(x)
                 self.etat.append(
                     (
@@ -248,13 +278,18 @@ class Banque:
     @torch.no_grad()
     def maj(self, i, w, g, data, pilote, tailles):
         m, s = data[2].clone(), data[3].clone()
-        if pilote and pilote.actif("lion4", w):
+        if self.cache.precision=="bf16":
+            ancien = m.float().view_as(w)
+            w.mul_(1-0.01*self.lr).add_(torch.lerp(ancien,g,0.1).sign_(),alpha=-self.lr)
+            nouveau = (arrondir_bf16(w.view(-1,128)),s,ancien.lerp_(g,.01).view(-1,128).bfloat16(),s)
+        elif pilote and pilote.actif("lion4", w):
             pilote.lion(w, g.contiguous(), m, s, self.lr)
         else:
             ancien = deplier((m, s), w.device, torch.float32).view_as(w)
             w.mul_(1 - 0.01 * self.lr).add_(torch.lerp(ancien, g, 0.1).sign_(), alpha=-self.lr)
             m, s = emballer(ancien.lerp_(g, 0.01))
-        nouveau = (*emballer(w, True), m, s)
+        if self.cache.precision!="bf16":
+            nouveau = (*emballer(w, True), m, s)
         if 0 in tailles:
             masque = torch.tensor(tailles, device=w.device).bool().repeat_interleave(self.pas // 128)[:, None]
             nouveau = tuple(torch.where(masque, v, ref) for v, ref in zip(nouveau, data))

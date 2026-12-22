@@ -82,6 +82,12 @@ class Atelier:
         self.pilote = installer(m, c["kernels"], self.device)
         self.arch.update({k: c[k] for k in ("tranche", "seed", "batch", "source")})
         self.arch = json.loads(json.dumps(self.arch))
+        precision = c.get("precision_experts") or "int4"
+        if precision not in ("bf16","int4"):
+            raise ValueError("Précision des experts inconnue.")
+        # Les anciens manifestes sans ce champ restent strictement identiques.
+        if precision=="bf16":
+            self.arch["precision_experts"] = precision
         self.empreinte = c.get("tokenizer")
         self.curseur = None
         self.depart = Path(depart) if depart else self.dossier
@@ -118,6 +124,7 @@ class Atelier:
             m.initialiser(m.token)
         # Garder le même flux pour réutiliser les blocs CUDA entre étages.
         self.cache = Cache(self.device, c["cache_mio"], c["anticiper"])
+        self.cache.precision = precision
         self.cache.predictif = c.get("cache_predictif",False)
         self.cache.calibrer = self.cache.fusion = c.get("ouverture_fusionnee",False)
         self.origine_croissance = getattr(self, "lus", 0)
@@ -203,7 +210,8 @@ class Atelier:
         tokens = c["batch"] * min(c.get("segment",c["contexte"]),c["contexte"])
         projection = 16 * min(tokens, 1024) * c["vocab"]
         for l,n,h,q,k in zip(m.couches_etages,m.experts_etages,m.largeurs_experts,m.largeurs_partages,m.top_k_etages,strict=True):
-            un = ((2*d+1)*h+d+127)//128*136
+            lignes = ((2*d+1)*h+d+127)//128
+            un = lignes*(512 if self.cache.precision=="bf16" else 136)
             stable = 4*d*d+20*d+n*(d+1)+((2*d+1)*q+d if c["partage"] else 0)
             blocs.append(l*(n*un+12*stable))
             economies.append(8*l*stable)
@@ -213,7 +221,7 @@ class Atelier:
             activations += tokens * ((24*k + 16*n) * (1 if c["checkpointing"] else l)
                                      + (4*d*(l-1) if c["checkpointing"] else 0))
             activations += 32 * min(2**22, tokens * min(n,c["tranche"]) * max(d,h))
-            pics.append(18*(table+stable*l) + un*min(c["tranche"],n)*36 + activations + projection)
+            pics.append(18*(table+stable*l) + lignes*min(c["tranche"],n)*(6144 if self.cache.precision=="bf16" else 4896) + activations + projection)
         from arbitre_continu import reserve
         marge_jury = reserve(c.get("collectif"),d,c["vocab"],c["etages"],c["refresh"])
         options=c.get("efficacite") or {}
@@ -228,30 +236,33 @@ class Atelier:
             pics=[max(sum(pics[j] for j in g)-(len(g)-1)*(18*table+marge_jury)
                       for plan in plans for g in plan if i in g) for i in range(c["etages"])]
         ram = memoire_disponible()["libre"]
-        global_possible = profondeur == c["etages"] and profondeur > 1 and c.get("actif",-1)<0 and not c.get("segment")
+        global_possible = profondeur == c["etages"] and profondeur > 1 and c.get("actif",-1)<0
         demande = c.get("placement_global", "auto")
+        if global_possible and c.get("segment") and demande=="auto":
+            demande = "pagine"
         if demande == "pagine" and not global_possible:
-            raise ValueError("Le global paginé exige plusieurs étages INT4 simultanés, sans ajout ni lecture segmentée.")
+            raise ValueError("Le global paginé exige plusieurs étages MoE entraînés ensemble, sans ajout.")
         self.placement = "local" if profondeur == 1 else "hybride"
+        kv = historique = 0
+        if c.get("segment"):
+            from progression_int4 import memoire
+            kv, historique = memoire(c,m.couches_etages)
         self.plan_gradient = {}
         if global_possible:
             from gradient_pagine import choisir
             budget = (torch.cuda.mem_get_info(self.device)[0]+m.token.weight.nbytes)*.90 if self.gpu else None
-            travail = max(blocs)*((3 if c["anticiper"] else 2)+profondeur-1)+table*12+c["refresh"]*tokens*d*12
-            resident = max(pics)+c["cache_mio"]*2**20
+            travail = historique + max(blocs)*((3 if c["anticiper"] else 2)+profondeur-1)+table*12+c["refresh"]*tokens*d*12
+            resident = kv+max(pics)+c["cache_mio"]*2**20
             # Entrées, gradient de sortie, gradient direct et temporaires de transfert.
             pages = [v + 24*tokens*d for v in simples]
             self.placement, raison = choisir(demande, resident, budget, travail, ram*.82 if ram is not None else None)
             self.plan_gradient = dict(raison=raison, demande=demande, resident_octets=resident,
-                                      pagine_octets=max(pages)+c["cache_mio"]*2**20, budget_gpu=budget)
+                                      pagine_octets=kv+max(pages)+c["cache_mio"]*2**20, budget_gpu=budget)
             if self.placement=="pagine":
                 pics=pages
                 profondeur=1
-            print(f"Gradient global INT4 · {self.placement} · {raison}", flush=True)
-        historique = 0
-        if c.get("segment"):
-            from progression_int4 import memoire
-            kv, historique = memoire(c,m.couches_etages)
+            print(f"Gradient global {self.cache.precision.upper()} · {self.placement} · {raison}", flush=True)
+        if kv:
             pics = [pic+kv for pic in pics]
         if c.get("joint"):
             i = c["actif"]
@@ -272,7 +283,7 @@ class Atelier:
             )
         fenetre = c["refresh"] * tokens * d * 12 + historique
         if self.placement=="pagine":
-            fenetre = 4*tokens*d*c["etages"]
+            fenetre = historique + 4*tokens*d*c["etages"]
         self.taille_image = disque
         self.reserve_ram = max(blocs) * ((3 if c["anticiper"] else 2)+bool(c.get("joint"))+profondeur-1) + fenetre + table * 12
         if ram is not None and self.reserve_ram > ram * .82:
@@ -379,7 +390,7 @@ class Atelier:
         m.token.requires_grad_(vocab)
         for k, (x,y,*_) in enumerate(lots):
             if self.suivi:
-                action = "Consolidation INT4" if len(indices)>1 else "Lecture gelée" if gele else "Experts INT4"
+                action = ("Consolidation " if len(indices)>1 else "Lecture gelée " if gele else "Experts ")+cache.precision.upper()
                 self.suivi.actualiser(action,etage=indices[-1],lot=k+1,taille_paquet=len(lots))
             self.opt_token.zero_grad(set_to_none=True)
             if self.pilote:
@@ -565,7 +576,7 @@ class Atelier:
             for g in self.opt_token.param_groups:
                 g["lr"] = c["lr"]
         self.cache.manques = self.cache.ouvertures = 0
-        self.stats = dict(cache_hits=0, octets_transmis=0, stockage=c["stockage"])
+        self.stats = dict(precision_experts=self.cache.precision,cache_hits=0, octets_transmis=0, stockage=c["stockage"])
         self.routes_temoin = [None]*c["etages"]
         self.charges_temoin = None
         nb_tokens=sum(int((lot[1] != PAD).sum()) for lot in lots)
@@ -670,7 +681,7 @@ class Atelier:
 def recette_pages(args, objectif, actif, joint):
     from sauvegarde import recette_run
     recette=recette_run(args,objectif)
-    for k in ("stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
+    for k in ("precision_experts","stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
         if hasattr(args,k):recette[k]=getattr(args,k)
     # L’étage ajouté appartient déjà au modèle. Ne jamais le recréer.
     if actif>=0:
@@ -702,7 +713,7 @@ def entrainer(args, arret):
             "Le stockage paginé exige un pré-entraînement texte local avec experts à chaque étage. Reprise avec le même dossier paginé."
         )
     if args.sft and (args.streaming or args.hf_dataset or getattr(args,"atelier_corpus",None) or getattr(args,"base_longue",None)):
-        raise ValueError("SFT INT4 · utilise un corpus conversationnel local, sans streaming, packing ni contexte segmenté.")
+        raise ValueError("SFT paginé · utilise un corpus conversationnel local, sans streaming, packing ni contexte segmenté.")
     if getattr(args,"base_longue",None):
         from progression_int4 import entrainer as parcours
         return parcours(args,arret)
@@ -715,7 +726,7 @@ def entrainer(args, arret):
         raise ValueError("Vérifie le dossier paginé et l’option --reprendre-pages avant le lancement.")
     dernier = json.loads(index.read_text()) if index.exists() else {}
     if dernier.get("progression"):
-        raise ValueError("Ce modèle utilise la lecture segmentée. Active le parcours INT4 pour continuer au même contexte ou l’étendre.")
+        raise ValueError("Ce modèle utilise la lecture segmentée. Active le parcours de contexte paginé pour continuer au même contexte ou l’étendre.")
     if not dernier and any(dossier.glob("page-*-*.pt")):
         raise ValueError("Dossier paginé sans manifeste. Choisis un nouveau dossier.")
     if dernier.get("fusion") and not (depart and getattr(args,"couture_int4",False)):
@@ -790,6 +801,7 @@ def entrainer(args, arret):
         checkpointing=args.gradient_checkpointing,
         refresh=min(args.steps, args.refresh),
     )
+    c["precision_experts"] = getattr(args,"precision_experts",None) or dernier.get("architecture",{}).get("precision_experts","int4")
     c.update(champs_repartition(args) | champs_largeurs(args))
     if depart:
         base=dernier["architecture"]
@@ -835,7 +847,7 @@ def entrainer(args, arret):
     objectif = a.pas + args.steps
     c["recette_run"]=recette_pages(args,objectif,c["actif"],c["joint"])
     print(
-        f"Experts paginés · {a.params:,} paramètres · Lion INT4 + AdamW · LR fixe {c['lr']} · {taille / 2**30:.2f} Gio par génération",
+        f"Experts paginés · {a.params:,} paramètres · Lion {a.cache.precision.upper()} + AdamW · LR fixe {c['lr']} · {taille / 2**30:.2f} Gio par génération",
         flush=True,
     )
     sauvegardes = Sauvegardes()

@@ -91,6 +91,9 @@ class Pages:
             # Décoder seulement les blocs de 128 couvrant la projection demandée.
             fin=debut+int(np.prod(forme))
             lo,hi=debut//128,(fin+127)//128
+            if a.get("precision_experts")=="bf16":
+                yield codes.view(-1,pas)[:,debut:fin].reshape(-1,*forme).float().contiguous().numpy()
+                continue
             z=codes.view(-1,pas//128,64)[:,lo:hi]
             e=echelles.view(-1,pas//128,1)[:,lo:hi]
             poids=deplier((z,e),"cpu",torch.float32).flatten(1)

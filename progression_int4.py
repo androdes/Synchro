@@ -28,7 +28,7 @@ def memoire(c, couches):
         local = min(t, f + 2*p)
         gpu += l*b*local*kv*u*8
         if n:
-            ram += l*b*t*kv*(u+8)
+            ram += l*b*t*kv*({0:8*u,4:u+8,8:2*u+8}[a.get("bits",4)])
             gpu += l*b*math.ceil(t/p)*u*8
         span = min(t, local+n*p)
         travail = max(travail, b*l*(8*kv*u*span*math.ceil(s/p)+4*h*s*span))
@@ -80,7 +80,7 @@ def flux_tokens(args, tok, arret):
 def sonde(dossier, c, arret):
     """Deux préfixes ne différant que par la réponse. Même question en fin de fenêtre."""
     from inference_pages import charger_pages
-    (modele, tok, dev), cache, _ = charger_pages(dossier, c["device"], 0, False, False)
+    (modele, tok, dev), cache, _ = charger_pages(dossier, c["device"], 0, 1, False, etages_dynamiques=True)
     try:
         def ids(texte):
             return tok.encode(texte, add_special_tokens=False).ids
@@ -123,7 +123,9 @@ def entrainer(args, arret):
         raise ValueError("Cible, segment ou nombre de parcours invalide.")
     ancien = base["attention_config"]
     a = dict(ancien, fenetres=options["fenetres"], distantes=options["distantes"],
-             page=options["page"], cpu=True, bits=4)
+             page=options["page"], cpu=True, bits=options.get("bits_kv",4))
+    if getattr(args,"precision_experts",None) not in (None,base.get("precision_experts","int4")):
+        raise ValueError("La précision des experts doit correspondre au checkpoint.")
     verifier(a, base["width"])
     if any(not valeur(a,"fenetres",i,0) for i in range(base["etages"])):
         raise ValueError("Une fenêtre locale positive est requise à chaque étage.")
@@ -179,12 +181,14 @@ def entrainer(args, arret):
                  device=args.device, lr=6e-5 if args.lr_auto or not args.lr else args.lr,
                  kernels=args.kernels or {}, cache_mio=args.cache_mio, stockage=args.stockage,
                  anticiper=args.anticiper, cache_adaptatif=getattr(args,"cache_adaptatif",False),
-        cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False), checkpointing=args.gradient_checkpointing,
+                 cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False), checkpointing=args.gradient_checkpointing,
                  sauvegarde_minutes=args.sauvegarde_minutes, refresh=min(args.refresh,math.ceil(t/segment)))
         if lecture:
             c["source"]["atelier_corpus"]=args.atelier_corpus
         from construction_int4 import configurer, calibrer_long
         configurer(c,args,base,math.ceil(t/segment)*tours)
+        c.update(profondeur=getattr(args,"profondeur",1),placement_global=getattr(args,"placement_global","auto"),
+                 auxiliaire=getattr(args,"auxiliaire",0.))
         c["collectif"]=getattr(args,"collectif",None)
         while True:
             atelier = Atelier(c,args.out,depart=origine)
@@ -230,7 +234,7 @@ def entrainer(args, arret):
                     paquet = [(texte[:,j:min(t,j+segment)],texte[:,j+1:min(t,j+segment)+1])
                               for j in range(pos,fin,segment)]
                     docs += int((texte[:,pos+1:fin+1]==EOS).sum())
-                    atelier.progression = dict(cible=cible,palier=t,position=fin,tour=tour+1,tours=tours,
+                    atelier.progression = dict(bits_kv=a["bits"],cible=cible,palier=t,position=fin,tour=tour+1,tours=tours,
                                                segment=segment,documents_termines=docs,mesures=historique.copy())
                     paquet_complet = False
                     if getattr(args,"collectif",None):

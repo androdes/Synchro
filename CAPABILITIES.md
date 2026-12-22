@@ -88,6 +88,7 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--tranche` | type=`int` · default=`4` |  |
 | `--sauvegarde-minutes` | type=`int` · default=`5` · choices=`range(1, 1441)` | Intervalle de sauvegarde en RAM, de 1 à 1440 minutes |
 | `--cache-mio` | type=`int` · default=`256` |  |
+| `--precision-experts` | choices=`['int4', 'bf16']` | Précision des spécialistes et de Lion. Héritée du checkpoint en reprise. |
 | `--cache-adaptatif` | action=`store_true` | Réduire le cache si le budget GPU est serré |
 | `--cache-predictif` | action=`store_true` | Protéger les tranches INT4 les plus fréquentes |
 | `--ouverture-fusionnee` | action=`store_true` | Comparer Triton et PyTorch pour décompresser les experts INT4 |
@@ -721,6 +722,7 @@ Hérite de BaseModel
 
 Hérite de BaseModel
 
+- `bits_kv: Literal[0, 4, 8] = 4`
 - `cible: int = Field(ge=8, le=1048576)`
 - `segment: int = Field(ge=64, le=4096)`
 - `tours: int = Field(ge=1, le=10000)`
@@ -864,6 +866,7 @@ Hérite de CalibrageLR
 - `tranche: int = Field(4, ge=1, le=32)`
 - `sauvegarde_minutes: int = Field(5, ge=1, le=1440)`
 - `cache_mio: int = Field(256, ge=0, le=8192)`
+- `precision_experts: Literal['bf16', 'int4'] | None = None`
 - `cache_adaptatif: bool = False`
 - `cache_predictif: bool = False`
 - `ouverture_fusionnee: bool = False`
@@ -901,6 +904,7 @@ Hérite de BaseModel
 - `cache_int4: int = Field(256, ge=0, le=8192)`
 - `groupe_int4: int = Field(4, ge=1, le=32)`
 - `anticiper_int4: bool = True`
+- `etages_dynamiques: bool = False`
 - `placement_auto: bool = False`
 - `favoris: bool = False`
 - `prediction: bool = False`
@@ -990,11 +994,13 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `joint-int4` · `0`, `-1`, `manuel`
 - Menu `long-cible` · voir Studio
 - Menu `long-segment` · voir Studio
+- Menu `long-kv` · `0`, `8`, `4`
 - Menu `long-auto` · `auto`, `manuel`
 - Menu `long-rope` · `0.5`, `1`, `0`
 - Menu `type-reseau` · `dense`, `moe`
 - Menu `profil-etages` · `uniforme`, `personnalise`, `decroissant`, `pyramidal`
 - Menu `stockage` · `standard`, `ram`, `disque`
+- Menu `precision_experts` · `int4`, `bf16`
 - Menu `volume_pages` · `studio`
 - Menu `bits` · `0`, `8`, `4`
 - Menu `priorite` · `1`, `0`, `2`
@@ -1060,7 +1066,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### chat
 
-- input · `temperature`, `graine-generation`, `top-p`, `jury-poids`, `jury-seuil`, `jury-memoire-chat`, `jury-contexte-chat`, `seuil-sortie`, `stabilite-sortie`, `entropie-sortie`, `penalty`, `max-tokens`, `chat-image`, `chat-auto`, `kv-dynamique`, `speculation`, `int4-groupe`, `int4-cache`, `int4-anticiper`, `placement-auto`, `favoris`, `prediction`, `api-tools`
+- input · `temperature`, `graine-generation`, `top-p`, `jury-poids`, `jury-seuil`, `jury-memoire-chat`, `jury-contexte-chat`, `seuil-sortie`, `stabilite-sortie`, `entropie-sortie`, `penalty`, `max-tokens`, `chat-image`, `chat-auto`, `kv-dynamique`, `speculation`, `int4-groupe`, `int4-cache`, `int4-anticiper`, `placement-auto`, `favoris`, `prediction`, `etages-dynamiques`, `api-tools`
 - Menu `sondes-choix` · `toutes`, `recits`, `initial`
 - Menu `chat-mode` · `assistant`, `brut`
 - Menu `politique-sortie` · `auto`, `complet`, `appris`, `manuel`, `vote`, `arbitre`, `contextuel`, `adaptatif`
@@ -1108,12 +1114,16 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `normaliser`, `ast_conforme`, `objet_json`, `verifier`, `bilan`, `executer`, `principal`
 - **[banc_adaptatif.py](banc_adaptatif.py)** Comparaison locale en lecture seule sur un checkpoint INT4.
   - `mesurer`
+- **[banc_contexte_pagine.py](banc_contexte_pagine.py)** Contrôle de la position sur 1 Mi tokens synthétiques. Ne mesure pas le rappel.
+  - `parcours`
 - **[banc_fabrique.py](banc_fabrique.py)** Comparaison hors apprentissage. Aucune écriture de texte ni mise à jour des poids.
   - `comparer`
 - **[banc_hierarchie.py](banc_hierarchie.py)** Mesure de pas réels sur tokens synthétiques, avec écriture puis relecture.
   - `mesurer`
 - **[banc_kernels.py](banc_kernels.py)** Comparaison reproductible sur lots synthétiques. Aucun checkpoint modifié.
   - `mesurer`, `inference`
+- **[banc_precision.py](banc_precision.py)** Mesure locale sans checkpoint utilisateur, données synthétiques identiques.
+  - `essai`
 - **[banc_syncro.py](banc_syncro.py)** Microbenchmark local sur poids neufs et sonde de rappel sur checkpoint.
   - `mesurer`, `rappel`, `million`
 - **[collaboratif.py](collaboratif.py)** Projet collaboratif Syncro : manifeste, lots de travail et double transport.
@@ -1151,7 +1161,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[experience_gradient.py](experience_gradient.py)** Corpus commun aux trois reprises du 60 M. Aucun lancement d'entraînement.
   - `sha`, `preparer`, `charger`
 - **[experts_pages.py](experts_pages.py)** Experts Syncro INT4. Une tranche dépliée à la fois, sans copie maîtresse FP32.
-  - `emballer`, `Cache`, `Banque`, `RoutagePage`
+  - `emballer`, `Cache`, `verifier_bloc`, `arrondir_bf16`, `Banque`, `RoutagePage`
 - **[export_hf.py](export_hf.py)** Construit un dépôt Hugging Face local à partir d'un checkpoint Syncro.
   - `lire_checkpoint`, `configuration`, `compter_parametres`, `mesures_run`, `noms_publics`, `model_card`, `titre_public`, `fiche_publique`, `verifier_export_public`, `previsualiser_hf`, `poids_inference`, `generer_exemples`, `exporter_hf`
 - **[fabrique.py](fabrique.py)** Fabrique locale. Le processus de lecture HF hérite du jeton du Studio.
@@ -1164,8 +1174,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `formater_exemple`, `extraire_reponse_courte`, `collecter_hf`, `generer_corpus_complet`, `separer_questions`
 - **[genesis.py](genesis.py)** Plan de référence Genesis 7B. Sans --lancer, ne démarre aucun entraînement.
   - `verifier`, `pas`, `commande`, `main`
-- **[gradient_pagine.py](gradient_pagine.py)** Gradient global INT4, un étage résident. Un pas optimiseur par lot.
-  - `choisir`, `monter`, `etats`, `etat_rng`, `restaurer`, `retour`, `valider`, `executer`
+- **[gradient_pagine.py](gradient_pagine.py)** Gradient global MoE BF16 ou INT4, un étage résident. Un pas optimiseur par lot.
+  - `choisir`, `monter`, `etats`, `etat_rng`, `restaurer`, `traverser`, `retour`, `valider`, `executer`
 - **[gradients.py](gradients.py)** Frontières communes au moteur résident et aux experts paginés.
   - `groupes`, `objectif`, `bilan`, `verifier`
 - **[gui.py](gui.py)** Interface web Gradio principale de l'atelier MoE.

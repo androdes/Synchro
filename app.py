@@ -108,6 +108,7 @@ def cli():
     train.add_argument("--sauvegarde-minutes", type=int, default=5, choices=range(1,1441), metavar="MIN",
                        help="Intervalle de sauvegarde en RAM, de 1 à 1440 minutes")
     train.add_argument("--cache-mio", type=int, default=256)
+    train.add_argument("--precision-experts", choices=["int4","bf16"], help="Précision des spécialistes et de Lion. Héritée du checkpoint en reprise.")
     train.add_argument("--cache-adaptatif", action="store_true", help="Réduire le cache si le budget GPU est serré")
     train.add_argument("--cache-predictif", action="store_true", help="Protéger les tranches INT4 les plus fréquentes")
     train.add_argument("--ouverture-fusionnee", action="store_true", help="Comparer Triton et PyTorch pour décompresser les experts INT4")
