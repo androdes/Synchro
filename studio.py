@@ -308,6 +308,9 @@ class Entrainement(CalibrageLR):
     tranche: int = Field(4,ge=1,le=32)
     sauvegarde_minutes: int = Field(5,ge=1,le=1440)
     cache_mio: int = Field(256,ge=0,le=8192)
+    cache_adaptatif: bool = False
+    cache_predictif: bool = False
+    ouverture_fusionnee: bool = False
     anticiper: bool = True
     kernels: dict | None = None
     attention_config: dict | None = None
@@ -390,12 +393,18 @@ class Generation(BaseModel):
     cache_int4: int = Field(256, ge=0, le=8192)
     groupe_int4: int = Field(4, ge=1, le=32)
     anticiper_int4: bool = True
+    placement_auto: bool = False
+    favoris: bool = False
+    prediction: bool = False
+    projection: Literal["non","auto","oui"] = "non"
+    kv_dynamique: bool = False
+    speculation: int = Field(0,ge=0,le=4)
     controleur_appris: bool = False
     sortie_auto: bool = False
     modele: str
     prompt: str = Field(min_length=1, max_length=8388608)
     historique: list[dict[str, str]] = Field(default_factory=list, max_length=100)
-    temperature: float = Field(.65, gt=0, le=3)
+    temperature: float = Field(.65, ge=0, le=3)
     top_p: float = Field(.9, gt=0, le=1)
     seuil_sortie: float = Field(0., ge=0, le=1)
     stabilite: bool = False
@@ -450,6 +459,7 @@ def cible_auxiliaire(cartes, principal, choix="auto"):
     # Les budgets sont indépendants. Une cible absente ou presque pleine reste au repos.
     reserve = "cuda:0" if principal == "cuda" else principal
     eligibles = [g for g in cartes if f"cuda:{g['index']}" != reserve
+                 and (choix!="auto" or (g.get("utilisation") or 0)<90)
                  and choix in ("auto", f"cuda:{g['index']}") and g["libre"] >= 1024**3]
     if not eligibles:
         return "cpu"
@@ -1251,6 +1261,9 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     options.update(base_longue=reprise,parcours_int4=c.parcours_int4.model_dump_json())
                 elif (croissance or c.atelier_corpus) and c.reprise_pages:options["base_construction"]=reprise
                 elif c.reprise_pages:cmd.append("--reprendre-pages")
+                for option in ("cache_adaptatif","cache_predictif","ouverture_fusionnee"):
+                    if getattr(c,option):
+                        cmd.append("--"+option.replace("_","-"))
                 if not c.anticiper:cmd.append("--no-anticiper")
             options.update(profondeur=c.profondeur,auxiliaire=c.auxiliaire)
             if c.rotation:cmd.append("--rotation")
@@ -1550,7 +1563,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         def compter(module, *_):
             if module.routes is not None:
                 compte.add_(torch.bincount(module.routes.flatten().cpu(), minlength=len(compte)))
-        stats = {}
+        stats = dict(performance=dict(kv=c.kv_dynamique,speculation=c.speculation))
         if routeur is not None:
             routeur.observe = True
             hook = routeur.register_forward_hook(compter)
@@ -1570,7 +1583,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         sec = time.perf_counter()-depart
         experts = [] if compte is None else [dict(expert=i+1, passages=n) for i,n in
                     sorted(enumerate(compte.tolist()),key=lambda x:-x[1])[:4] if n]
-        return dict(texte=rep, collectif=decision.bilan(tokenizer) if decision else None, sorties=stats.get("sorties"), tokens=stats["tokens"], vitesse=stats["tokens"]/max(.001,sec), experts=experts)
+        return dict(texte=rep, performance=stats["performance"], collectif=decision.bilan(tokenizer) if decision else None, sorties=stats.get("sorties"), tokens=stats["tokens"], vitesse=stats["tokens"]/max(.001,sec), experts=experts)
 
     def soumettre(nom, travail, modele=None, annulation=None):
         identifiant = uuid4().hex
@@ -1633,7 +1646,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     run=controleur.etat()
                     actif=run and run["code"] is None
                     choix=cible_auxiliaire(ressources(racine)["gpu"],run.get("device","cuda:0") if actif else None,
-                                            c.gpu_aux if c.gpu_aux!="auto" else run.get("auxiliaire","auto") if actif else "auto")
+                                            c.gpu_aux)
                 if choix.startswith("cuda") and torch.device(choix).index>=torch.cuda.device_count():
                     raise ValueError("GPU de calibration indisponible. Choisis CPU ou Automatique.")
                 def executer(device):

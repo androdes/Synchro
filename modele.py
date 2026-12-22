@@ -183,7 +183,9 @@ class Bloc(nn.Module):
             offset = kv_cache[0].size(2) if kv_cache is not None and kv_cache[0] is not None else 0
             q,k,v = tourner(offset)
             if kv_cache is not None:
-                if offset:
+                if hasattr(kv_cache, "ajouter"):
+                    k,v = kv_cache.ajouter(k,v)
+                elif offset:
                     k = torch.cat([kv_cache[0], k], dim=2)
                     v = torch.cat([kv_cache[1], v], dim=2)
                 kv_cache[:] = k,v

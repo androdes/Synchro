@@ -1158,6 +1158,10 @@ function memoirePages(c,profils){
   }
   if(placement?.mode!=='pagine')picsGradient(c,etages,commun);
   const pic=etages.reduce((a,b)=>a.vram>b.vram?a:b);
+  if(c.cache_adaptatif&&libre&&!joint){
+    const reduction=Math.min(c.cache_mio,Math.max(0,Math.ceil((pic.vram-libre*.90)/2**20)))*2**20;
+    for(const p of etages){p.vram-=reduction;p.poids-=reduction;}
+  }
   const residentCpu=travail(profondeur)+(c.stockage==='ram'?fichier:0);
   return ajouterJury(c,{...pic,placement,paire,vram:joint?Math.max(pic.vram,paire):pic.vram,logitsTranche,relaisRam,residentCpu,poidsCheckpoint,optimiseurCheckpoint:fichier-poidsCheckpoint,
     surcoutAttention:c.parcours_int4?0:4*c.batch*c.contexte**2*Math.max(4,d/64),vramEtages:etages.map(p=>p.vram)});
@@ -1673,7 +1677,7 @@ function choixAux(){return $('gpu-aux').value||'auto';}
 function cibleAux(principal,choix=choixAux()){
   const cartes=telemetrie?.ressources?.gpu||[];
   const g=cartes.filter(g=>'cuda:'+g.index!==principal&&g.libre>=2**30&&
-    (choix==='auto'||choix==='cuda:'+g.index)).sort((a,b)=>b.libre-a.libre)[0];
+    ((choix==='auto'&&(g.utilisation??0)<90)||choix==='cuda:'+g.index)).sort((a,b)=>b.libre-a.libre)[0];
   return g?'cuda:'+g.index:'cpu';
 }
 function principale(){
@@ -2608,6 +2612,7 @@ action('api-copier',()=>navigator.clipboard.writeText($('api-exemple').textConte
 let unifie=[], requeteCatalogue=0, derniereSynchro='';
 const pageActive=(id=$('models').value)=>unifie.find(m=>m.id===id&&m.int4);
 const limiteINT4='Ce checkpoint INT4 permet la reprise et la génération de texte. Export GGUF disponible pour les profils compatibles. SFT paginé disponible en ligne de commande. Les audits et l’export BF16 demandent un modèle standard.';
+for(const id of ['kv-dynamique','prediction','placement-auto'])$(id).addEventListener('change',()=>planChat());
 function planChat(){
   const m=unifie.find(x=>x.id===$('models').value);
   if(!m){texteSiChange($('chat-plan'),'Choisir un modèle');return;}
@@ -2627,7 +2632,8 @@ function planChat(){
   const plusGrand=Math.max(...tailles),poidsExpert=Math.ceil(plusGrand/128)*68;
   const tetes=d>=256&&d%64===0?d/64:4,kv=a.attention_config?.kv_heads||tetes;
   // Une séquence entière en FP32, même avec fenêtres ou compression KV.
-  const fiches=8*a.layers*d*kv/tetes*(a.contexte+(+$('max-tokens').value||0));
+  const longueurKV=a.contexte+(+$('max-tokens').value||0);
+  const fiches=8*a.layers*d*kv/tetes*($('kv-dynamique').checked?Math.max(16,2**Math.ceil(Math.log2(longueurKV))):longueurKV);
   const commun=4*Math.max(0,m.params-experts);
   const base=commun+fiches+1024*mio+jury.memoireChat(a);
   const serveurCompatible=m.int4||contexteHote.chat_memoire;
@@ -2644,7 +2650,7 @@ function planChat(){
   const groupe=auto?Math.max(1,Math.min(4,Math.max(...profils.map(p=>p.top_k)),Math.floor(marge/(32*plusGrand)))):+$('int4-groupe').value;
   const cache=cpu?0:auto?Math.max(0,Math.min(1024,Math.ceil(experts*.532/mio),Math.floor((marge-16*plusGrand*groupe)/mio/2))):+$('int4-cache').value;
   const anticiper=!cpu&&(auto?marge>32*plusGrand*groupe:$('int4-anticiper').checked);
-  const estime=base+(m.int4?16*plusGrand*groupe+cache*mio:0);
+  const estime=base+(m.int4?16*plusGrand*groupe+cache*mio+($('prediction').checked&&anticiper?poidsExpert:0):0);
   select.disabled=auto;
   $('int4-groupe').disabled=auto;
   $('int4-cache').disabled=$('int4-anticiper').disabled=auto||cpu;
@@ -3286,8 +3292,16 @@ function afficherRun(){
   const mesures=r?.courant;
   const progression=mesures?.progression;
   $('mesures-pages').hidden=mesures?.pic_gpu==null&&!progression;
-  if(mesures?.pic_gpu!=null)htmlSiChange($('mesures-pages'),tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]));
-  if(progression)htmlSiChange($('mesures-pages'),tiles([['Palier RoPE',n(progression.palier)+' / '+n(progression.cible)],['Position',n(progression.position)+' tokens'],['Parcours',n(progression.tour)+' / '+n(progression.tours)],['Segment',n(progression.segment)],['Documents terminés dans le lot',n(progression.documents_termines)],['Pic GPU',gio(mesures.pic_gpu)]]));
+  let contenuPages='';
+  if(mesures?.pic_gpu!=null) contenuPages+=tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],...(mesures.acceleration?[[trMateriel('Cache utilisé · plafond','Effective cache limit'),mesures.acceleration.cache_mio+' MiB'],[trMateriel('Lectures en cache','Cache hit rate'),n(100*mesures.cache_hits/Math.max(1,mesures.cache_hits+mesures.acceleration.manques))+' %'],[trMateriel('Décompressions Triton','Triton unpack calls'),mesures.acceleration.repli?'→ PyTorch':n(mesures.acceleration.fusion)]]:[]),['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]);
+  if(mesures?.pic_gpu!=null&&mesures.acceleration){
+    const p=mesures.acceleration,t=trMateriel,details=[];
+    if(p.echantillon)details.push(t('Copie asynchrone moyenne','Mean async copy')+' '+n(p.copies_ms/p.echantillon)+' ms (n='+p.echantillon+')');
+    for(const v of Object.values(p.calibration||{}))details.push('PyTorch '+n(v.reference_ms)+' ms / Triton '+n(v.fusion_ms)+' ms → '+(v.actif?'Triton':'PyTorch'));
+    if(details.length)contenuPages+='<small>'+esc(details.join(' · '))+'</small>';
+  }
+  if(progression) contenuPages+=tiles([['Palier RoPE',n(progression.palier)+' / '+n(progression.cible)],['Position',n(progression.position)+' tokens'],['Parcours',n(progression.tour)+' / '+n(progression.tours)],['Segment',n(progression.segment)],['Documents terminés dans le lot',n(progression.documents_termines)],['Pic GPU',gio(mesures.pic_gpu)]]);
+  htmlSiChange($('mesures-pages'),contenuPages);
   afficherKernels(t.kernels,live?.anticipation_cuda,live?.copie_cuda_ms,live?.lots_copie);
   $('run-direct').hidden=!live;
   if(live){
@@ -3365,10 +3379,21 @@ function ajoutMessage(role,contenu,stats){
     info.textContent=stats.repli?'Repli sur CPU · mémoire GPU insuffisante':stats.appareil;
     art.append(info);
   }
+  if(stats?.performance){
+    const p=stats.performance,info=document.createElement('p'),t=trMateriel;
+    if(p.kv&&!p.kv_octets)info.textContent=t('Cache KV du modèle conservé. ','Using the model’s own KV cache. ');
+    info.textContent+=[p.kv_octets?'KV '+n(p.kv_octets/2**20)+' MiB':'',p.repli?t('Brouillon incompatible · génération classique','Draft unavailable · regular decoding'):p.proposes!=null?t('Brouillon accepté ','Draft accepted ')+p.acceptes+'/'+p.proposes:''].filter(Boolean).join(' · ');
+    if(info.textContent)art.append(info);
+  }
   if(stats?.int4){
     const t=stats.int4,releve=document.createElement('p');
     releve.className='int4-releve';
     releve.textContent='INT4 · pas '+n(t.pas)+(t.appareil==='cpu'?'':' · '+n(t.octets/2**20)+' Mio transférés · '+n(t.succes)+' réutilisations · '+n(t.cache/2**20)+' Mio en cache en fin de réponse');
+    if(t.manques!=null){
+      releve.textContent+=' · '+trMateriel('Chargement et réponse ','Load and reply ')+n(t.total_s)+' s · '+t.placement+' · '+trMateriel('Cache','Cache')+' '+n(100*t.succes/Math.max(1,t.succes+t.manques))+' % · '+trMateriel('Anticipations utiles / perdues ','Useful / wasted predictions ')+t.utiles+' / '+t.inutiles+' · Triton '+(t.repli?'→ PyTorch':t.fusion);
+      if(t.echantillon)releve.textContent+=' · '+trMateriel('Copie asynchrone moyenne','Mean async copy')+' '+n(t.copies_ms/t.echantillon)+' ms (n='+t.echantillon+')';
+      for(const [shape,v] of Object.entries(t.calibration))releve.textContent+=' · '+shape+' PyTorch '+n(v.reference_ms)+' ms / Triton '+n(v.fusion_ms)+' ms → '+(v.actif?'Triton':'PyTorch');
+    }
     art.append(releve);
   }
   $('conversation').append(art);$('conversation').scrollTop=$('conversation').scrollHeight;
@@ -3477,7 +3502,10 @@ $('chat-form').onsubmit=async ev=>{
     const champ=$('graine-generation');
     if(!champ.reportValidity())return;
     if(contexteHote.melange_v2)options.graine_generation=champ.value===''?null:champ.valueAsNumber;
+    if(!$('speculation').reportValidity())return;
     ajoutMessage('user',prompt);
+    Object.assign(options,{kv_dynamique:$('kv-dynamique').checked,speculation:+$('speculation').value,
+      placement_auto:$('placement-auto').checked,favoris:$('favoris').checked,prediction:$('prediction').checked,projection:$('projection-int4').value});
     const payload={...options,modele:id,prompt,brut,historique:brut?[]:conversation,temperature:+$('temperature').value,top_p:+$('top-p').value,controleur_appris,sortie_auto,seuil_sortie,stabilite,entropie_max,repetition_penalty:+$('penalty').value,maximum:+$('max-tokens').value,image:await encoderImage()};
     const result=await api('generation',payload);
     if($('models').value!==id)return;
@@ -4068,7 +4096,7 @@ function afficherConstructionUI(c,params,avis){
   const materiel=$('devices').selectedOptions[0]?.textContent||c.device;
   const recap=[materiel,$('stockage').selectedOptions[0]?.textContent];
   if(c.stockage!=='standard'){
-    recap.push(c.tranche+t(' experts par tranche',' experts per group'),t('Cache GPU ','GPU cache ')+c.cache_mio+t(' Mio',' MiB'),
+    recap.push(c.tranche+t(' experts par tranche',' experts per group'),(c.cache_adaptatif?t('Cache GPU au plus ','GPU cache up to '):t('Cache GPU ','GPU cache '))+c.cache_mio+t(' Mio',' MiB'),
       c.stockage==='ram'?t('Sauvegarde toutes les ','Save every ')+c.sauvegarde_minutes+' min'+t(' en fin de paquet',' at the next group boundary'):t('Sauvegarde à chaque paquet','Save after each group'));
   }
   htmlSiChange($('construction-apercu'),'<strong>'+action+'</strong><p>'+esc(nom)+'</p><div class="construction-blocs">'+blocs.join('')+'</div><p>'+description+'</p>'+esc(detail)+' '+execution+(ajout?' '+t('La passe globale se prépare séparément après la sauvegarde.','Set up global training separately after saving.'):'')+'<p class="hint">'+recap.filter(Boolean).map(esc).join(' · ')+'</p>');

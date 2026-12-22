@@ -134,3 +134,44 @@ Le Studio distingue les exports locaux de `POST /api/hf/publier`. Cette route pr
 Depuis le Studio local, `POST /api/hf/space/test` télécharge uniquement les poids Safetensors et le tokenizer d’une révision publique. Le serveur compare les tenseurs BF16 au checkpoint d’inférence sélectionné (meilleur état disponible en priorité), vérifie le tokenizer et compare les logits du dernier étage sur trois amorces en FP32 après arrondi BF16. Le contrôle porte sur le chargement et le calcul local. Il ne garantit ni la qualité du texte ni une égalité bit à bit entre CPU et GPU.
 
 `POST /api/hf/space/publish` répète ces contrôles avant de publier le code Gradio, les modules du moteur et la configuration de la démo. Le Space charge la révision du modèle par identifiant, sans jeton embarqué. Il accepte les modèles texte à attention standard, denses ou MoE, jusqu’à 500 M de paramètres. La génération conserve les tours complets qui tiennent dans la fenêtre. La complétion ignore l’historique. Le déploiement ne choisit aucun matériel payant. Une mise à jour conserve la visibilité du Space et utilise la révision courante comme parent.
+
+## Mémoire adaptative et décodage expérimental
+
+Les options sont désactivées par défaut. Elles ne changent ni le format des
+pages ni l’état de Lion. Le Studio expose les réglages de l’entraînement dans
+les transferts INT4 et les réglages de génération dans le banc d’essai.
+
+- En entraînement, `--cache-adaptatif` limite le cache au solde du budget
+  VRAM de démarrage (90 %). L’Atelier peut déjà basculer de la RAM au volume
+  de sauvegarde. Il ne déplace pas les fichiers vers un autre disque.
+  `--cache-predictif` protège les tranches fréquentes parmi les huit plus
+  anciennes. Les compteurs décroissent et ne survivent pas au changement de banque.
+- `--ouverture-fusionnee` compare le dépliage Triton au dépliage PyTorch par
+  taille de tranche. Il exige l’égalité FP32 et un gain supérieur à 5 %.
+  Les projections et le backward restent PyTorch. Pour la génération CUDA à
+  un token, les deux projections lisent directement les codes INT4. La calibration
+  locale tolère moins de 2 % d’écart relatif et exige plus de 5 % de gain.
+  Un token peut changer. Le premier appel inclut la compilation.
+- En lecture seule, le placement automatique privilégie les poids compressés
+  en VRAM si le cache peut tout contenir sous la limite de 50 % de VRAM libre.
+  Sinon, copie en RAM sous 25 % de RAM libre, puis fichiers mappés (hors Windows).
+  Le préchargement inter-couches tente un expert absent choisi au token précédent.
+  La prédiction est indépendante du routage réel. Les durées de copie CUDA
+  échantillonnent au plus 32 transferts asynchrones terminés par relevé.
+  Elles ne représentent pas le temps bloqué du GPU.
+- En attention complète, le cache KV grandit par puissances de deux.
+  Le brouillon glouton E0 (1 à 4 tokens) réutilise ses états, puis les autres
+  étages vérifient le bloc causal. Au premier désaccord, les vues KV sont
+  tronquées. Température zéro, plusieurs étages, sans contrôleur, jury ou image.
+  Les fenêtres longues conservent leurs pages existantes. Les différences
+  numériques du calcul par bloc peuvent influer sur les quasi-égalités.
+- Le choix automatique auxiliaire évite les cartes à partir de 90 % de charge
+  connue et exige au moins 1 Gio libre. Choix explicite possible. Aucune
+  addition des VRAM ni migration d’un travail déjà lancé.
+
+Pour comparer sur un checkpoint INT4 immobile, lancer
+`python banc_adaptatif.py DOSSIER --tokens 256` puis répéter avec 64.
+Les huit essais alternent les configurations par groupes ABBA. Le débit exclut
+le chargement et quatre tokens de chauffe. Comparer aussi la durée totale
+et la suite obtenue. La mesure porte sur l’ensemble des options compatibles,
+sans attribuer le gain à chaque mécanisme séparément.

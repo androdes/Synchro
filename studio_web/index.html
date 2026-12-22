@@ -18,7 +18,7 @@
   <script defer src="/assets/conseils.js?v=mesures17"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=spaces20"></script>
+  <script defer src="/assets/studio.js?v=adaptive01"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=4"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=spaces24"></script>
+  <script defer src="/assets/en.js?v=adaptive01"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -466,7 +466,7 @@
                 <div class="fields">
                   <label>Périphérique du maître<select name="device" id="devices"><option value="cpu">CPU</option></select></label>
                 <label class="check"><input type="checkbox" checked id="auto-materiel"> Automatique · GPU de plus grande capacité, sinon CPU</label>
-                <label>Calcul auxiliaire<select id="gpu-aux"><option value="auto">Automatique</option><option value="cpu">CPU</option></select></label>
+                <label>Calcul auxiliaire<select id="gpu-aux"><option value="auto">Auto · éviter les GPU à 90 % de charge</option><option value="cpu">CPU</option></select></label>
                   <label>Workers distants<input name="workers" placeholder="http://127.0.0.1:8001, …"></label>
                   <label>Mode d’exécution des étages<select name="etage_actif" id="etage-actif"><option value="-1">Tous les étages simultanés (standard)</option></select></label>
                 </div>
@@ -594,6 +594,12 @@
                       <label>Experts par tranche<input type="number" name="tranche" min="1" max="32" value="4" required></label>
                       <label>Cache GPU (Mio)<input type="number" name="cache_mio" min="0" max="8192" value="256" required></label>
                     </div>
+                    <label class="check"><input type="checkbox" name="cache_adaptatif">Ajuster le cache à la VRAM libre</label>
+                    <small>Si le pic prévu dépasse le budget, Synchro réduit le cache avant de refuser le démarrage. Moins de place implique davantage de transferts.</small>
+                    <label class="check"><input type="checkbox" name="cache_predictif">Favoriser les tranches souvent utilisées</label>
+                    <small>Comme sur un bureau, garde les dossiers les plus consultés à portée de main. Si les experts changent souvent, préfère le cache classique.</small>
+                    <label class="check"><input type="checkbox" name="ouverture_fusionnee">Décompresser avec Triton sur GPU</label>
+                    <small>Essaie sur un paquet comparable. Synchro garde Triton si les poids reconstruits sont identiques et le gain dépasse 5 %. Compare les tokens par seconde avant de le garder.</small>
                     <label class="check"><input type="checkbox" name="anticiper" checked>Précharger la tranche et l’étage suivants</label>
                     <p>Une petite tranche limite le pic GPU. Un cache plus grand évite certains retours en RAM. À zéro, chaque tranche est relue. L’anticipation prépare les transferts connus pendant le calcul et demande davantage de mémoire.</p>
                   </details>
@@ -1515,7 +1521,7 @@
           <section class="panel settings"><h2>Génération</h2>
             <label>Mode<select id="chat-mode"><option value="assistant">Assistant · Human / Assistant</option><option value="brut">Complétion brute</option></select></label>
             <p class="hint">Pour une base préentraînée, commence par une phrase à compléter en mode Brut. Assistant conserve les échanges et ajoute les rôles Human et Assistant, utiles pour un modèle entraîné au dialogue.</p>
-            <label>Température<input id="temperature" type="number" value="0.65" min=".05" max="3" step=".05"><small>Plus basse pour une réponse stable, plus haute pour varier.</small></label>
+            <label>Température<input id="temperature" type="number" value="0.65" min="0" max="3" step=".05"><small>Plus basse pour une réponse stable, plus haute pour varier.</small></label>
             <label>Graine de génération<input type="number" min="0" max="2147483647" step="1" id="graine-generation" placeholder="Aléatoire à chaque réponse"><small id="graine-explication">Vide pour varier les suites. Recopie la graine affichée sous une réponse pour rejouer le tirage avec le même modèle, la même amorce et les mêmes réglages. La graine d’entraînement reste inchangée.</small></label>
             <label>Top-P<input id="top-p" type="number" value=".9" min=".05" max="1" step=".05"><small>Limite l’échantillonnage aux tokens qui couvrent cette masse de probabilité.</small></label>
             <details class="pli stack gp-tech"><summary>Laboratoire · sortie et arbitrage <small id="sortie-active"></small></summary>
@@ -1569,6 +1575,10 @@
               <label>Périphérique<select id="chat-device"><option value="auto">Automatique</option><option value="cpu">CPU · mémoire système</option></select></label>
               <small>En manuel, choisis le CPU pour laisser la carte libre, ou un GPU pour accélérer le calcul. Le CPU peut être plus lent et doit disposer de suffisamment de RAM.</small>
               <p id="chat-budget" role="status"></p>
+              <label class="check"><input type="checkbox" id="kv-dynamique">Agrandir le cache KV par paliers</label>
+              <small>Comme un cahier, le cache garde les pages déjà écrites. Réserver des pages en avance évite de tout recopier à chaque mot, mais consomme parfois presque deux fois plus de mémoire.</small>
+              <label>Brouillon de E0 (0 à 4 tokens)<input id="speculation" type="number" min="0" max="4" value="0"></label>
+              <small>Commence à 2 avec température 0 et sortie complète. E0 propose, le dernier étage vérifie. Si peu de tokens passent, reviens à 0. Ces deux options exigent une attention complète sans arbitre ni sortie anticipée. Le brouillon exige plusieurs étages.</small>
               <div id="chat-standard"><p>Les poids du modèle sont chargés ensemble sur le périphérique choisi. Le cache KV garde les informations déjà lues pour éviter de recalculer le texte à chaque token. Il grossit avec la conversation.</p></div>
               <div id="chat-pages" hidden>
                 <p>Les poids communs restent sur le bureau. Les spécialistes restent compressés dans les fichiers et le système garde les pages utiles en RAM. Seuls les spécialistes demandés par le routeur sont dépliés.</p>
@@ -1576,6 +1586,14 @@
                 <label>Cache des experts sur le GPU (Mio)<input type="number" id="int4-cache" required min="0" max="8192" step="1" value="256"><small>Ce placard garde des spécialistes compressés pendant la réponse. À zéro, chaque nouvelle consultation demande un transfert. Ce budget est distinct de la mémoire KV du texte.</small></label>
                 <label class="check"><input type="checkbox" id="int4-anticiper" checked>Précharger le spécialiste suivant</label>
                 <small>Le GPU reçoit le prochain dossier pendant le calcul. Deux tampons en RAM facilitent ce transfert. Le cache GPU et le préchargement sont inactifs sur CPU.</small>
+                <label class="check"><input type="checkbox" id="placement-auto">Placer les experts automatiquement</label>
+                <small>Si tout tient dans le cache GPU, les experts y restent. Sinon, Synchro privilégie la RAM si un quart de la mémoire libre suffit, puis les fichiers sur disque. Le chargement initial peut être plus lent.</small>
+                <label class="check"><input type="checkbox" id="favoris">Garder les experts fréquents en priorité</label>
+                <label class="check"><input type="checkbox" id="prediction">Anticiper la couche suivante</label>
+                <small>Avec le préchargement GPU, le dernier choix de la couche suivante sert de pronostic. Si les transferts inutiles dominent, désactive cette option.</small>
+                <label>Calcul INT4 par token<select id="projection-int4"><option value="non">Classique · PyTorch</option><option value="auto">Comparer puis choisir</option><option value="oui">Essayer la fusion Triton</option></select></label>
+                <small>Sur CUDA, la fusion lit les poids compressés pendant la multiplication. Le premier essai inclut la compilation. Le mode comparatif conserve la fusion si le gain dépasse 5 % et l’écart relatif reste sous 2 % sur le premier exemple. Le texte peut changer.</small>
+                <small>Pour une réponse courte, commence en mode classique. Pour un texte long, essaie la comparaison. Regarde le temps de chargement et de réponse, car le débit seul exclut une partie de la préparation.</small>
                 <p id="int4-estimation"></p>
                 <p>Fenêtres, pages KV et RoPE suivent le checkpoint. Tu peux choisir des seuils de sortie manuels. Le contrôleur appris est indisponible sur ce format.</p>
               </div>

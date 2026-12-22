@@ -1,5 +1,6 @@
 """Lecture seule des checkpoints INT4 de l’Atelier pour le banc d’essai."""
 import json
+import time
 from pathlib import Path
 from pickle import UnpicklingError
 
@@ -44,6 +45,8 @@ class BanqueLecture(Banque):
                 if nb:
                     actifs.append((j, slice(debut, debut+nb)))
                     debut += nb
+        if self.cache.flux and self.cache.prediction and x.size(0)==1:
+            self.cache.anticiper_route(self,actifs)
         resultat = torch.zeros_like(x)
         groupe = []
         for numero, (j, plage, data) in enumerate(self.cache.parcourir(self, actifs), 1):
@@ -60,6 +63,39 @@ class BanqueLecture(Banque):
         paire = groupe[0][1] if len(groupe) == 1 else tuple(
             torch.cat(t) for t in zip(*(data for _, data in groupe), strict=True)
         )
+        cache = self.cache
+        if (x.size(0)==1 and cache.fusion and x.is_cuda and not cache.repli
+                and self.d%8==self.h%8==0):
+            try:
+                from projection_int4 import projeter
+                cle = f"{self.d}x{self.h}x{len(groupe)}"
+                def rapide():
+                    return projeter(paire,x,self.h,self.pas)
+                if getattr(cache,"calibrer",False) and cle not in cache.mesures:
+                    import time
+                    def classique():
+                        w = deplier(paire,x.device,x.dtype).view(len(groupe),self.pas)
+                        return self.calcul(x.expand(len(groupe),-1),w,tailles,dtype=x.dtype)
+                    def mesurer(fn):
+                        y = fn()
+                        torch.cuda.synchronize(x.device)
+                        debut = time.perf_counter()
+                        for _ in range(5):
+                            fn()
+                        torch.cuda.synchronize(x.device)
+                        return y, (time.perf_counter()-debut)*200
+                    ref,ms = mesurer(classique)
+                    y,ms2 = mesurer(rapide)
+                    err = float((y-ref).float().norm()/ref.float().norm().clamp_min(1e-8))
+                    cache.mesures[cle] = dict(reference_ms=ms,fusion_ms=ms2,
+                                              actif=ms2<ms*.95 and err<.02)
+                if cache.mesures.get(cle,{}).get("actif",True):
+                    z = rapide()
+                    resultat.add_((z*poids.flatten()[positions,None]).to(x.dtype).sum(0))
+                    cache.ouvertures += 1
+                    return
+            except (ImportError,RuntimeError,AssertionError,OSError):
+                cache.repli = True
         w = deplier(paire, x.device, x.dtype).view(len(groupe), self.pas)
         for experts, plage, ns in self.decouper(tailles):
             pos = positions[plage]
@@ -126,7 +162,36 @@ def charger_pages(dossier: Path, appareil, cache_mio, groupe, anticiper):
     return (model.eval().requires_grad_(False), tokenizer, device), cache, meta["step"]
 
 
+def regler_cache(model,cache,c):
+    from config import memoire_disponible
+    banques = [r.banque for r in model.routeurs()]
+    cache.predictif = getattr(c,"favoris",False)
+    cache.fusion = getattr(c,"projection","non")!="non"
+    cache.calibrer = getattr(c,"projection","non")=="auto"
+    cache.prediction = getattr(c,"prediction",False)
+    for a,b in zip(banques,banques[1:]):
+        a.suivant = b
+    cache.placement = "mmap" if os.name!="nt" else "RAM"
+    if not getattr(c,"placement_auto",False):
+        return
+    total = sum(t.nbytes for b in banques for paire in b.etat for t in paire)
+    if cache.device.type=="cuda":
+        libre = torch.cuda.mem_get_info(cache.device)[0]
+        cache.max = min(cache.max,int(libre*.5))
+        if total<=cache.max:
+            for b in banques:
+                for i,data in enumerate(b.etat):
+                    cache.memoriser((b,i),cache.lire((b,i),data))
+            cache.placement = "VRAM"
+            return
+    if os.name!="nt" and total<(memoire_disponible()["libre"] or 0)*.25:
+        for b in banques:
+            b.etat = [tuple(t.clone() for t in paire) for paire in b.etat]
+        cache.placement = "RAM"
+
+
 def inferer(dossier, c, generer):
+    debut = time.perf_counter()
     cache = None
     try:
         try:
@@ -134,14 +199,17 @@ def inferer(dossier, c, generer):
                                                c.groupe_int4, c.anticiper_int4)
         except (KeyError, TypeError, IndexError, EOFError, UnpicklingError) as exc:
             raise ValueError("Checkpoint paginé incomplet ou incompatible.") from exc
+        regler_cache(charge[0],cache,c)
         resultat = generer(charge)
-        resultat["int4"] = dict(pas=pas, appareil=str(charge[2]), succes=cache.succes,
+        resultat["int4"] = dict(total_s=time.perf_counter()-debut, pas=pas, appareil=str(charge[2]), succes=cache.succes,
                                   octets=cache.transferts if charge[2].type == "cuda" else 0,
-                                  cache=cache.taille)
+                                  cache=cache.taille, placement=cache.placement, **cache.bilan())
         return resultat
     finally:
         if cache is not None:
-            cache.valeurs.clear()  # rompt le cycle cache → banque → cache
+            cache.valeurs.clear()
+            cache.frequences.clear()
+            cache.attente = None
             if cache.device.type == "cuda":
                 del charge
                 cache.slots.clear()

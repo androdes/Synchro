@@ -142,6 +142,87 @@ class SortieAdaptative:
                     return logits,i
 
 
+class TamponKV(list):
+    """Les vues exposent uniquement le préfixe validé, même après un rejet."""
+    def __init__(self, stats):
+        super().__init__([None,None])
+        self.stock = None
+        self.stats = stats
+
+    def ajouter(self,k,v):
+        debut = 0 if self[0] is None else self[0].size(2)
+        fin = debut+k.size(2)
+        if self.stock is None or fin > self.stock[0].size(2):
+            cap = max(16, 1 << (fin-1).bit_length())
+            stock = [t.new_empty((*t.shape[:2],cap,t.size(3))) for t in (k,v)]
+            for a,b in zip(stock,self):
+                if debut:
+                    a[:,:,:debut].copy_(b)
+            delta = sum(t.nbytes for t in stock)-sum(t.nbytes for t in self.stock or [])
+            self.stats["kv_octets"] = self.stats.get("kv_octets",0)+delta
+            self.stock = stock
+        for a,b in zip(self.stock,(k,v)):
+            a[:,:,debut:fin].copy_(b)
+        return tuple(a[:,:,:fin] for a in self.stock)
+
+
+def _speculer(model, ids, maximum, k, caches, exclus, penalite, stats):
+    # E0 est calculé une seule fois. Les autres étages vérifient le bloc causal.
+    device = model.token.weight.device
+    sortis = []
+    stats.update(proposes=0, acceptes=0)
+
+    def choisir(logits, historique):
+        z = logits.float().clone()
+        z[exclus] = -torch.inf
+        if penalite != 1 and historique:
+            ii = list(set(historique))
+            z[ii] = torch.where(z[ii]<0,z[ii]*penalite,z[ii]/penalite)
+        return int(z.argmax())
+
+    logits = model(torch.tensor([ids],device=device), caches=caches, dernier_jeton=True)
+    prochain = choisir(logits[0,-1],sortis)
+    while len(sortis)<maximum:
+        yield prochain
+        if prochain==EOS or len(sortis)+1>=maximum:
+            return
+        sortis.append(prochain)
+        essais, etats, entrees = [], [], []
+        limite = min(k,maximum-len(sortis))
+        for j in range(limite+1):
+            ctx = model.entree(torch.tensor([[essais[-1] if essais else prochain]],device=device))
+            h = model.entree_etage(0,ctx,ctx)
+            for i,bloc in enumerate(model.etages[0]):
+                h = bloc(h,kv_cache=caches[i])
+            etats.append(h)
+            entrees.append(ctx)
+            if j<limite:
+                essais.append(choisir(model.projeter_vocab(0,h)[0,0],sortis+essais))
+                if essais[-1]==EOS:
+                    break
+        stats["proposes"] += len(essais)
+        h,ctx = torch.cat(etats,1),torch.cat(entrees,1)
+        idx = len(model.etages[0])
+        for i in range(1,model.nb_etages):
+            h = model.entree_etage(i,h,ctx)
+            for bloc in model.etages[i]:
+                h = bloc(h,kv_cache=caches[idx])
+                idx += 1
+        scores = model.projeter_vocab(model.nb_etages-1,h)[0]
+        for j,z in enumerate(scores):
+            prochain = choisir(z,sortis)
+            if j==len(essais) or essais[j]!=prochain:
+                break
+            stats["acceptes"] += 1
+            yield prochain
+            sortis.append(prochain)
+            if prochain==EOS or len(sortis)>=maximum:
+                return
+        fin = len(ids)+len(sortis)
+        for cache in caches:
+            cache[:] = [t[:,:,:fin] for t in cache]
+
+
 @torch.inference_mode()
 def iterer_jetons(model, ids, maximum, temperature, seed, *, top_p=None, repetition_penalty=1., image=None, seuil_sortie=0., stats=None,
                   stabilite=False, entropie_max=None, controleur=None, collectif=None):
@@ -156,6 +237,17 @@ def iterer_jetons(model, ids, maximum, temperature, seed, *, top_p=None, repetit
     caches = [[None, None] for _ in range(nb_blocs)]
     adaptatif = SortieAdaptative(model, seuil_sortie, exclus, stabilite=stabilite, entropie_max=entropie_max,
                                  controleur=controleur,collectif=collectif) if seuil_sortie or controleur is not None or collectif is not None else None
+
+    perf = (stats or {}).get("performance",{})
+    if perf:
+        simple = adaptatif is None and image is None and not any(getattr(model,"attention_config",{}).get("fenetres") or [])
+        if simple and perf.get("kv"):
+            caches = [TamponKV(perf) for _ in caches]
+        if perf.get("speculation"):
+            if simple and model.nb_etages>1 and temperature==0:
+                yield from _speculer(model,ids,maximum,perf["speculation"],caches,exclus,repetition_penalty,perf)
+                return
+            perf["repli"] = True
 
     def projeter(entree, images=None):
         x = torch.tensor([entree], device=device)

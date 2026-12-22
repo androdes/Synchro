@@ -25,6 +25,78 @@ class Cache:
         self.max = mio * 2**20
         self.taille = self.succes = self.transferts = 0
         self.valeurs = OrderedDict()
+        self.prediction = self.predictif = self.fusion = False
+        self.frequences = {}
+        self.manques = self.ouvertures = self.utiles = self.inutiles = 0
+        self.attente = None
+        self.repli = False
+        self.mesures = {}
+        self.copies = []
+        self.calibrer = False
+        self._tampons(device, anticiper)
+
+    def ouvrir(self, data, device):
+        if self.fusion and self.device.type=="cuda" and not self.repli:
+            try:
+                from projection_int4 import ouvrir
+                cle = str(data[0].numel())
+                if self.calibrer and cle not in self.mesures:
+                    import time
+                    def essai(fn):
+                        y = fn()
+                        torch.cuda.synchronize(self.device)
+                        debut = time.perf_counter()
+                        for _ in range(3):
+                            fn()
+                        torch.cuda.synchronize(self.device)
+                        return y, (time.perf_counter()-debut)*1000/3
+                    a,ms = essai(lambda: deplier(data[:2],device,torch.float32))
+                    b,ms2 = essai(lambda: ouvrir(*data[:2]))
+                    self.mesures[cle] = dict(reference_ms=ms,fusion_ms=ms2,
+                                              actif=torch.equal(a,b) and ms2<.95*ms)
+                    del a,b
+                if not self.mesures.get(cle,{}).get("actif",True):
+                    return deplier(data[:2],device,torch.float32)
+                w = ouvrir(*data[:2])
+                self.ouvertures += 1
+                return w
+            except (ImportError,RuntimeError,AssertionError, OSError):
+                self.repli = True
+        return deplier(data[:2],device,torch.float32)
+
+    def bilan(self):
+        terminees = [a.elapsed_time(b) for a,b in self.copies if b.query()]
+        self.copies.clear()
+        return dict(copies_ms=sum(terminees),echantillon=len(terminees),cache_mio=self.max//2**20, manques=self.manques, fusion=self.ouvertures,
+                    repli=self.repli, utiles=self.utiles, inutiles=self.inutiles+int(self.attente is not None),
+                    calibration=self.mesures)
+
+    def anticiper_route(self, banque, actifs):
+        # Une seule lecture en vol, uniquement pour les poids immuables.
+        if self.attente is not None:
+            cle, data, event = self.attente
+            self.attente = None
+            if cle[0] is banque and any(i==cle[1] for i,_ in actifs):
+                courant = torch.cuda.current_stream(self.device)
+                courant.wait_event(event)
+                for t in data:
+                    t.record_stream(courant)
+                self.memoriser(cle,data)
+                self.utiles += 1
+            else:
+                self.inutiles += 1
+        banque.derniers = [i for i,_ in actifs]
+        suivant = getattr(banque,"suivant",None)
+        for i in getattr(suivant,"derniers",[]):
+            cle = (suivant,i)
+            data = suivant.etat[i]
+            if cle in self.valeurs or sum(t.nbytes for t in data)>self.max:
+                continue
+            with torch.cuda.stream(self.flux):
+                self.attente = (cle,self.lire(cle,data),self.flux.record_event())
+            break
+
+    def _tampons(self, device, anticiper):
         self.slots = [None, None]
         self.slot = 0
         self.flux = torch.cuda.Stream(device=device) if anticiper and self.device.type == "cuda" else None
@@ -45,16 +117,25 @@ class Cache:
             self.valeurs.pop(cle)
             self.taille -= taille
         while self.taille + taille > self.max:
-            self.taille -= sum(t.nbytes for t in self.valeurs.popitem(last=False)[1])
+            victime = next(iter(self.valeurs))
+            if self.predictif:
+                from itertools import islice
+                victime = min(islice(self.valeurs,8),key=lambda k:self.frequences.get(k,0))
+            self.taille -= sum(t.nbytes for t in self.valeurs.pop(victime))
         self.valeurs[cle] = valeurs
         self.taille += taille
 
     def lire(self, cle, valeurs):
         cle=self.identite(cle)
+        if self.predictif and self.max and not getattr(self,"suspendu",False):
+            self.frequences[cle] = min(255,self.frequences.get(cle,0)+1)
+            if (self.manques+self.succes)%2048==2047:
+                self.frequences = {k:v//2 for k,v in self.frequences.items() if v>1}
         if cle in self.valeurs:
             self.succes += 1
             self.valeurs.move_to_end(cle)
             return self.valeurs[cle]
+        self.manques += 1
         self.transferts += sum(t.nbytes for t in valeurs)
         if self.flux and torch.cuda.current_stream(self.device) == self.flux:
             # Deux tampons épinglés réutilisables. Ne jamais écraser une copie en vol.
@@ -68,7 +149,15 @@ class Cache:
                 tampons = entree[0]
             for t, v in zip(tampons, valeurs, strict=True):
                 t.copy_(v)
+            mesurer = (self.predictif or self.prediction or self.fusion) and len(self.copies)<32
+            if mesurer:
+                debut = torch.cuda.Event(enable_timing=True)
+                debut.record(self.flux)
             resultat = tuple(t.to(self.device, non_blocking=True) for t in tampons)
+            if mesurer:
+                fin = torch.cuda.Event(enable_timing=True)
+                fin.record(self.flux)
+                self.copies.append((debut,fin))
             self.slots[self.slot] = (tampons, self.flux.record_event())
             return resultat
         return tuple(t.to(self.device, non_blocking=True) for t in valeurs)
@@ -186,7 +275,7 @@ class RoutagePage(torch.autograd.Function):
         with torch.autocast(x.device.type, enabled=False):
             for i, (positions, tailles), data in banque.cache.parcourir(banque, morceaux):
                 banque.cache.memoriser((banque, i), data)
-                w = deplier(data[:2], x.device, torch.float32).view(len(tailles), -1)
+                w = banque.cache.ouvrir(data,x.device).view(len(tailles), -1)
                 for experts, plage, ns in banque.decouper(tailles):
                     pos = positions[plage]
                     lignes = pos // poids.shape[-1]
@@ -216,7 +305,7 @@ class RoutagePage(torch.autograd.Function):
                             for i, ns in enumerate(actifs.split(banque.tranche)) if ns.any()]
             for i, (positions, tailles) in reversed(morceaux):
                 data = banque.cache.lire((banque, i), banque.etat[i])
-                w = deplier(data[:2], x.device, torch.float32).view(len(tailles), -1)
+                w = banque.cache.ouvrir(data,x.device).view(len(tailles), -1)
                 g = torch.zeros_like(w)
                 for experts, plage, ns in (banque.decouper(tailles) if positions is not None else ()):
                     pos = positions[plage]

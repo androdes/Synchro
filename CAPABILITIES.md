@@ -88,6 +88,9 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--tranche` | type=`int` · default=`4` |  |
 | `--sauvegarde-minutes` | type=`int` · default=`5` · choices=`range(1, 1441)` | Intervalle de sauvegarde en RAM, de 1 à 1440 minutes |
 | `--cache-mio` | type=`int` · default=`256` |  |
+| `--cache-adaptatif` | action=`store_true` | Réduire le cache si le budget GPU est serré |
+| `--cache-predictif` | action=`store_true` | Protéger les tranches INT4 les plus fréquentes |
+| `--ouverture-fusionnee` | action=`store_true` | Comparer Triton et PyTorch pour décompresser les experts INT4 |
 | `--anticiper`, `--no-anticiper` | action=`argparse.BooleanOptionalAction` · default=`True` |  |
 | `--offload` | action=`store_true` | Décharge les étages en RAM entre chaque bloc |
 | `--largeurs-experts` | type=`liste_entiers` | Largeur interne commune ou liste par étage, 0 = 3 × largeur |
@@ -251,6 +254,17 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 |---|---|---|
 | `--projet` | type=`Path` · required=`True` |  |
 | `--lancer-couture` | action=`store_true` | Lancer la passe de couture globale après l'assemblage |
+
+### `python banc_adaptatif.py`
+
+| Argument | Déclaration | Aide |
+|---|---|---|
+| `dossier` | type=`Path` |  |
+| `--device` | default=`cuda:0` |  |
+| `--cache` | type=`int` · default=`384` |  |
+| `--tokens` | type=`int` · default=`64` |  |
+| `--brouillon` | type=`int` · choices=`range(5)` · default=`0` |  |
+| `--texte` | default=`La capitale de la France est` |  |
 
 ### `python banc_kernels.py`
 
@@ -850,6 +864,9 @@ Hérite de CalibrageLR
 - `tranche: int = Field(4, ge=1, le=32)`
 - `sauvegarde_minutes: int = Field(5, ge=1, le=1440)`
 - `cache_mio: int = Field(256, ge=0, le=8192)`
+- `cache_adaptatif: bool = False`
+- `cache_predictif: bool = False`
+- `ouverture_fusionnee: bool = False`
 - `anticiper: bool = True`
 - `kernels: dict | None = None`
 - `attention_config: dict | None = None`
@@ -884,12 +901,18 @@ Hérite de BaseModel
 - `cache_int4: int = Field(256, ge=0, le=8192)`
 - `groupe_int4: int = Field(4, ge=1, le=32)`
 - `anticiper_int4: bool = True`
+- `placement_auto: bool = False`
+- `favoris: bool = False`
+- `prediction: bool = False`
+- `projection: Literal['non', 'auto', 'oui'] = 'non'`
+- `kv_dynamique: bool = False`
+- `speculation: int = Field(0, ge=0, le=4)`
 - `controleur_appris: bool = False`
 - `sortie_auto: bool = False`
 - `modele: str`
 - `prompt: str = Field(min_length=1, max_length=8388608)`
 - `historique: list[dict[str, str]] = Field(default_factory=list, max_length=100)`
-- `temperature: float = Field(0.65, gt=0, le=3)`
+- `temperature: float = Field(0.65, ge=0, le=3)`
 - `top_p: float = Field(0.9, gt=0, le=1)`
 - `seuil_sortie: float = Field(0.0, ge=0, le=1)`
 - `stabilite: bool = False`
@@ -957,7 +980,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### train
 
-- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
+- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
 - Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `base` · voir Studio
 - Menu `preset-choix` · voir Studio
@@ -1037,7 +1060,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### chat
 
-- input · `temperature`, `graine-generation`, `top-p`, `jury-poids`, `jury-seuil`, `jury-memoire-chat`, `jury-contexte-chat`, `seuil-sortie`, `stabilite-sortie`, `entropie-sortie`, `penalty`, `max-tokens`, `chat-image`, `chat-auto`, `int4-groupe`, `int4-cache`, `int4-anticiper`, `api-tools`
+- input · `temperature`, `graine-generation`, `top-p`, `jury-poids`, `jury-seuil`, `jury-memoire-chat`, `jury-contexte-chat`, `seuil-sortie`, `stabilite-sortie`, `entropie-sortie`, `penalty`, `max-tokens`, `chat-image`, `chat-auto`, `kv-dynamique`, `speculation`, `int4-groupe`, `int4-cache`, `int4-anticiper`, `placement-auto`, `favoris`, `prediction`, `api-tools`
 - Menu `sondes-choix` · `toutes`, `recits`, `initial`
 - Menu `chat-mode` · `assistant`, `brut`
 - Menu `politique-sortie` · `auto`, `complet`, `appris`, `manuel`, `vote`, `arbitre`, `contextuel`, `adaptatif`
@@ -1045,6 +1068,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - Menu `jury-dimension-chat` · `16`, `32`, `64`
 - Menu `jury-appareil` · `auto`, `cpu`
 - Menu `chat-device` · `auto`, `cpu`
+- Menu `projection-int4` · `non`, `auto`, `oui`
 - Menu `api-protocole` · `openai`, `ollama`
 - textarea · `prompt`, `jury-texte`, `controleur-texte`
 - button · `chat-reset`, `corpus-probe`, `envoyer`, `jury-calibrer`, `controleur-entrainer`, `api-copier`, `skill-run`
@@ -1082,6 +1106,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
   - `diagnostic`, `score_document`, `signature_document`, `type_source`, `score_adapte`, `selection`, `empreinte`, `etage`, `specification`, `sources`, `libelle`, `ouvrir_local`, `blocs_locaux`, `empreinte_locale`, `documents_locaux`, `documents`, `Lecture`, `lots`, `cache_atelier`, `preparer`, `bilan_segment`, `apercu`, `evaluer`
 - **[audit_qualite.py](audit_qualite.py)** Suite locale versionnée. Les réponses Python sont uniquement analysées en AST.
   - `normaliser`, `ast_conforme`, `objet_json`, `verifier`, `bilan`, `executer`, `principal`
+- **[banc_adaptatif.py](banc_adaptatif.py)** Comparaison locale en lecture seule sur un checkpoint INT4.
+  - `mesurer`
 - **[banc_fabrique.py](banc_fabrique.py)** Comparaison hors apprentissage. Aucune écriture de texte ni mise à jour des poids.
   - `comparer`
 - **[banc_hierarchie.py](banc_hierarchie.py)** Mesure de pas réels sur tokens synthétiques, avec écriture puis relecture.
@@ -1153,7 +1179,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[hierarchie.py](hierarchie.py)** Apprentissage texte Syncro par étages. Une génération validée par paquet.
   - `cpu`, `lire`, `Atelier`, `recette_pages`, `entrainer`
 - **[inference_pages.py](inference_pages.py)** Lecture seule des checkpoints INT4 de l’Atelier pour le banc d’essai.
-  - `BanqueLecture`, `revision`, `fichier`, `charger_pages`, `inferer`
+  - `BanqueLecture`, `revision`, `fichier`, `charger_pages`, `regler_cache`, `inferer`
 - **[installer_classifieur.py](installer_classifieur.py)** Télécharge le classifieur qualité local utilisé par le tri intelligent de la Fabrique.
   - `principal`
 - **[kernels_cuda.py](kernels_cuda.py)** Kernels CUDA optionnels. Importés uniquement si Triton est disponible.
@@ -1163,7 +1189,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[modele.py](modele.py)** Architecture Transformer MoE généralisée à N étages locaux avec RoPE et KV-cache.
   - `verifier_phase`, `appliquer_rope`, `Experts`, `Bloc`, `compiler_etages`, `entrainer_etage`, `Modele`
 - **[modeling_syncro.py](modeling_syncro.py)** Chargeur et génération autonomes pour les exports Syncro.
-  - `construire_modele`, `charger_modele`, `jetons_prompt`, `SortieAdaptative`, `iterer_jetons`, `generer`
+  - `construire_modele`, `charger_modele`, `jetons_prompt`, `SortieAdaptative`, `TamponKV`, `iterer_jetons`, `generer`
 - **[moteurs_fabrique.py](moteurs_fabrique.py)** Tri local et apprentissage en ligne, sans exécuter le contenu du corpus.
   - `identifiant`, `domaine`, `local`, `express`, `vecteur`, `Eleve`, `cibles_encodeur`, `Encodeur`, `Moteurs`, `archives`, `amorcer`
 - **[ollama_local/adapter_llama.py](ollama_local/adapter_llama.py)** Enregistre le graphe Syncro dans la révision llama.cpp utilisée par Ollama.
@@ -1187,6 +1213,8 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[profils.py](profils.py)** Profils préconfigurés et pense-bête pour l'interface Syncro.
 - **[progression_int4.py](progression_int4.py)** Extension progressive. Chaque séquence est découpée après tokenisation.
   - `memoire`, `etage_segment`, `flux_tokens`, `sonde`, `entrainer`
+- **[projection_int4.py](projection_int4.py)** Kernels optionnels. Importés uniquement à la demande sur CUDA.
+  - `repli_compilation`, `ouvrir`, `projeter`
 - **[publication_corpus.py](publication_corpus.py)** Bibliothèque locale, audit indicatif et diffusion volontaire d’exports de la Fabrique.
   - `Selection`, `Preparation`, `Depot`, `Importation`, `Envoi`, `identifiant`, `dossier_export`, `lire_json`, `catalogue`, `signature`, `etat`, `licence`, `annotations`, `auditer`, `lire_texte`, `empreinte_fichier`, `fiche`, `preparer`, `resume`, `verifier_depot`, `paquet_local`, `correspond`, `envoyer`, `reconstituer`, `recuperer`, `installer`
 - **[publication_modele.py](publication_modele.py)** Publication d'un paquet d'inférence produit par le Studio.

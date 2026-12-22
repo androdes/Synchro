@@ -11,6 +11,9 @@ class TestAuxiliaire(unittest.TestCase):
         self.assertEqual(cible_auxiliaire(gpu, "cuda", "cuda:0"), "cpu")
         self.assertEqual(cible_auxiliaire(gpu, "cuda:0", "cpu"), "cpu")
         self.assertEqual(cible_auxiliaire(gpu[:1], "cuda:0"), "cpu")
+        gpu[1]["utilisation"] = 96
+        self.assertEqual(cible_auxiliaire(gpu, "cuda:0"), "cpu")
+        self.assertEqual(cible_auxiliaire(gpu, "cuda:0", "cuda:1"), "cuda:1")
         gpu[1]["libre"] = 512<<20
         self.assertEqual(cible_auxiliaire(gpu, "cuda:0"), "cpu")
 

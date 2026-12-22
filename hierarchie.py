@@ -118,6 +118,8 @@ class Atelier:
             m.initialiser(m.token)
         # Garder le même flux pour réutiliser les blocs CUDA entre étages.
         self.cache = Cache(self.device, c["cache_mio"], c["anticiper"])
+        self.cache.predictif = c.get("cache_predictif",False)
+        self.cache.calibrer = self.cache.fusion = c.get("ouverture_fusionnee",False)
         self.origine_croissance = getattr(self, "lus", 0)
         self.suivi = None
         from arbitre_continu import actif, Continu
@@ -283,6 +285,10 @@ class Atelier:
             libre_gpu = torch.cuda.mem_get_info(self.device)[0]
             table_gpu = m.token.weight.nbytes
             budget = (libre_gpu + table_gpu) * .90
+            if c.get("cache_adaptatif") and estime>budget:
+                limite = max(0,int((budget-max(pics))//2**20))
+                self.cache.max = limite*2**20
+                estime = max(pics)+self.cache.max
             if estime > budget:
                 delta = (estime - budget) / 2**20
                 if self.placement=="resident" and self.plan_gradient["pagine_octets"]<=budget:
@@ -359,6 +365,7 @@ class Atelier:
         persiste = actif >= 0 and c.get("cache_persistant",True) and len(indices)==1
         if not persiste:
             cache.valeurs.clear()
+            cache.frequences.clear()
             cache.taille=0
         cache.suspendu=persiste and gele
         charges = {}
@@ -453,6 +460,7 @@ class Atelier:
         cache.suspendu=False
         if not persiste:
             cache.valeurs.clear()
+            cache.frequences.clear()
             cache.taille=0
         self.stats["cache_conserve_octets"]=cache.taille
         return sorties, images, [sum(v)/len(v) if v else None for v in pertes.values()]
@@ -556,6 +564,7 @@ class Atelier:
         if c.get("actif",-1) in (-1,0):
             for g in self.opt_token.param_groups:
                 g["lr"] = c["lr"]
+        self.cache.manques = self.cache.ouvertures = 0
         self.stats = dict(cache_hits=0, octets_transmis=0, stockage=c["stockage"])
         self.routes_temoin = [None]*c["etages"]
         self.charges_temoin = None
@@ -612,6 +621,7 @@ class Atelier:
                 ecriture.result()
         if self.gpu:
             self.stats["pic_gpu"] = torch.cuda.max_memory_allocated(self.device)
+            self.stats["acceleration"] = self.cache.bilan()
             self.stats["reserve_gpu"] = torch.cuda.max_memory_reserved(self.device)
             self.stats["gradient"]["pic_gpu"] = self.stats["pic_gpu"]
         if c.get("segment"):
@@ -660,7 +670,7 @@ class Atelier:
 def recette_pages(args, objectif, actif, joint):
     from sauvegarde import recette_run
     recette=recette_run(args,objectif)
-    for k in ("stockage","cache_mio","sauvegarde_minutes","anticiper","placement_global","efficacite"):
+    for k in ("stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
         if hasattr(args,k):recette[k]=getattr(args,k)
     # L’étage ajouté appartient déjà au modèle. Ne jamais le recréer.
     if actif>=0:
@@ -774,7 +784,8 @@ def entrainer(args, arret):
         kernels=args.kernels or {},
         cache_mio=args.cache_mio,
         sauvegarde_minutes=getattr(args,"sauvegarde_minutes",5),
-        anticiper=args.anticiper,
+        anticiper=args.anticiper, cache_adaptatif=getattr(args,"cache_adaptatif",False),
+        cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False),
         stockage=args.stockage,
         checkpointing=args.gradient_checkpointing,
         refresh=min(args.steps, args.refresh),
