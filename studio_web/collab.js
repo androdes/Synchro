@@ -55,6 +55,7 @@
   }
   function titre(p) {
     const libres=p.taches.filter(t=>t.statut==='disponible');
+    if(['solo','multi'].includes(p.identite.relay?.mode))return ['Relay · '+p.identite.relay.mode,0];
     return [Object.keys(types).map(type=>{
       const nb=libres.filter(t=>t.type===type).length;
       return nb?types[type]+' · '+nb:'';
@@ -81,6 +82,10 @@
         t.statut==='disponible'?'<button class="primary" data-reserver="'+esc(t.id)+'">Réserver</button>':
         '<span>'+statuts[t.statut]+(t.contributeur?' · '+esc(t.contributeur):'')+'</span>')+'</div>'
       ).join('') || '<p class="co-note">Aucun lot publié.'+(p.local?' Ouvre Gérer pour répartir le travail.':'')+'</p>';
+    }
+    if(p&&['solo','multi'].includes(p.identite.relay?.mode)){
+      $('co-description').textContent=tr('Pilotage local. Ouvre Gérer pour suivre ou suspendre le programme.','Local schedule. Open Manage to monitor or pause.');
+      $('co-offres').replaceChildren();
     }
     $('co-mes-lots').innerHTML=engagements.map((r,i)=>
       '<div class="co-note"><small>'+esc(r.nom)+' · '+esc(r.pseudo)+'</small><strong>'+esc(r.detail)+'</strong>'+
@@ -119,6 +124,18 @@
       (m.secondes>0?' · '+Math.round(m.tokens_paquet/m.secondes)+' tok/s':'')+
       (m.pic_gpu?' · '+Math.round(m.pic_gpu/2**20)+' MiB':'');
   }
+  function phaseRelay(j){
+    const labels={rotation:['Préparation du tour','Preparing round'],local:['Calcul local','Local training'],
+      attente:['En attente des participants','Waiting for contributors'],global:['Consolidation globale','Global alignment'],
+      pause:['En pause','Paused'],fin:['Programme terminé','Schedule complete']};
+    if(j?.erreur)return j.erreur;
+    if(j?.pause&&j.etat==='En cours')return tr('Pause demandée · fin des calculs actifs','Pausing after active jobs finish');
+    return tr(...(labels[j?.phase]||['Prêt à reprendre','Ready to resume']));
+  }
+  function detailRelay(j){
+    return Object.entries(j?.calculs||{}).map(([gpu,x])=>
+      gpu+' · E'+x.etage+' · '+(x.fini?'✓ ':'' )+mesureRelay(x.mesures)).join(' / ');
+  }
   function relay(p){
     const zone=$('relay'), id=p.identite.projet_id, r=p.identite.relay;
     const api=(action,data={})=>requete(racine+'/projets/'+id+'/relay',json({...data,action}));
@@ -153,22 +170,41 @@
       projetRelay=id;phase=0;simulation=null;occupe=false;
       zone.replaceChildren();
     }
-    const titres=[t('Équipe','Team'),t('Travail','Work'),t('Vérifier','Review'),t('Retours','Returns'),t('Consolider','Align')];
+    const titres=[t('Machines','Devices'),t('Travail','Work'),t('Vérifier','Review'),t('Étages','Stages'),t('Consolider','Align')];
     const recu=p.taches.filter(x=>['terminee','integree'].includes(x.statut)).length;
     if(r)phase=recu===p.taches.length?4:3;
     const active=phase;
     const bouton=(k,v)=>'<button type="button" class="primary" data-relay="'+k+'">'+v+'</button>';
+    const local=o=>['solo','multi'].includes(o?.mode);
     const cartes=o=>'<div class="relay-grid">'+o.affectations.map((nom,i)=>{
       const lot=p.taches.find(x=>x.params.etage===i);
-      const statut=lot?({disponible:t('À réserver','To claim'),reservee:t('Réservé','Claimed'),terminee:t('Reçu','Received'),integree:t('Assemblé','Merged')})[lot.statut]:'';
-      return '<div><b>E'+i+' · '+esc(nom)+'</b><br>'+statut+(lot?.statut==='disponible'?'<button type="button" data-relay="replace" data-id="'+esc(lot.id)+'">'+t('Remplacer','Reassign')+'</button>':'')+'<small>'+t('Tour suivant · ','Next round · ')+esc(o.suivant[i])+'</small></div>';
+      const statut=lot&&local(o)?({disponible:t('En file','Queued'),reservee:t('Calcul en cours','Training'),terminee:t('Terminé','Finished')})[lot.statut]:lot?({disponible:t('À réserver','To claim'),reservee:t('Réservé','Claimed'),terminee:t('Reçu','Received'),integree:t('Assemblé','Merged')})[lot.statut]:'';
+      return '<div><b>E'+i+' · '+esc(nom)+'</b><br>'+statut+(!local(o)&&lot?.statut==='disponible'?'<button type="button" data-relay="replace" data-id="'+esc(lot.id)+'">'+t('Remplacer','Reassign')+'</button>':'')+'<small>'+t('Tour suivant · ','Next round · ')+esc(o.suivant[i])+'</small></div>';
     }).join('')+'</div>';
-    const bilan=o=>cartes(o)+'<p>'+o.pas+tr(' pas par étage · batch ',' steps per stage · batch ')+o.batch+' · '+o.consolidation+tr(' pas globaux',' global steps')+'</p><p>'+num(o.positions)+t(' positions maximum, répétitions comprises. Chaque kit inclut la base complète (',' positions at most, including repeats. Each kit includes the full base (')+fmt(o.octets_base)+t(') et le corpus. Volume brut des bases pour tous les lots · ',') and corpus. Raw model data for all kits · ')+fmt(o.octets_base*o.affectations.length)+'</p>';
+    const memoire=o=>{
+      if(!o.pics_locaux)return '';
+      const pic=Math.max(...o.pics_locaux);
+      const appareils=local(o)?[...new Set(o.affectations)]:[o.device];
+      const avertissements=appareils.filter(id=>{
+        const gpu=typeof telemetrie==='undefined'?null:telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===id);
+        return gpu?.libre>0&&gpu.libre*.9<Math.max(local(o)?pic:0,id===o.device?o.pic_global:0);
+      });
+      return '<p>'+t('VRAM estimée par appareil · étage le plus lourd ','Estimated VRAM per GPU · largest stage ')+fmt(pic)+
+        t(' · consolidation paginée ',' · paged alignment ')+fmt(o.pic_global)+'</p>'+
+        (avertissements.length?'<p class="erreur">'+esc(avertissements.join(', '))+t(' · marge insuffisante. Réduis le batch ou change de carte.',' · limited headroom. Reduce the batch or change GPUs.')+'</p>':'');
+    };
+    const bilan=o=>cartes(o)+memoire(o)+'<p>'+o.pas+t(' pas par étage · batch ',' steps per stage · batch ')+o.batch+' · '+o.consolidation+t(' pas globaux sur ',' global steps on ')+esc(o.device||'—')+'</p>'+
+      '<p><b>'+num(o.positions_total||o.positions)+t(' positions maximum sur ',' positions at most across ')+(o.tours||1)+t(' tour(s)',' round(s)')+'</b> · '+(o.vagues||1)+t(' vague(s) par tour',' wave(s) per round')+'</p>'+
+      (local(o)?'<p>'+t('Ordre de départ des files · ','Queue order · ')+o.ordre.map(i=>'E'+i).join(' → ')+t('. Aucun transfert réseau. Base partagée sur disque · ','. No network traffic. Shared base on disk · ')+fmt(o.octets_base)+'</p>':
+      '<p>'+t('Bases envoyées, avant compression, hors corpus et retours · ','Outgoing bases before compression, excluding corpus and returns · ')+fmt(o.octets_reseau??o.octets_base*o.affectations.length)+'</p>')+
+      '<small>'+t('Les mêmes textes peuvent être relus. Chaque tour conserve un modèle consolidé.','Texts can repeat. Each round keeps an aligned checkpoint.')+'</small>';
     if(!zone.firstChild||zone.dataset.lang!==lang||zone.dataset.round!==String(r?.tour)){
       const valeurs=Object.fromEntries([...zone.querySelectorAll('input')].map(e=>[e.id,e.value]));
       zone.dataset.lang=lang;zone.dataset.round=String(r?.tour);
       zone.innerHTML='<h3>Synchro Relay · '+esc(p.identite.precision.toUpperCase())+' · '+p.identite.etages+t(' étages',' stages')+'</h3><div id="relay-nav"></div>'+
-        '<div id="relay-team"><p>'+t('Comme dans une équipe de relais, chacun travaille sur sa partie du même modèle. Au tour suivant, chacun change d’étage.','Like a relay team, everyone works on a part of the same model. Each participant changes stages next round.')+'</p>'+
+        '<div id="relay-team"><label>'+t('Où entraîner le modèle ?','Where will training run?')+'<select id="relay-place"><option value="solo">'+t('Solo · une carte ou le CPU','Solo · one GPU or CPU')+'</option><option value="multi">'+t('Plusieurs GPU sur cet ordinateur','Multiple GPUs on this computer')+'</option><option value="distribue">'+t('Plusieurs ordinateurs · sur invitation','Multiple computers · invitation only')+'</option></select></label>'+
+        '<p id="relay-guide"></p><div id="relay-cards" class="fields"></div><label>'+t('Appareil principal · consolidation','Main device · alignment')+'<select id="relay-main"></select></label>'+
+        '<label>'+t('Nombre de tours','Number of rounds')+'<input id="relay-rounds" type="number" value="2" min="1" max="100"></label><p class="hint">'+t('Un tour entraîne chaque étage une fois, puis les réajuste ensemble. Commence par deux tours pour voir la rotation. Le programme s’arrête au dernier tour.','A round trains each stage once, then aligns them together. Start with two rounds to see rotation. The schedule stops after the last round.')+'</p>'+
         '<label>'+t('Pseudos des participants, séparés par des virgules','Participant names, separated by commas')+'<input id="relay-names" placeholder="Alice, Bob"></label><p class="hint">'+t('De 2 à ','From 2 to ')+p.identite.etages+t(' participants. Utilise le pseudo exact de chaque machine. Avec plus d’étages que de participants, certains reçoivent plusieurs lots.',' participants. Use each machine’s exact nickname. Some people get multiple assignments if there are more stages than people.')+'</p>'+bouton('team',t('Préparer les lots','Prepare assignments'))+'</div>'+
         '<div id="relay-work"><label>'+t('Corpus de la Fabrique','Corpus Factory dataset')+'<select id="relay-choice"><option value="">'+t('Dossier local ou archive','Local folder or archive')+'</option></select></label><label>'+t('Dossier ou archive .tar.gz','Folder or .tar.gz archive')+'<input id="relay-archive" placeholder="…/corpus.tar.gz"></label><p>'+t('Tous les participants reçoivent train.txt et validation.txt. Ne partage que des textes et des poids que tu peux distribuer.','Everyone receives train.txt and validation.txt. Only share texts and weights you may distribute.')+'</p><div class="fields">'+
         [['steps',t('Pas par étage','Steps per stage'),100],['batch',t('Batch commun','Shared batch'),1],['global',t('Pas de consolidation','Alignment steps'),10]].map(([k,label,v])=>'<label>'+label+'<input type="number" min="1" id="relay-'+k+'" value="'+v+'"></label>').join('')+'</div><p class="hint">'+t('Commence par un tour court. Un petit batch ménage la carte la plus limitée. Plus de pas locaux espacent les échanges mais les étages risquent de diverger. La consolidation les réajuste ensemble.','Start with a short round. A small batch helps the smallest GPU. More local steps reduce transfer frequency but stages may drift apart. Alignment tunes them together.')+'</p>'+bouton('back',t('Retour','Back'))+' '+bouton('preview',t('Simuler le tour','Preview round'))+'</div>'+
@@ -182,18 +218,42 @@
       const gpu=$('collab-gpu');
       $('relay-device').innerHTML=gpu.innerHTML;
       $('relay-device').value=gpu.value;
+      const place=$('relay-place'), main=$('relay-main'), cards=$('relay-cards');
+      main.innerHTML=gpu.innerHTML;main.value=gpu.value;
+      const visibles=[...gpu.options].filter(o=>o.value.startsWith('cuda:'));
+      place.options[1].disabled=visibles.length<2;
+      cards.innerHTML=visibles.map((o,i)=>'<label class="check"><input type="checkbox" value="'+esc(o.value)+'" '+(i<p.identite.etages?'checked':'')+'>'+esc(o.textContent)+'</label>').join('');
+      function appareil(){
+        const multi=place.value==='multi', distant=place.value==='distribue';
+        cards.hidden=!multi;
+        for(const el of [$('relay-names').parentElement,$('relay-names').parentElement.nextElementSibling])el.hidden=!distant;
+        $('relay-guide').textContent=distant?t('Chaque invité reçoit la base et le corpus. Dès le dernier retour, cette machine consolide et ouvre le tour suivant.','Each guest receives the base and corpus. After the last return, this computer aligns and opens the next round.'):
+          multi?t('Une file par GPU. Les étages changent de carte à chaque tour. Choisis uniquement des GPU libres capables de traiter un étage. Leurs mémoires restent séparées.','One queue per GPU. Stages switch cards each round. Only select free GPUs that can handle a stage. Memory stays separate.'):
+          t('L’appareil traite un étage à la fois. Au tour suivant, il commence par un autre étage. Aucun kit à réserver.','One stage at a time. The next round starts with a different stage. No kits to claim.');
+        const actifs=[...cards.querySelectorAll('input:checked')].map(e=>e.value);
+        for(const o of main.options)o.disabled=multi&&!actifs.includes(o.value);
+        if(main.selectedOptions[0]?.disabled)main.value=actifs[0]||'';
+      }
+      place.onchange=cards.onchange=appareil;appareil();
     }
     $('relay-nav').innerHTML=titres.map((s,i)=>'<span '+(active===i?'aria-current="step"':'')+'>'+(i+1)+' · '+s+'</span>').join('');
     for(const [i,k] of ['team','work','review'].entries())$('relay-'+k).hidden=active!==i;
-    $('relay-final').hidden=active!==4||r?.fini;
-    if(active===2)$('relay-review').innerHTML=bilan(simulation)+t('Vérifie les affectations avant de partager les kits.','Check the assignments before sharing kits.')+'<p>'+bouton('back',t('Modifier','Edit'))+' '+bouton('open',t('Ouvrir le premier tour','Open first round'))+'</p>';
+    $('relay-final').hidden=active!==4||r?.fini||!!r?.auto;
+    if(active===2)$('relay-review').innerHTML=bilan(simulation)+'<p>'+t('Après validation, les tours et consolidations s’enchaînent automatiquement.','After you start, rotation and alignment run automatically.')+'</p>'+bouton('back',t('Modifier','Edit'))+' '+bouton('open',local(simulation)?t('Lancer sur cet ordinateur','Start on this computer'):t('Publier les lots et attendre les invités','Publish assignments and wait for guests'));
     if(r){
-      $('relay-live').innerHTML='<b>'+t('Tour ','Round ')+r.tour+' · '+recu+' / '+p.taches.length+t(' étages reçus',' stages received')+'</b><progress style="width:100%" value="'+recu+'" max="'+p.taches.length+'"></progress>'+bilan(r)+'<p class="hint">'+t('Corpus par kit · ','Corpus per kit · ')+fmt(r.octets_archive)+'</p>'+
-        (active===3?t('Partage l’invitation en privé. Chaque personne réserve son étage, charge le kit, lance le calcul puis envoie son résultat.','Share the invitation privately. Each person claims their stage, loads the kit, runs it and returns the result.'):'')+
-        (r.fini?'<p>'+t('Modèle consolidé. Vérifie sa qualité avant de relancer la rotation.','Model aligned. Check its quality before rotating again.')+'</p>'+bouton('next',t('Ouvrir le tour ','Open round ')+(r.tour+1)):'');
-      if(active===4&&!occupe)api('etat').then(async e=>{
+      $('relay-live').innerHTML='<b>'+t('Tour ','Round ')+r.tour+' / '+(r.tours||r.tour)+' · '+recu+' / '+p.taches.length+t(' étages terminés',' stages completed')+'</b><progress style="width:100%" value="'+recu+'" max="'+p.taches.length+'"></progress>'+bilan(r)+(local(r)?'':'<p class="hint">'+t('Corpus par kit · ','Corpus per kit · ')+fmt(r.octets_archive)+'</p>')+
+        (!local(r)&&active===3?t('Partage l’invitation en privé. Chaque personne réserve son étage, charge le kit, lance le calcul puis envoie son résultat.','Share the invitation privately. Each person claims their stage, loads the kit, runs it and returns the result.'):'')+
+        (r.auto?'<div id="relay-controls"></div>':r.fini?'<p>'+t('Modèle consolidé. Vérifie sa qualité avant de relancer la rotation.','Model aligned. Check its quality before rotating again.')+'</p>'+bouton('next',t('Ouvrir le tour ','Open round ')+(r.tour+1)):'');
+      if((r.auto||active===4)&&!occupe)api('etat').then(async e=>{
         const j=e.job?await requete('/api/jobs/'+e.job):null;
         if(projetRelay!==id||occupe||zone.dataset.round!==String(r.tour))return;
+        if(r.auto){
+          const enCours=j?.etat==='En cours', fini=r.fini&&r.tour>=r.tours;
+          $('relay-controls').innerHTML=fini?'<b>'+t('Programme terminé · modèle dans le catalogue','Schedule complete · model in the catalog')+'</b>':
+            enCours?(j.pause?'':bouton('pause',t('Pause après les calculs en cours','Pause after current jobs'))):bouton('resume',t('Reprendre ce programme','Resume schedule'));
+          $('relay-msg').textContent=[fini?'':phaseRelay(j),detailRelay(j),mesureRelay(j?.mesures||r.mesures),e.sortie].filter(Boolean).join(' · ');
+          return;
+        }
         $('relay-msg').textContent=(e.sortie?mesureRelay(r.mesures)+' · '+e.sortie:'')||j?.erreur||(j?.mesures?mesureRelay(j.mesures):j?.progression||j?.etat||'');
         zone.querySelector('[data-relay="align"]').disabled=['En cours','En attente'].includes(j?.etat);
       }).catch(erreur);
@@ -202,11 +262,15 @@
       const k=ev.target.dataset.relay;
       if(!k||occupe)return;
       const noms=$('relay-names').value.split(',').map(s=>s.trim());
-      const opts={export:$('relay-choice').value,machines:noms.join(','),archive:$('relay-archive').value.trim(),pas:+$('relay-steps').value,batch:+$('relay-batch').value,global:+$('relay-global').value};
+      const mode=$('relay-place').value,device=$('relay-main').value,tours=+$('relay-rounds').value;
+      const cartes=[...$('relay-cards').querySelectorAll('input:checked')].map(x=>x.value);
+      const opts={mode,device,tours,cartes,auto:true,export:$('relay-choice').value,machines:noms.join(','),archive:$('relay-archive').value.trim(),pas:+$('relay-steps').value,batch:+$('relay-batch').value,global:+$('relay-global').value};
       const msg=$('relay-msg');msg.textContent='';occupe=true;ev.target.disabled=true;
       try{
         if(k==='team'){
-          if(noms.some(s=>!s)||new Set(noms).size!==noms.length||noms.length<2||noms.length>p.identite.etages)throw Error(t('Vérifie le nombre de pseudos et les doublons.','Check the number of participants and duplicate names.'));
+          if(!Number.isInteger(tours)||tours<1||tours>100)throw Error(t('Choisis de 1 à 100 tours.','Choose 1 to 100 rounds.'));
+          if(mode==='multi'&&(cartes.length<2||cartes.length>p.identite.etages))throw Error(t('Choisis de 2 GPU au nombre d’étages.','Select at least two GPUs, up to the number of stages.'));
+          if(mode==='distribue'&&(noms.some(s=>!s)||new Set(noms).size!==noms.length||noms.length<2||noms.length>p.identite.etages))throw Error(t('Vérifie le nombre de pseudos et les doublons.','Check the number of participants and duplicate names.'));
           phase=1;
         }else if(k==='back')phase--;
         else if(k==='preview'){
@@ -217,7 +281,8 @@
           simulation=plan;phase=2;
         }else{
           msg.textContent=t('Vérification en cours…','Checking…');
-          if(k==='replace'){
+          if(k==='pause'||k==='resume')await api(k==='pause'?'pause':'reprendre',{tour:r.tour});
+          else if(k==='replace'){
             const nom=prompt(t('Pseudo du remplaçant pour ce tour uniquement','Replacement nickname for this round only'));
             if(!nom){msg.textContent='';return;}
             await api('remplacer',{tour:r.tour,nom,tid:ev.target.dataset.id});
@@ -288,7 +353,82 @@
     info('Lot réservé. Tu peux charger le kit dans Ma participation.');
     await actualiser();
   }
-  // Only locally reviewed kits enter this queue. Never auto-start after a reload.
+  // Session-only opt-in for one invitation, one corpus and a bounded number of rounds.
+  let participation=null;
+  function proposerSuite(){
+    if(participation)return;
+    const r=courant,p=catalogue.find(x=>cleProjet(x)===r?.projet);
+    const plan=p?.identite.relay,lot=lotImporte?.lot;
+    const valide=plan?.auto&&plan.mode==='distribue'&&lot?.type==='etage_int4'&&lot.params.tour===plan.tour&&lot.params.corpus_inclus;
+    $('relay-follow').hidden=!valide;
+    if(!valide)return;
+    $('relay-consent').textContent=p.identite.nom+' · '+plan.pas+tr(' pas par lot · batch ',' steps per assignment · batch ')+plan.batch+
+      tr('. Si tu fais confiance au coordinateur, autorise le calcul et l’envoi de tes étages sur l’appareil choisi jusqu’au tour ','. If you trust the coordinator, allow this device to train and return your stages through round ')+plan.tours+
+      tr('. Garde cet onglet ouvert. Chaque kit télécharge le modèle et les textes.','. Keep this tab open. Each kit downloads the model and texts.');
+    $('relay-join').textContent=tr('Calculer mes tours automatiquement','Run my assignments automatically');
+    $('relay-leave').textContent=tr('Arrêter après ce lot','Stop after this assignment');
+    $('relay-join').hidden=false;$('relay-leave').hidden=true;
+  }
+  async function prochainLot(s){
+    const [p]=await requete(s.url+racine+'/projets',{headers:entete(s),signal:AbortSignal.timeout(20000)});
+    const plan=p.identite.relay;
+    if(p.identite.projet_id!==s.pid||!plan?.auto||plan.mode!=='distribue'||plan.tours!==s.fin||
+      plan.pas!==s.pas||plan.batch!==s.batch||plan.tour<s.debut||plan.tour>s.fin||
+      p.identite.precision!==s.precision||p.identite.etages!==s.n)
+      throw Error(tr('Programme modifié. Vérifie le projet.','Schedule changed. Review the project.'));
+    if(plan.fini&&plan.tour===s.fin){s.termine=true;return;}
+    const t=p.taches.find(x=>x.type==='etage_int4'&&x.statut==='disponible'&&x.params.machine===s.pseudo);
+    if(!t||s.stop)return;
+    const params=t.params;
+    const key=plan.tour+'-'+params.etage;
+    if(s.vus.has(key)||params.tour!==plan.tour||!Number.isInteger(params.etage)||params.etage<0||params.etage>=s.n||
+      params.corpus_sha256!==s.sha||params.pas!==s.pas||params.batch!==s.batch||!/^t[0-9]+$/.test(t.id))
+      throw Error(tr('Lot hors programme.','Unexpected assignment.'));
+    const a=await requete(s.url+racine+'/projets/'+s.pid+'/reserver',
+      json({tache:t.id,pseudo:s.pseudo,materiel:s.materiel,personnelle:true},entete(s)));
+    const ticket={id:t.id,type:t.type,base:p.identite.empreinte_base,nom:s.nom,projet:s.projet,
+      url:s.url,jeton:s.jeton,cle:a.cle,pseudo:s.pseudo,ttl:a.ttl,detail:detail(t)};
+    engagements.push(ticket);sauver('lots',engagements);
+    const rep=await fetch(s.url+racine+'/taches/'+t.id+'/kit',{headers:entete(ticket),redirect:'error'});
+    if(!rep.ok)throw Error('HTTP '+rep.status);
+    const data=await requete(racine+'/local/importer',{method:'POST',body:await rep.blob()});
+    const l=data.lot,b=l.params;
+    if(l.type!==t.type||l.tache_id!==t.id||l.projet_id!==s.pid||l.empreinte_base!==ticket.base||
+        b.tour!==plan.tour||b.etage!==params.etage||b.machine!==s.pseudo||b.corpus_sha256!==s.sha||
+        b.pas!==s.pas||b.batch!==s.batch||!b.corpus_inclus)throw Error(tr('Kit inattendu.','Unexpected kit.'));
+    s.vus.add(key);
+    file.push({dossier:data.dossier+'/lots/'+t.id,cle:a.cle,nom:s.nom,id:t.id,gpu:s.gpu,batch:s.batch,materiel:s.materiel});
+    dessinerFile();
+  }
+  async function participer(){
+    if(enCalcul||file.length||!courant||!lotImporte||jobLot)throw Error(tr('Termine la file en cours.','Finish the current queue first.'));
+    const p=catalogue.find(x=>cleProjet(x)===courant.projet),plan=p?.identite.relay,b=lotImporte.lot.params;
+    if(!plan?.auto||plan.tour!==b.tour||plan.mode!=='distribue'||b.machine!==courant.pseudo||!b.corpus_inclus||
+       !Number.isInteger(plan.tours)||plan.tours<plan.tour||plan.tours>100)throw Error(tr('Recharge le kit.','Reload the kit.'));
+    const s=participation={...courant,fin:plan.tours,debut:plan.tour,pas:b.pas,batch:b.batch,
+      precision:p.identite.precision,pid:p.identite.projet_id,n:p.identite.etages,sha:b.corpus_sha256,
+      gpu:$('collab-gpu').value,materiel:$('collab-materiel').value.trim(),vus:new Set([b.tour+'-'+b.etage])};
+    $('relay-join').hidden=true;$('relay-leave').hidden=false;
+    $('co-add').click();
+    const status=$('relay-volunteer');
+    try{
+      while(!s.stop&&!s.termine){
+        if(!file.length){
+          status.textContent=tr('En attente du prochain étage…','Waiting for the next stage…');
+          await prochainLot(s);
+          if(!file.length&&!s.termine)await new Promise(r=>setTimeout(r,5000));
+        }
+        if(file.length&&!s.stop){
+          status.textContent=s.nom+' · '+s.gpu+' · '+file[0].id;
+          await calculerFile();
+          if(file.length)break;
+        }
+      }
+      status.textContent=file.length?$('co-status').textContent:s.termine?tr('Programme terminé.','Schedule complete.'):tr('Participation suspendue.','Participation paused.');
+    }catch(e){status.textContent=e.message;}
+    finally{participation=null;$('relay-leave').hidden=true;}
+  }
+  // Manual work never starts on reload.
   let file = lire('queue'), volontaire=false, arret=false;
   const trouver = item => engagements.find(r=>r.cle===item.cle);
   function dessinerFile() {
@@ -332,8 +472,12 @@
       lotImporte=courant=null;
       dessinerFile();
     });
-    action('co-stop',()=>{arret=true;dessinerFile();});
-    action('co-start',async()=>{
+    action('co-stop',()=>{if(participation)participation.stop=true;arret=true;dessinerFile();});
+    action('relay-join',participer);
+    action('relay-leave',()=>{if(participation)participation.stop=true;});
+    action('co-start',calculerFile);
+  }
+  async function calculerFile(){
       if(enCalcul||volontaire||!file.length)return;
       volontaire=enCalcul=true;arret=false;
       dessinerFile();
@@ -369,7 +513,6 @@
         etat.textContent=file.length?'File suspendue.':'Toutes les contributions ont été envoyées.';
       }catch(e){etat.textContent='File suspendue. '+e.message;}
       finally{clearInterval(timer);volontaire=enCalcul=false;dessinerFile();}
-    });
   }
   function initCatalogue() {
     action('co-actualiser',actualiser);
@@ -439,23 +582,25 @@
       const projets=(await requete(racine+'/projets')).filter(p=>p.identite.relay);
       await Promise.all(projets.map(async p=>{
         const i=p.identite,r=i.relay;
-        if(r.fini||p.taches.some(x=>!['terminee','integree'].includes(x.statut)))return;
+        if(!r.auto&&(r.fini||p.taches.some(x=>!['terminee','integree'].includes(x.statut))))return;
         const e=await requete(racine+'/projets/'+i.projet_id+'/relay',json({action:'etat'}));
         if(e.job){
           const job=await requete('/api/jobs/'+e.job);
-          r.mesures=job.mesures;
-          r.libelle=job.erreur?tr('Échec de consolidation','Alignment failed'):tr('Consolidation','Alignment');
+          if(r.auto){
+            r.libelle=phaseRelay(job);r.calculs=detailRelay(job);
+          }else r.libelle=job.erreur?tr('Échec de consolidation','Alignment failed'):tr('Consolidation','Alignment');
+          r.mesures=job.mesures||r.mesures;
         }
       }));
       zone.hidden=!projets.length;
       zone.innerHTML=projets.map(p=>{
         const i=p.identite,r=i.relay,n=p.taches.filter(x=>['integree','terminee'].includes(x.statut)).length;
         return '<h3>Synchro Relay · '+esc(i.nom)+' · '+esc(i.precision.toUpperCase())+'</h3><p>'+
-          tr('Tour ','Round ')+r.tour+' · '+n+'/'+p.taches.length+tr(' étages reçus',' stages received')+' · '+
+          tr('Tour ','Round ')+r.tour+' / '+(r.tours||r.tour)+' · '+n+'/'+p.taches.length+tr(' étages reçus',' stages received')+' · '+
           esc(r.libelle||(r.fini?tr('Consolidé','Aligned'):r.fusion?tr('Assemblé','Merged'):tr('Collecte','Collecting')))+
           '</p><progress value="'+n+'" max="'+p.taches.length+'"></progress><p>'+
           p.taches.map(x=>'E'+x.params.etage+' · '+esc(x.params.machine)+' · '+esc(tr(statuts[x.statut],({reservee:'Claimed',disponible:'Available',terminee:'Received',integree:'Merged'})[x.statut]))).join(' &nbsp; / &nbsp; ')+
-          '</p>'+esc(mesureRelay(r.mesures))+' <a href="#collab">'+tr('Gérer la rotation','Manage rotation')+'</a>';
+          '</p>'+esc(r.calculs||'')+' '+esc(mesureRelay(r.mesures))+' <a href="#collab">'+tr('Gérer la rotation','Manage rotation')+'</a>';
       }).join('');
     }
     const suivi=()=>suiviRelay().catch(()=>{$('relay-run').hidden=true;});
@@ -566,7 +711,7 @@
 
   let jobLot = null;
   async function importerKit(corps, distant = false) {
-    if(enCalcul)throw Error('Attends la fin du calcul en cours.');
+    if(enCalcul||participation)throw Error('Attends la fin du calcul en cours.');
     const retour = await fetch('/api/collab/local/importer', { method: 'POST', body: corps });
     const donnees = await retour.json().catch(() => null);
     if (!retour.ok) throw new Error((donnees && donnees.detail) || `Erreur ${retour.status}`);
@@ -603,6 +748,7 @@
     if(lot.params.tour){
       $('collab-lot-info').textContent='Synchro Relay · '+detail(lot)+tr(' · Seul cet étage apprend. Lance le calcul puis envoie le résultat au coordinateur.',' · Only this stage learns. Run the job and send the result to the coordinator.');
     }else $('collab-lot-info').append(details);
+    proposerSuite();
     $('collab-execution').hidden = false;
     $('collab-envoyer').disabled = true;
     $('collab-demarrer').disabled = false;

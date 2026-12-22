@@ -36,6 +36,28 @@ def lire(path):
     return torch.load(path, weights_only=True, map_location="cpu")
 
 
+def estimer_etages(c,profils,precision,tokens):
+    """Pics par étage avant cache GPU, options supplémentaires et relais global."""
+    d = c["width"]
+    table = c["vocab"] * d
+    blocs, pics, economies = [], [], []
+    projection = 16 * min(tokens, 1024) * c["vocab"]
+    for l,n,h,q,k in profils:
+        lignes = ((2*d+1)*h+d+127)//128
+        un = lignes*(512 if precision=="bf16" else 136)
+        stable = 4*d*d+20*d+n*(d+1)+((2*d+1)*q+d if c["partage"] else 0)
+        blocs.append(l*(n*un+12*stable))
+        economies.append(8*l*stable)
+        # Même estimation par étage que memoirePages dans Studio.
+        activations = tokens * (72*d + 8*h) * (1 if c["checkpointing"] else l)
+        # Routes, probabilités, entrées de blocs conservées et temporaires BF16.
+        activations += tokens * ((24*k + 16*n) * (1 if c["checkpointing"] else l)
+                                 + (4*d*(l-1) if c["checkpointing"] else 0))
+        activations += 32 * min(2**22, tokens * min(n,c["tranche"]) * max(d,h))
+        pics.append(18*(table+stable*l) + lignes*min(c["tranche"],n)*(6144 if precision=="bf16" else 4896) + activations + projection)
+    return blocs,pics,economies
+
+
 class Atelier:
     def __init__(self, c, dossier, depart=None):
         self.c = c
@@ -206,22 +228,9 @@ class Atelier:
         d = c["width"]
         table = c["vocab"] * d
         m = self.model
-        blocs, pics, economies = [], [], []
         tokens = c["batch"] * min(c.get("segment",c["contexte"]),c["contexte"])
-        projection = 16 * min(tokens, 1024) * c["vocab"]
-        for l,n,h,q,k in zip(m.couches_etages,m.experts_etages,m.largeurs_experts,m.largeurs_partages,m.top_k_etages,strict=True):
-            lignes = ((2*d+1)*h+d+127)//128
-            un = lignes*(512 if self.cache.precision=="bf16" else 136)
-            stable = 4*d*d+20*d+n*(d+1)+((2*d+1)*q+d if c["partage"] else 0)
-            blocs.append(l*(n*un+12*stable))
-            economies.append(8*l*stable)
-            # Même estimation par étage que memoirePages dans Studio.
-            activations = tokens * (72*d + 8*h) * (1 if c["checkpointing"] else l)
-            # Routes, probabilités, entrées de blocs conservées et temporaires BF16.
-            activations += tokens * ((24*k + 16*n) * (1 if c["checkpointing"] else l)
-                                     + (4*d*(l-1) if c["checkpointing"] else 0))
-            activations += 32 * min(2**22, tokens * min(n,c["tranche"]) * max(d,h))
-            pics.append(18*(table+stable*l) + lignes*min(c["tranche"],n)*(6144 if self.cache.precision=="bf16" else 4896) + activations + projection)
+        profils = zip(m.couches_etages,m.experts_etages,m.largeurs_experts,m.largeurs_partages,m.top_k_etages,strict=True)
+        blocs,pics,economies = estimer_etages(c,profils,self.cache.precision,tokens)
         from arbitre_continu import reserve
         marge_jury = reserve(c.get("collectif"),d,c["vocab"],c["etages"],c["refresh"])
         options=c.get("efficacite") or {}

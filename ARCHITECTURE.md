@@ -205,3 +205,15 @@ Lancer `OMP_NUM_THREADS=2 python banc_precision.py` sur GPU 0. MoE de 59 351 072
 4. Le checkpoint consolidé rejoint le catalogue local. Évaluer sa qualité avant de confirmer le tour suivant. La rotation reprend cette nouvelle base. SQLite conserve l’historique des affectations et les empreintes. Garder les sorties et l’archive de corpus immuables.
 
 Seule la machine du coordinateur dispose de la route de gestion Relay. Partager le relais dédié par tunnel privé. Tester localement avec `python -m unittest test_relay` pour deux participants simulés et les deux précisions.
+
+### Programmes automatiques Relay
+
+Le Studio propose maintenant trois modes dans le même parcours. Le nombre de tours (1 à 100) borne le programme. Une ancienne invitation sans champ `auto` garde son fonctionnement manuel. La confirmation entre tours décrite précédemment concerne ce mode historique.
+
+- **Solo** utilise une file sur CPU ou sur le GPU choisi. Chaque tour décale le premier étage traité. Les branches partent de la même base gelée. Changer leur ordre ne fait pas circuler les corrections avant la consolidation.
+- **Multi-GPU local** attribue une file à chaque carte sélectionnée, décale les affectations à chaque tour et attend toutes les files avant la passe globale sur la carte principale. Chaque carte doit pouvoir traiter le plus gros étage qui lui reviendra. Les VRAM ne s’additionnent pas.
+- **Distribué** conserve les invitations, contrôles et réservations. Le pilote attend tous les retours, puis consolide sans intervention. Le participant peut autoriser depuis un premier kit vérifié les lots suivants du même projet et corpus, à budget borné. Garder son onglet ouvert. Cette autorisation de session disparaît au rechargement. Réserver ce mode aux participants de confiance.
+
+En local, les processus lisent la même base et le même dossier de textes. Chaque branche écrit ses propres pages temporaires. Elles sont supprimées après publication de la consolidation. Une archive fournie est extraite pour la lecture. Le simulateur partage le calcul des pics par étage du moteur et inclut le cache de 256 Mio et les relais de gradient. Les positions et volumes réseau sont des estimations. Les transferts de retour, le corpus, les fichiers temporaires et la contention ne sont pas inclus dans le volume des bases envoyées.
+
+Le pilote tourne dans le Studio coordinateur, indépendamment de la file des contributions. Une pause attend la fin des calculs actifs et conserve les lots terminés. Après un redémarrage, utiliser Reprendre dans la gestion du projet. Les calculs interrompus avant remise sont à refaire. Un verrou SQLite interdit deux pilotes simultanés sur le même projet. Les mesures par appareil sont celles des processus locaux. La vue distribuée suit les retours, sans estimation du débit des cartes distantes.

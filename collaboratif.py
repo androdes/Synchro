@@ -252,6 +252,9 @@ class ProjetCollab:
             try:
                 connexion.execute("BEGIN IMMEDIATE")
                 self._liberer_expires(connexion)
+                row = connexion.execute("SELECT valeur FROM meta WHERE cle='relay'").fetchone()
+                if row and json.loads(row[0]).get("mode","distribue")!="distribue":
+                    raise ErreurCollab("Ce tour est réservé au pilote local.")
                 affectation = self._ligne(connexion,tid)["params"].get("machine")
                 if affectation and affectation != pseudo.strip():
                     raise ErreurCollab("Ce lot est attribué à " + affectation)
@@ -278,6 +281,9 @@ class ProjetCollab:
         detenteur = db.execute("SELECT valeur FROM meta WHERE cle=?", ("reservation_"+tid,)).fetchone()
         if cle is not None and (not isinstance(cle, str) or not cle.isascii()):
             raise ErreurCollab("Clé de réservation invalide.")
+        row = db.execute("SELECT valeur FROM meta WHERE cle='relay'").fetchone()
+        if row and json.loads(row[0]).get("mode","distribue")!="distribue":
+            raise ErreurCollab("Ce lot est piloté localement.")
         if tache["params"].get("tour") and tache["statut"]!="reservee":
             raise ErreurCollab("Réserve cet étage avant de le remettre.")
         if detenteur or cle:
@@ -335,6 +341,8 @@ class ProjetCollab:
                 r = json.loads(row[0])
                 identite["relay"] = {k:r[k] for k in ("tour","pas","batch","consolidation","positions",
                     "affectations","suivant","octets_base","octets_archive","debut")}
+                identite["relay"].update({k:r[k] for k in ("mode","auto","tours","ordre","vagues","device",
+                    "positions_total","octets_reseau","pics_locaux","pic_global") if k in r})
                 identite["relay"].update(mesures=r.get("mesures",{}),fini=bool(r.get("sortie")), fusion=bool(r.get("fusion")))
         return {"identite": identite, "avancement": avancement, "taches": taches}
 
@@ -345,6 +353,9 @@ class ProjetCollab:
 
     def exporter_kit(self, tid, avec_moteurs=False, force=False):
         with self._conn() as connexion:
+            row = connexion.execute("SELECT valeur FROM meta WHERE cle='relay'").fetchone()
+            if row and json.loads(row[0]).get("mode","distribue")!="distribue":
+                raise ErreurCollab("Aucun kit pour un tour local.")
             tache = self._ligne(connexion, tid)
         archive = self.chemin_kit(tid)
         if archive.is_file() and not force:

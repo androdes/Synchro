@@ -958,7 +958,7 @@ Hérite de BaseModel
 
 ## Studio
 
-Identifiants des commandes et champs statiques de [index.html](studio_web/index.html), regroupés par vue.
+Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des compétences et de Relay, regroupés par vue.
 
 ### commun
 
@@ -974,17 +974,19 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 
 ### collab
 
-- input · `hub-repo`, `collab-nom`, `collab-description`, `collab-base`, `hub-target`, `co-chemin`, `collab-pas`, `collab-batch-lot`, `collab-seed`, `collab-archive-source`, `collab-corpus-sha`, `collab-fabrique-projet`, `collab-fabrique-recette`, `co-lignes`, `co-nombre`, `co-source`, `co-debut`, `collab-fabrique-seuil`, `collab-graines`, `collab-etape-branche`, `collab-checkpoint`, `collab-couture`, `collab-serveur`, `collab-jeton-saisi`, `collab-pseudo`, `collab-materiel`, `collab-fichier-kit`, `collab-archive-locale`, `collab-juge`, `collab-batch-local`, `relay-names`, `relay-archive`, `relay-steps`, `relay-batch`, `relay-global`
+- input · `hub-repo`, `collab-nom`, `collab-description`, `collab-base`, `hub-target`, `co-chemin`, `collab-pas`, `collab-batch-lot`, `collab-seed`, `collab-archive-source`, `collab-corpus-sha`, `collab-fabrique-projet`, `collab-fabrique-recette`, `co-lignes`, `co-nombre`, `co-source`, `co-debut`, `collab-fabrique-seuil`, `collab-graines`, `collab-etape-branche`, `collab-checkpoint`, `collab-couture`, `collab-serveur`, `collab-jeton-saisi`, `collab-pseudo`, `collab-materiel`, `collab-fichier-kit`, `collab-archive-locale`, `collab-juge`, `collab-batch-local`, `relay-rounds`, `relay-names`, `relay-archive`, `relay-steps`, `relay-batch`, `relay-global`
 - Menu `hub-filter` · `fabrique_corpus`, `etage_int4`, `evaluation`
 - Menu `relay-mode` · `relay`, `manual`
 - Menu `collab-type-lot` · `etage_int4`, `fabrique_corpus`, `evaluation`
 - Menu `collab-etage` · voir Studio
 - Menu `collab-profil-audit` · `express`, `complet`
 - Menu `collab-gpu` · `cpu`
+- Menu `relay-place` · voir Studio
+- Menu `relay-main` · voir Studio
 - Menu `relay-choice` · voir Studio
 - Menu `relay-device` · voir Studio
 - textarea · `hub-summary`, `collab-fabrique-plages`
-- button · `co-inviter`, `co-creer`, `hub-search`, `co-fermer`, `collab-creer`, `collab-copier`, `co-lier`, `collab-ajouter-lot`, `collab-integrer`, `co-fermer-invitation`, `collab-rejoindre`, `co-actualiser`, `data-filtre=tous`, `data-filtre=fabrique_corpus`, `data-filtre=etage_int4`, `data-filtre=evaluation`, `co-gerer`, `co-start`, `co-stop`, `co-add`, `collab-demarrer`, `collab-envoyer`, `data-relay=team`, `data-relay=back`, `data-relay=preview`, `data-relay=align`, `data-relay=open`, `data-relay=next`, `data-relay=replace`
+- button · `co-inviter`, `co-creer`, `hub-search`, `co-fermer`, `collab-creer`, `collab-copier`, `co-lier`, `collab-ajouter-lot`, `collab-integrer`, `co-fermer-invitation`, `collab-rejoindre`, `co-actualiser`, `data-filtre=tous`, `data-filtre=fabrique_corpus`, `data-filtre=etage_int4`, `data-filtre=evaluation`, `co-gerer`, `co-start`, `co-stop`, `relay-join`, `relay-leave`, `co-add`, `collab-demarrer`, `collab-envoyer`, `data-relay=team`, `data-relay=back`, `data-relay=preview`, `data-relay=align`, `data-relay=open`, `data-relay=next`, `data-relay=pause`, `data-relay=resume`, `data-relay=replace`
 
 ### train
 
@@ -1191,7 +1193,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[gui_tabs.py](gui_tabs.py)** Construction des onglets Entraînement, Génération, Chat, Routage.
   - `construire_onglets`
 - **[hierarchie.py](hierarchie.py)** Apprentissage texte Syncro par étages. Une génération validée par paquet.
-  - `cpu`, `lire`, `Atelier`, `recette_pages`, `entrainer`
+  - `cpu`, `lire`, `estimer_etages`, `Atelier`, `recette_pages`, `entrainer`
 - **[inference_pages.py](inference_pages.py)** Lecture seule des checkpoints INT4 de l’Atelier pour le banc d’essai.
   - `BanqueLecture`, `revision`, `fichier`, `charger_pages`, `regler_cache`, `inferer`
 - **[installer_classifieur.py](installer_classifieur.py)** Télécharge le classifieur qualité local utilisé par le tri intelligent de la Fabrique.
@@ -1238,7 +1240,7 @@ Identifiants des commandes et champs statiques de [index.html](studio_web/index.
 - **[recits_synthetiques.py](recits_synthetiques.py)** Des scènes contrastées. Les deux versions sont séparées avant le mélange.
   - `scenes`, `construire`
 - **[relay.py](relay.py)** Synchro Relay · rotations synchronisées sur une base paginée commune.
-  - `lire`, `enregistrer`, `plan`, `ouvrir`, `remplacer`, `consolider`
+  - `lire`, `enregistrer`, `appareils`, `empreinte_locale`, `plan`, `ouvrir`, `remplacer`, `consolider`, `corpus_tour`, `entrainer_locaux`, `piloter`
 - **[sauvegarde.py](sauvegarde.py)** Sauvegarde atomique, reprise de checkpoints et préparation du corpus.
   - `charger_token_reprise`, `greffe_vision`, `etat_rope`, `charger_poids`, `metadata_finetune`, `extraire_etage0`, `profil_extension_etages`, `charger_extension_etages`, `charger_reprise`, `tenseurs_etat`, `ecrire_checkpoint`, `Sauvegardes`, `sauver_run`, `chemin_checkpoint`, `lire_manifest`, `metadata`, `ecrire_atomique`, `poids_etage`, `lire_eclat`, `etat_eclate`, `assembler`, `sauver_eclate`, `recette_run`, `metriques`
 - **[sonde_guide.py](sonde_guide.py)** Essai isolé de la configuration proposée. Ne lit ni corpus ni optimiseur sauvegardé.

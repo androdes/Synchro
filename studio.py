@@ -612,6 +612,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio")
     jobs = {}
     annulations_envoi = {}
+    pilotes_relay = {}
     arret = {"pause": False}
 
     @asynccontextmanager
@@ -620,6 +621,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             yield
         finally:
             with verrou_jobs:
+                for _, stop in pilotes_relay.values():
+                    stop.set()
                 for identifiant, signal_envoi in annulations_envoi.items():
                     if not jobs[identifiant].get("publication"):
                         signal_envoi.set()
@@ -1757,7 +1760,10 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
     def job(identifiant: str):
         if identifiant not in jobs:
             raise HTTPException(404)
-        return dict(jobs[identifiant])
+        j=dict(jobs[identifiant])
+        if "calculs" in j:
+            j["calculs"]={k:dict(v) for k,v in list(j["calculs"].items())}
+        return j
 
     @app.post("/api/jobs/{identifiant}/annuler-envoi")
     def annuler_envoi(identifiant: str):
@@ -2157,6 +2163,28 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             destination.unlink(missing_ok=True)
         return {"statut": "terminee", "archive": retour.name}
 
+    def demarrer_relay(projet):
+        # Waiting for a remote stage must never occupy the single Studio job worker.
+        import relay
+        pid = projet.manifeste["projet_id"]
+        with verrou_jobs:
+            if pid in pilotes_relay:
+                raise ValueError("Relay est déjà actif.")
+            identifiant, stop = uuid4().hex, threading.Event()
+            pilotes_relay[pid] = identifiant,stop
+            job = jobs[identifiant] = dict(nom="Relay auto "+pid,etat="En cours",phase="rotation")
+        def travail():
+            try:
+                resultat=relay.piloter(projet,job,environnement_run(),racine,stop)
+                job.update(resultat=resultat,etat="Terminé")
+            except Exception as exc:
+                job.update(erreur=str(exc),etat="Erreur")
+            finally:
+                with verrou_jobs:
+                    pilotes_relay.pop(pid,None)
+        threading.Thread(target=travail,name="Relay-"+pid,daemon=False).start()
+        return {"id":identifiant}
+
     @app.post("/api/collab/projets/{projet_id}/relay")
     async def collab_relay(projet_id: str, request: Request):
         import relay, tarfile
@@ -2166,6 +2194,20 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             if not isinstance(p, dict):
                 raise ValueError("JSON invalide.")
             action = p.get("action")
+            if action=="pause":
+                with verrou_jobs:
+                    if projet_id in pilotes_relay:
+                        cle,stop=pilotes_relay[projet_id]
+                        stop.set()
+                        jobs[cle]["pause"]=True
+                return {"ok":True}
+            if action=="reprendre":
+                with projet._conn() as db:
+                    r=relay.lire(db)
+                if not r or not r.get("auto") or r["tour"]!=p.get("tour") or (r.get("sortie") and r["tour"]>=r["tours"]):
+                    raise ValueError("Aucun programme à reprendre.")
+                relay.appareils(r["options"],r["lots"])
+                return demarrer_relay(projet)
             if action=="remplacer":
                 return relay.remplacer(projet,p.get("tour"),p.get("tid"),p.get("nom"))
             if action=="ouvrir" and p.get("export"):
@@ -2176,10 +2218,15 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             if action == "etat":
                 with projet._conn() as db:
                     r = relay.lire(db) or {}
-                return {"sortie":r.get("sortie"), "job":next((k for k,j in reversed(list(jobs.items()))
-                        if j["nom"]==f"Relay {projet_id} · {r.get('tour')}"),None)}
+                nom="Relay auto "+projet_id if r.get("auto") else f"Relay {projet_id} · {r.get('tour')}"
+                with verrou_jobs:
+                    cle=next((k for k,j in reversed(list(jobs.items())) if j["nom"]==nom),None)
+                return {"sortie":r.get("sortie"),"job":cle}
             if action == "ouvrir":
-                return await run_in_threadpool(relay.ouvrir, projet, p)
+                plan=await run_in_threadpool(relay.ouvrir, projet, p)
+                if plan.get("auto"):
+                    plan.update(demarrer_relay(projet))
+                return plan
             if action == "consolider":
                 device = p.get("device","cpu")
                 if not re.fullmatch(r"cpu|cuda:[0-9]+", str(device)) or type(p.get("tour")) is not int:

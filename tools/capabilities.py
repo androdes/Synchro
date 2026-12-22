@@ -143,7 +143,7 @@ def generate(root=ROOT):
         fields[key] = tag
     for key in re.findall(r"\['([a-z]+)',t\(",relay):
         fields["relay-"+key] = "input"
-    for action in re.findall(r"bouton\('([a-z]+)'",relay)+["replace"]:
+    for action in re.findall(r"bouton\('([a-z]+)'",relay)+["replace","pause","resume"]:
         fields["data-relay="+action] = "button"
     commands, routes, models, modules = [], [], [], []
     legacy = [k.value for n in trees["profils.py"].body if isinstance(n, ast.Assign)
@@ -193,7 +193,7 @@ def generate(root=ROOT):
            *commands, "## API HTTP", "", "Les routes appartiennent à différents serveurs. Le protocole des workers est défini dans [worker.py](worker.py).", "",
            "| Méthode | Route | Définition |", "|---|---|---|", *routes, "",
            "## Schémas de requête", "", "Champs déclarés par classe. Consulter aussi la classe parente et les validateurs.", "", *models,
-           "## Studio", "", "Identifiants des commandes et champs statiques de [index.html](studio_web/index.html), regroupés par vue.", ""]
+           "## Studio", "", "Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des compétences et de Relay, regroupés par vue.", ""]
     for view, fields in controls.controls.items():
         out.extend([f"### {view}", ""])
         for tag in ("input", "select", "textarea", "button"):
