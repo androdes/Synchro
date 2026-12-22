@@ -1,5 +1,9 @@
 // Local UI strings. Keys are French display text, never API values.
 window.synEnglish = {
+  "Pour entraîner les étages à plusieurs, choisis une base avec au moins deux étages. Pour une collecte de textes, laisse ce champ vide.": "Choose a base with at least two stages to train together. Leave this blank to collect texts.",
+  "Proposer des lots manuellement": "Assign work manually",
+  "Choisis une base MoE BF16 ou INT4 stable pour ouvrir un tour Relay.": "Choose a stable BF16 or INT4 MoE checkpoint to start a Relay round.",
+  "Entraînement d’étage (BF16 ou INT4)": "Stage training (BF16 or INT4)",
   "En global, le dernier étage corrige aussi les précédents. Pendant une extension de contexte, cette correction traverse les étages du segment courant. Une croissance avec gel reste locale. Sur une petite carte, privilégie le placement automatique.": "In global mode, the last stage also corrects earlier ones. During context extension, this crosses the stages of the current segment. Growth with frozen stages remains local. Prefer automatic placement on smaller GPUs.",
   "Où calculer la correction globale du MoE ?": "Where should the MoE global gradient run?",
   "En mode résident ou hybride, les étages reliés gardent leurs poids communs en VRAM. Les experts arrivent par tranches, en BF16 ou INT4.": "In resident or hybrid mode, connected stages keep shared weights in VRAM. Experts arrive in groups in BF16 or INT4.",

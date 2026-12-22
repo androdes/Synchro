@@ -317,6 +317,32 @@ class TestTransportHTTP(unittest.TestCase):
         charge["tache"] = lot.json()["id"]
         self.assertEqual(self.client.post(projet+"/reserver",headers=auth,json=charge).status_code,200)
 
+    def test_relay_local_et_kit(self):
+        from fastapi.testclient import TestClient
+        from studio import creer_relais_collab
+        api = "/api/collab/projets"
+        creation = self.client.post(api,json={"nom":"Relais","base":str(self.base)}).json()
+        projet = api+"/"+creation["projet_id"]
+        url = projet+"/relay"
+        auth = {"Authorization":"Bearer "+creation["jeton"]}
+        for name in ("train.txt","validation.txt"):
+            (self.tmp/name).write_text("Bonjour")
+        options = dict(machines="Alice,Bob",batch=1,pas=10,archive=str(self.tmp))
+        options["global"] = 2
+        plan = self.client.post(url,json=dict(options,action="simuler")).json()
+        self.assertEqual(plan["suivant"],["Bob","Alice"])
+        self.assertFalse(self.client.get(api).json()[0]["taches"])
+        self.assertEqual(self.client.post(url,json=dict(options,action="ouvrir")).status_code,200)
+        self.assertEqual(self.client.post(projet+"/integrer",json={}).status_code,400)
+        public = TestClient(creer_relais_collab(self.tmp/"essais"))
+        self.assertIn(public.post(url,json={"action":"etat"},headers=auth).status_code,(403,404,405))
+        self.assertNotIn(str(self.tmp),public.get(api,headers=auth).text)
+        self.assertEqual(public.post(projet+"/reserver",headers=auth,
+                                     json=dict(tache="t001",pseudo="Bob")).status_code,409)
+        rep=public.post(projet+"/reserver",headers=auth,json=dict(tache="t001",pseudo="Alice"))
+        self.assertEqual(rep.status_code,200,rep.text)
+        self.assertNotIn(str(self.tmp),rep.text)
+
     def test_invitation_sans_acces_gestion(self):
         api = "/api/collab/projets"
         projet = self.client.post(api,json={"nom":"Atlas"}).json()

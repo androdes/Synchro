@@ -194,3 +194,14 @@ Lancer `OMP_NUM_THREADS=2 python banc_precision.py` sur GPU 0. MoE de 59 351 072
 | BF16 | 1 081,2 tok/s · 284,6 Mio | 963,5 tok/s · 219,3 Mio |
 
 `OMP_NUM_THREADS=2 python banc_contexte_pagine.py` vérifie séparément le franchissement de 1 048 576 positions sur deux petits étages de largeur 64 en 256 pas de 4 096 tokens. Les deux formats ont atteint la dernière position. Ce contrôle ne mesure ni le rappel à longue distance ni les performances du 7B.
+
+### Synchro Relay
+
+[Relay](relay.py) orchestre un projet dédié entre participants de confiance. Dans Collaborations, créer un projet avec une base MoE BF16 ou INT4 alignée et au moins deux étages existants. Les bases segmentées, les branches non assemblées et le SFT sont exclus. Le simulateur compte les positions maximales par tour, y compris les répétitions, et les octets bruts des pages de base par kit. Prévoir aussi le corpus, les retours, la fusion et les checkpoints successifs.
+
+1. Indiquer un pseudo par machine. Pour le tour T à partir de 1, l’étage i revient au participant (i + 1 − T) modulo le nombre de participants. Chaque kit contient la même base et le même corpus. Une réservation nominative reste protégée par la clé du lot. Le pseudo est une convention entre invités, sans authentification de la machine.
+2. Chaque participant entraîne son seul étage avec le batch commun et renvoie sa page et le vocabulaire pour contrôle. Une réservation libérée ou expirée peut être réaffectée pour ce tour. Les numéros de lot ne sont jamais réutilisés entre tours.
+3. Quand tous les retours sont reçus, le coordinateur déclenche la fusion et la correction globale paginée sur son appareil. Les pas de branches parallèles sont distincts du compteur global. La fusion vérifiée est réutilisable en cas d’échec de la consolidation. Les contrôles de format et d’empreinte ne mesurent pas la qualité et ne garantissent pas la bienveillance des participants.
+4. Le checkpoint consolidé rejoint le catalogue local. Évaluer sa qualité avant de confirmer le tour suivant. La rotation reprend cette nouvelle base. SQLite conserve l’historique des affectations et les empreintes. Garder les sorties et l’archive de corpus immuables.
+
+Seule la machine du coordinateur dispose de la route de gestion Relay. Partager le relais dédié par tunnel privé. Tester localement avec `python -m unittest test_relay` pour deux participants simulés et les deux précisions.

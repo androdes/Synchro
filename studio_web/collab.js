@@ -47,6 +47,7 @@
   }
   function detail(t) {
     const p=t.params;
+    if(p.tour)return tr('Tour ','Round ')+p.tour+' · E'+p.etage+' · '+p.machine+' · '+formater(p.pas)+tr(' pas',' steps');
     if(t.type==='etage_int4') return 'Étage E'+p.etage+' · '+formater(p.pas)+' pas · batch '+p.batch;
     if(t.type==='evaluation') return p.etape_ou_branche+' · '+p.profil_audit+' · '+p.graines.length+' graine(s)';
     return p.projet+' · '+Object.entries(p.plages).map(([src,[a,b]])=>
@@ -73,10 +74,11 @@
     if(p){
       $('co-projet').textContent=p.identite.nom;
       $('co-gerer').hidden=!p.local;
-      $('co-description').textContent=p.identite.description||'Choisis le travail qui te convient.';
+      $('co-description').textContent=p.identite.relay?tr('Saisis ton pseudo dans Ma participation. Réserve ton étage, charge le kit et renvoie le résultat après le calcul.','Enter your nickname under My participation. Claim your stage, load the kit and return the result after training.'):p.identite.description||'Choisis le travail qui te convient.';
       $('co-offres').innerHTML=p.taches.filter(t=>filtre==='tous'||t.type===filtre).map(t=>
         '<div class="co-ligne"><div><small>'+types[t.type]+' · '+esc(t.id)+'</small><strong>'+esc(detail(t))+'</strong></div>'+
-        (t.statut==='disponible'?'<button class="primary" data-reserver="'+esc(t.id)+'">Réserver</button>':
+        (t.statut==='disponible'&&t.params.machine&&t.params.machine!==$('collab-pseudo').value.trim()?'<span>'+tr('Attribué à ','Assigned to ')+esc(t.params.machine)+'</span>':
+        t.statut==='disponible'?'<button class="primary" data-reserver="'+esc(t.id)+'">Réserver</button>':
         '<span>'+statuts[t.statut]+(t.contributeur?' · '+esc(t.contributeur):'')+'</span>')+'</div>'
       ).join('') || '<p class="co-note">Aucun lot publié.'+(p.local?' Ouvre Gérer pour répartir le travail.':'')+'</p>';
     }
@@ -109,7 +111,127 @@
     const local=catalogue.find(v=>v.local&&v.identite.projet_id===projetCourant);
     if(local) afficherTableau(local);
   }
+  const tr=(fr,en)=>document.documentElement.lang==='en'?en:fr;
+  let projetRelay='', phase=0, simulation=null, occupe=false;
+  function mesureRelay(m){
+    if(!m?.step)return '';
+    return tr('Pas ','Step ')+m.step+' / '+m.objectif+(m.validation_bpb!=null?' · BPB '+m.validation_bpb.toFixed(3):'')+
+      (m.secondes>0?' · '+Math.round(m.tokens_paquet/m.secondes)+' tok/s':'')+
+      (m.pic_gpu?' · '+Math.round(m.pic_gpu/2**20)+' MiB':'');
+  }
+  function relay(p){
+    const zone=$('relay'), id=p.identite.projet_id, r=p.identite.relay;
+    const api=(action,data={})=>requete(racine+'/projets/'+id+'/relay',json({...data,action}));
+    const simple=!r;
+    $('co-modele').hidden=!!r;
+    const choixMode=$('relay-mode'), mode=$('relay-kind');
+    const eligible=simple&&p.identite.etages>=2&&!p.taches.length;
+    mode.hidden=!eligible;
+    if(choixMode.dataset.id!==id){choixMode.dataset.id=id;choixMode.value='relay';}
+    mode.querySelector('span').textContent=tr('Comment répartir le travail ?','How do you want to split the work?');
+    choixMode.options[0].textContent=tr('Synchro Relay · chacun change d’étage','Synchro Relay · rotate stage assignments');
+    choixMode.options[1].textContent=tr('Lots indépendants · je choisis chaque tâche','Independent jobs · choose each task');
+    choixMode.onchange=()=>relay(p);
+    const manuel=simple&&(!eligible||choixMode.value==='manual');
+    $('collab-form-lot').hidden=!manuel;
+    $('manuel-titre').hidden=!manuel;
+    $('collab-integrer').parentElement.hidden=!manuel;
+    $('collab-tableau').hidden=!simple;
+    zone.hidden=manuel;
+    if(zone.hidden){
+      if(simple&&p.identite.etages===1){
+        zone.hidden=false;
+        zone.textContent=tr('Relay attend deux étages ou plus. Ajoute d’abord E1 dans l’atelier.','Relay needs at least two stages. Add E1 in the workshop first.');
+        projetRelay='';
+      }
+      return;
+    }
+    const lang=document.documentElement.lang;
+    const t=tr, num=n=>n.toLocaleString(lang);
+    const fmt=n=>(n/2**20).toLocaleString(lang,{maximumFractionDigits:1})+t(' Mio',' MiB');
+    if(projetRelay!==id){
+      projetRelay=id;phase=0;simulation=null;occupe=false;
+      zone.replaceChildren();
+    }
+    const titres=[t('Équipe','Team'),t('Travail','Work'),t('Vérifier','Review'),t('Retours','Returns'),t('Consolider','Align')];
+    const recu=p.taches.filter(x=>['terminee','integree'].includes(x.statut)).length;
+    if(r)phase=recu===p.taches.length?4:3;
+    const active=phase;
+    const bouton=(k,v)=>'<button type="button" class="primary" data-relay="'+k+'">'+v+'</button>';
+    const cartes=o=>'<div class="relay-grid">'+o.affectations.map((nom,i)=>{
+      const lot=p.taches.find(x=>x.params.etage===i);
+      const statut=lot?({disponible:t('À réserver','To claim'),reservee:t('Réservé','Claimed'),terminee:t('Reçu','Received'),integree:t('Assemblé','Merged')})[lot.statut]:'';
+      return '<div><b>E'+i+' · '+esc(nom)+'</b><br>'+statut+(lot?.statut==='disponible'?'<button type="button" data-relay="replace" data-id="'+esc(lot.id)+'">'+t('Remplacer','Reassign')+'</button>':'')+'<small>'+t('Tour suivant · ','Next round · ')+esc(o.suivant[i])+'</small></div>';
+    }).join('')+'</div>';
+    const bilan=o=>cartes(o)+'<p>'+o.pas+tr(' pas par étage · batch ',' steps per stage · batch ')+o.batch+' · '+o.consolidation+tr(' pas globaux',' global steps')+'</p><p>'+num(o.positions)+t(' positions maximum, répétitions comprises. Chaque kit inclut la base complète (',' positions at most, including repeats. Each kit includes the full base (')+fmt(o.octets_base)+t(') et le corpus. Volume brut des bases pour tous les lots · ',') and corpus. Raw model data for all kits · ')+fmt(o.octets_base*o.affectations.length)+'</p>';
+    if(!zone.firstChild||zone.dataset.lang!==lang||zone.dataset.round!==String(r?.tour)){
+      const valeurs=Object.fromEntries([...zone.querySelectorAll('input')].map(e=>[e.id,e.value]));
+      zone.dataset.lang=lang;zone.dataset.round=String(r?.tour);
+      zone.innerHTML='<h3>Synchro Relay · '+esc(p.identite.precision.toUpperCase())+' · '+p.identite.etages+t(' étages',' stages')+'</h3><div id="relay-nav"></div>'+
+        '<div id="relay-team"><p>'+t('Comme dans une équipe de relais, chacun travaille sur sa partie du même modèle. Au tour suivant, chacun change d’étage.','Like a relay team, everyone works on a part of the same model. Each participant changes stages next round.')+'</p>'+
+        '<label>'+t('Pseudos des participants, séparés par des virgules','Participant names, separated by commas')+'<input id="relay-names" placeholder="Alice, Bob"></label><p class="hint">'+t('De 2 à ','From 2 to ')+p.identite.etages+t(' participants. Utilise le pseudo exact de chaque machine. Avec plus d’étages que de participants, certains reçoivent plusieurs lots.',' participants. Use each machine’s exact nickname. Some people get multiple assignments if there are more stages than people.')+'</p>'+bouton('team',t('Préparer les lots','Prepare assignments'))+'</div>'+
+        '<div id="relay-work"><label>'+t('Corpus de la Fabrique','Corpus Factory dataset')+'<select id="relay-choice"><option value="">'+t('Dossier local ou archive','Local folder or archive')+'</option></select></label><label>'+t('Dossier ou archive .tar.gz','Folder or .tar.gz archive')+'<input id="relay-archive" placeholder="…/corpus.tar.gz"></label><p>'+t('Tous les participants reçoivent train.txt et validation.txt. Ne partage que des textes et des poids que tu peux distribuer.','Everyone receives train.txt and validation.txt. Only share texts and weights you may distribute.')+'</p><div class="fields">'+
+        [['steps',t('Pas par étage','Steps per stage'),100],['batch',t('Batch commun','Shared batch'),1],['global',t('Pas de consolidation','Alignment steps'),10]].map(([k,label,v])=>'<label>'+label+'<input type="number" min="1" id="relay-'+k+'" value="'+v+'"></label>').join('')+'</div><p class="hint">'+t('Commence par un tour court. Un petit batch ménage la carte la plus limitée. Plus de pas locaux espacent les échanges mais les étages risquent de diverger. La consolidation les réajuste ensemble.','Start with a short round. A small batch helps the smallest GPU. More local steps reduce transfer frequency but stages may drift apart. Alignment tunes them together.')+'</p>'+bouton('back',t('Retour','Back'))+' '+bouton('preview',t('Simuler le tour','Preview round'))+'</div>'+
+        '<div id="relay-review"></div><div id="relay-live"></div><div id="relay-final"><label>'+t('Calcul de la consolidation','Alignment device')+'<select id="relay-device"></select></label><p>'+t('Sur cette machine, la correction remonte du dernier étage au premier. Le GPU charge un étage à la fois. La base initiale reste intacte.','On this machine, gradients flow from the last stage to the first. The GPU loads one stage at a time. The original base stays intact.')+'</p>'+bouton('align',t('Assembler et consolider','Merge and align'))+'</div><p role="status" id="relay-msg"></p>';
+      for(const [k,v] of Object.entries(valeurs))$(k).value=v;
+      const choix=$('relay-choice');
+      choix.onchange=()=>$('relay-archive').parentElement.hidden=!!choix.value;
+      if(!r)requete('/api/corpus/bibliotheque').then(x=>{
+        for(const v of x.exports)choix.add(new Option(v.export,v.export));
+      }).catch(()=>{});
+      const gpu=$('collab-gpu');
+      $('relay-device').innerHTML=gpu.innerHTML;
+      $('relay-device').value=gpu.value;
+    }
+    $('relay-nav').innerHTML=titres.map((s,i)=>'<span '+(active===i?'aria-current="step"':'')+'>'+(i+1)+' · '+s+'</span>').join('');
+    for(const [i,k] of ['team','work','review'].entries())$('relay-'+k).hidden=active!==i;
+    $('relay-final').hidden=active!==4||r?.fini;
+    if(active===2)$('relay-review').innerHTML=bilan(simulation)+t('Vérifie les affectations avant de partager les kits.','Check the assignments before sharing kits.')+'<p>'+bouton('back',t('Modifier','Edit'))+' '+bouton('open',t('Ouvrir le premier tour','Open first round'))+'</p>';
+    if(r){
+      $('relay-live').innerHTML='<b>'+t('Tour ','Round ')+r.tour+' · '+recu+' / '+p.taches.length+t(' étages reçus',' stages received')+'</b><progress style="width:100%" value="'+recu+'" max="'+p.taches.length+'"></progress>'+bilan(r)+'<p class="hint">'+t('Corpus par kit · ','Corpus per kit · ')+fmt(r.octets_archive)+'</p>'+
+        (active===3?t('Partage l’invitation en privé. Chaque personne réserve son étage, charge le kit, lance le calcul puis envoie son résultat.','Share the invitation privately. Each person claims their stage, loads the kit, runs it and returns the result.'):'')+
+        (r.fini?'<p>'+t('Modèle consolidé. Vérifie sa qualité avant de relancer la rotation.','Model aligned. Check its quality before rotating again.')+'</p>'+bouton('next',t('Ouvrir le tour ','Open round ')+(r.tour+1)):'');
+      if(active===4&&!occupe)api('etat').then(async e=>{
+        const j=e.job?await requete('/api/jobs/'+e.job):null;
+        if(projetRelay!==id||occupe||zone.dataset.round!==String(r.tour))return;
+        $('relay-msg').textContent=(e.sortie?mesureRelay(r.mesures)+' · '+e.sortie:'')||j?.erreur||(j?.mesures?mesureRelay(j.mesures):j?.progression||j?.etat||'');
+        zone.querySelector('[data-relay="align"]').disabled=['En cours','En attente'].includes(j?.etat);
+      }).catch(erreur);
+    }
+    zone.onclick=async ev=>{
+      const k=ev.target.dataset.relay;
+      if(!k||occupe)return;
+      const noms=$('relay-names').value.split(',').map(s=>s.trim());
+      const opts={export:$('relay-choice').value,machines:noms.join(','),archive:$('relay-archive').value.trim(),pas:+$('relay-steps').value,batch:+$('relay-batch').value,global:+$('relay-global').value};
+      const msg=$('relay-msg');msg.textContent='';occupe=true;ev.target.disabled=true;
+      try{
+        if(k==='team'){
+          if(noms.some(s=>!s)||new Set(noms).size!==noms.length||noms.length<2||noms.length>p.identite.etages)throw Error(t('Vérifie le nombre de pseudos et les doublons.','Check the number of participants and duplicate names.'));
+          phase=1;
+        }else if(k==='back')phase--;
+        else if(k==='preview'){
+          if(!opts.export&&!opts.archive)throw Error(t('Choisis un corpus.','Choose a dataset.'));
+          if(![opts.batch,opts.pas,opts.global].every(v=>Number.isInteger(v)&&v>0))throw Error(t('Entre des nombres entiers positifs.','Enter positive whole numbers.'));
+          const plan=await api('simuler',opts);
+          if(projetRelay!==id)return;
+          simulation=plan;phase=2;
+        }else{
+          msg.textContent=t('Vérification en cours…','Checking…');
+          if(k==='replace'){
+            const nom=prompt(t('Pseudo du remplaçant pour ce tour uniquement','Replacement nickname for this round only'));
+            if(!nom){msg.textContent='';return;}
+            await api('remplacer',{tour:r.tour,nom,tid:ev.target.dataset.id});
+          }else if(k==='align')await api('consolider',{tour:r.tour,device:$('relay-device').value});
+          else await api('ouvrir',k==='next'?{tour:r.tour}:opts);
+          occupe=false;msg.textContent='';await actualiser();return;
+        }
+        relay(p);
+      }catch(e){msg.textContent=e.message;}
+      finally{occupe=false;ev.target.disabled=false;}
+    };
+  }
   function afficherTableau(p) {
+    relay(p);
     window.synchroHub.prepare(p);
     $('collab-tableau').innerHTML=p.taches.map(t=>'<div class="co-ligne"><div><small>'+types[t.type]+'</small>'+esc(detail(t))+'</div><span>'+statuts[t.statut]+' '+esc(t.contributeur||'')+'</span></div>').join('');
     const etages=p.identite.etages||0;
@@ -122,7 +244,7 @@
     option.disabled=!$('collab-etage').options.length;
     if(option.disabled&&$('collab-type-lot').value==='etage_int4')$('collab-type-lot').value='fabrique_corpus';
     $('co-attacher').hidden=!!p.identite.empreinte_base;
-    $('co-modele').textContent=etages?'Base INT4 · '+etages+' étages · '+$('collab-etage').options.length+' à proposer.':'';
+    $('co-modele').textContent=etages?'Base '+(p.identite.precision||'int4').toUpperCase()+' · '+etages+' étages · '+$('collab-etage').options.length+' à proposer.':'';
     if(p.identite.graine!=null)$('collab-seed').value=p.identite.graine;
     afficherChampsLot();
   }
@@ -307,10 +429,37 @@
       requete('/api/stockage').then(volumes=>{
         const bases=$('co-bases');bases.replaceChildren();
         for(const v of Object.values(volumes))for(const [nom,x] of Object.entries(v.reprises||{})){
-          if(!x.branche&&!x.fusion&&!x.progression)bases.append(new Option(nom+' · '+x.config.etages+' étages',v.chemin+'/'+nom));
+          if(!x.branche&&!x.fusion&&!x.progression&&!x.sft)bases.append(new Option((x.config.precision_experts||'int4').toUpperCase()+' · '+nom+' · '+x.config.etages+tr(' étages',' stages'),v.chemin+'/'+nom));
         }
       }).catch(erreur);
     };
+    async function suiviRelay(){
+      if(location.hash!=='#run')return;
+      const zone=$('relay-run');
+      const projets=(await requete(racine+'/projets')).filter(p=>p.identite.relay);
+      await Promise.all(projets.map(async p=>{
+        const i=p.identite,r=i.relay;
+        if(r.fini||p.taches.some(x=>!['terminee','integree'].includes(x.statut)))return;
+        const e=await requete(racine+'/projets/'+i.projet_id+'/relay',json({action:'etat'}));
+        if(e.job){
+          const job=await requete('/api/jobs/'+e.job);
+          r.mesures=job.mesures;
+          r.libelle=job.erreur?tr('Échec de consolidation','Alignment failed'):tr('Consolidation','Alignment');
+        }
+      }));
+      zone.hidden=!projets.length;
+      zone.innerHTML=projets.map(p=>{
+        const i=p.identite,r=i.relay,n=p.taches.filter(x=>['integree','terminee'].includes(x.statut)).length;
+        return '<h3>Synchro Relay · '+esc(i.nom)+' · '+esc(i.precision.toUpperCase())+'</h3><p>'+
+          tr('Tour ','Round ')+r.tour+' · '+n+'/'+p.taches.length+tr(' étages reçus',' stages received')+' · '+
+          esc(r.libelle||(r.fini?tr('Consolidé','Aligned'):r.fusion?tr('Assemblé','Merged'):tr('Collecte','Collecting')))+
+          '</p><progress value="'+n+'" max="'+p.taches.length+'"></progress><p>'+
+          p.taches.map(x=>'E'+x.params.etage+' · '+esc(x.params.machine)+' · '+esc(tr(statuts[x.statut],({reservee:'Claimed',disponible:'Available',terminee:'Received',integree:'Merged'})[x.statut]))).join(' &nbsp; / &nbsp; ')+
+          '</p>'+esc(mesureRelay(r.mesures))+' <a href="#collab">'+tr('Gérer la rotation','Manage rotation')+'</a>';
+      }).join('');
+    }
+    const suivi=()=>suiviRelay().catch(()=>{$('relay-run').hidden=true;});
+    addEventListener('hashchange',suivi);suivi();setInterval(suivi,15000);
     addEventListener('hashchange',ouvrir);ouvrir();
     setInterval(()=>{if(location.hash==='#collab')actualiser().catch(erreur);},15000);
   }
@@ -444,12 +593,16 @@
     battement = null;
     const {lot} = donnees;
     const int4 = lot.type === 'etage_int4';
+    $('collab-batch-local').disabled=!!lot.params.tour;
+    $('collab-batch-local').value=lot.params.batch||'';
     const collecte = lot.type === 'fabrique_corpus';
     $('collab-lot-info').textContent = 'Lot ' + lot.tache_id + ' · ' + lot.type + ' · ' + lot.projet_id;
     const details = document.createElement('pre');
     details.className = 'log';
     details.textContent = JSON.stringify(lot.params, null, 2);
-    $('collab-lot-info').append(details);
+    if(lot.params.tour){
+      $('collab-lot-info').textContent='Synchro Relay · '+detail(lot)+tr(' · Seul cet étage apprend. Lance le calcul puis envoie le résultat au coordinateur.',' · Only this stage learns. Run the job and send the result to the coordinator.');
+    }else $('collab-lot-info').append(details);
     $('collab-execution').hidden = false;
     $('collab-envoyer').disabled = true;
     $('collab-demarrer').disabled = false;
@@ -578,6 +731,9 @@
   }
 
   function init() {
+    $('collab-pseudo').addEventListener('input',dessiner);
+    new MutationObserver(()=>{if(location.hash==='#collab')actualiser().catch(erreur);})
+      .observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     initCoordinateur();
     initContributeur();
     initFile();

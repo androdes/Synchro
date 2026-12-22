@@ -23,11 +23,11 @@
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=6">
   <script defer src="/assets/grand_public.js?v=local4-10"></script>
-  <link rel="stylesheet" href="/assets/collab.css?v=3">
+  <link rel="stylesheet" href="/assets/collab.css?v=4">
   <script defer src="/assets/hub.js"></script>
-  <script defer src="/assets/collab.js?v=4"></script>
+  <script defer src="/assets/collab.js?v=5"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=pagesbf16v1"></script>
+  <script defer src="/assets/en.js?v=relay1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -246,9 +246,9 @@
                   <label>Description<input id="collab-description" maxlength="240"></label>
                 </div>
                 <p class="hint">Un nom suffit pour commencer. Tu peux répartir les textes dès maintenant et ajouter le modèle plus tard.</p>
-                <details><summary>Associer un modèle INT4 dès la création</summary>
+                <div><strong>Synchro Relay · MoE BF16 / INT4</strong><p>Pour entraîner les étages à plusieurs, choisis une base avec au moins deux étages. Pour une collecte de textes, laisse ce champ vide.</p>
                   <label>Base du projet<input id="collab-base" list="co-bases" placeholder="Choisir un checkpoint ou saisir son chemin"></label>
-                </details>
+                </div>
                 <datalist id="co-bases"></datalist>
                 <div class="actions"><button class="primary" id="collab-creer" type="submit">Créer le projet</button></div>
               </form>
@@ -272,15 +272,17 @@
                 </details>
                 <div id="co-attacher" class="co-note">
                   <strong>Commencer par le corpus</strong>
-                  <p>Pour proposer des étages, ajoute un checkpoint INT4 stable. Il restera associé au projet.</p>
-                  <div class="actions"><input id="co-chemin" list="co-bases" placeholder="Dossier INT4" aria-label="Base INT4 à associer"><button id="co-lier">Associer le modèle</button></div>
+                  <p>Choisis une base MoE BF16 ou INT4 stable pour ouvrir un tour Relay.</p>
+                  <div class="actions"><input id="co-chemin" list="co-bases" placeholder="Dossier BF16 / INT4" aria-label="Base BF16 / INT4 à associer"><button id="co-lier">Associer le modèle</button></div>
                 </div>
                 <p id="co-modele" class="hint"></p>
-                <h3>Proposer du travail</h3>
+                <label id="relay-kind" translate="no" hidden><span></span><select id="relay-mode"><option value="relay">Synchro Relay</option><option value="manual"></option></select></label>
+                <section id="relay" class="co-note" translate="no" hidden></section>
+                <h3 id="manuel-titre">Proposer des lots manuellement</h3>
                 <form id="collab-form-lot">
                   <div class="fields">
                     <label>Type de lot<select id="collab-type-lot">
-                      <option value="etage_int4">Entraînement d’étage (branche INT4)</option>
+                      <option value="etage_int4">Entraînement d’étage (BF16 ou INT4)</option>
                       <option value="fabrique_corpus">Collecte et filtrage de corpus (Fabrique)</option>
                       <option value="evaluation">Évaluation et sondes qualité</option>
                     </select></label>
@@ -1449,6 +1451,7 @@
         <p id="courbes-source-info" class="hint" role="status"></p>
           <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
           <div id="extraits-validation" class="stack" role="status"></div>
+        <section translate="no" class="panel" id="relay-run" hidden></section>
         <section id="suite-run" class="panel suite-studio" translate="no" hidden></section>
         <details class="panel" id="donnees-verification" hidden>
           <summary id="titre-empreintes">Comparer les données</summary>

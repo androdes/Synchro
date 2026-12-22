@@ -2157,6 +2157,39 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             destination.unlink(missing_ok=True)
         return {"statut": "terminee", "archive": retour.name}
 
+    @app.post("/api/collab/projets/{projet_id}/relay")
+    async def collab_relay(projet_id: str, request: Request):
+        import relay, tarfile
+        projet = _projet_local(request, projet_id)
+        try:
+            p = await request.json()
+            if not isinstance(p, dict):
+                raise ValueError("JSON invalide.")
+            action = p.get("action")
+            if action=="remplacer":
+                return relay.remplacer(projet,p.get("tour"),p.get("tid"),p.get("nom"))
+            if action=="ouvrir" and p.get("export"):
+                from publication_corpus import dossier_export
+                p["archive"]=str(dossier_export(fabrique.RACINE,p["export"]))
+            if action == "simuler" and projet.manifeste.get("base"):
+                return relay.plan(projet.manifeste["base"], p)
+            if action == "etat":
+                with projet._conn() as db:
+                    r = relay.lire(db) or {}
+                return {"sortie":r.get("sortie"), "job":next((k for k,j in reversed(list(jobs.items()))
+                        if j["nom"]==f"Relay {projet_id} · {r.get('tour')}"),None)}
+            if action == "ouvrir":
+                return await run_in_threadpool(relay.ouvrir, projet, p)
+            if action == "consolider":
+                device = p.get("device","cpu")
+                if not re.fullmatch(r"cpu|cuda:[0-9]+", str(device)) or type(p.get("tour")) is not int:
+                    raise ValueError("Vérifie le tour et le périphérique.")
+                return soumettre(f"Relay {projet_id} · {p['tour']}",
+                    lambda job: relay.consolider(projet,p["tour"],device,job,environnement_run(),racine))
+            raise ValueError("Action Relay inconnue.")
+        except (ValueError,OSError,KeyError,tarfile.TarError) as exc:
+            raise HTTPException(400,str(exc)) from None
+
     @app.post("/api/collab/projets/{projet_id}/integrer")
     async def collab_integrer(projet_id: str, request: Request):
         _local(request)

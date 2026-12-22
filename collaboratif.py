@@ -103,6 +103,13 @@ class ProjetCollab:
             raise ErreurCollab(f"Projet introuvable : {self.dossier}")
         self.manifeste = json.loads(self.chemin_manifeste.read_text(encoding="utf-8"))
 
+        if self.chemin_etat.is_file():
+            with self._conn() as db:
+                row = db.execute("SELECT valeur FROM meta WHERE cle='relay'").fetchone()
+                if row:
+                    r = json.loads(row[0])
+                    self.manifeste.update(base=r["base"], empreinte_base=r["empreinte_base"])
+
     @classmethod
     def creer(cls, dossier, nom, description, base=None, taches=(), jeton=None):
         dossier = Path(dossier)
@@ -195,6 +202,8 @@ class ProjetCollab:
         ids = []
         with self._conn() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM meta WHERE cle='relay'").fetchone():
+                raise ErreurCollab("Relay gère les lots de ce projet.")
             existants = [json.loads(row[0]) for row in db.execute(
                 "SELECT params FROM taches WHERE type=?", (type_tache,))]
             nombre = db.execute("SELECT COUNT(*) FROM taches").fetchone()[0]
@@ -243,6 +252,9 @@ class ProjetCollab:
             try:
                 connexion.execute("BEGIN IMMEDIATE")
                 self._liberer_expires(connexion)
+                affectation = self._ligne(connexion,tid)["params"].get("machine")
+                if affectation and affectation != pseudo.strip():
+                    raise ErreurCollab("Ce lot est attribué à " + affectation)
                 res = connexion.execute(
                     "UPDATE taches SET statut='reservee', contributeur=?, materiel=?, ttl=?, maj=?"
                     " WHERE id=? AND statut='disponible'",
@@ -266,6 +278,8 @@ class ProjetCollab:
         detenteur = db.execute("SELECT valeur FROM meta WHERE cle=?", ("reservation_"+tid,)).fetchone()
         if cle is not None and (not isinstance(cle, str) or not cle.isascii()):
             raise ErreurCollab("Clé de réservation invalide.")
+        if tache["params"].get("tour") and tache["statut"]!="reservee":
+            raise ErreurCollab("Réserve cet étage avant de le remettre.")
         if detenteur or cle:
             if not detenteur or tache["statut"] != "reservee" or not secrets.compare_digest(
                     detenteur[0], cle or ""):
@@ -314,7 +328,14 @@ class ProjetCollab:
             fichier = Path(self.manifeste["base"]) / "hierarchie.json"
             if fichier.is_file():
                 arch = json.loads(fichier.read_text())["architecture"]
-                identite.update(etages=arch["etages"], graine=arch.get("seed"))
+                identite.update(etages=arch["etages"], graine=arch.get("seed"), precision=arch.get("precision_experts","int4"))
+        with self._conn() as db:
+            row = db.execute("SELECT valeur FROM meta WHERE cle='relay'").fetchone()
+            if row:
+                r = json.loads(row[0])
+                identite["relay"] = {k:r[k] for k in ("tour","pas","batch","consolidation","positions",
+                    "affectations","suivant","octets_base","octets_archive","debut")}
+                identite["relay"].update(mesures=r.get("mesures",{}),fini=bool(r.get("sortie")), fusion=bool(r.get("fusion")))
         return {"identite": identite, "avancement": avancement, "taches": taches}
 
     # -- Transport fichier : kits et contributions ------------------------------------
@@ -403,6 +424,8 @@ class ProjetCollab:
                    "empreinte_base": self.empreinte_lot(tache["type"])}
             contribution = valider_contribution(lot, extrait, base=self.manifeste["base"])
             auteur = pseudo or contribution["pseudo"]
+            if tache["params"].get("tour") and auteur!=tache["contributeur"]:
+                raise ErreurCollab("Remise hors affectation.")
             destination = self.dossier_contribution(tete["tache_id"], auteur)
             destination.parent.mkdir(parents=True, exist_ok=True)
             copie = Path(tmp) / "remise.tar.gz"
@@ -438,6 +461,9 @@ class ProjetCollab:
                 verrou.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError as exc:
                 raise ErreurCollab("Intégration déjà en cours.") from exc
+            with self._conn() as db:
+                if db.execute("SELECT 1 FROM meta WHERE cle='relay'").fetchone():
+                    raise ErreurCollab("Utilise la consolidation Relay.")
             return self._integrer(lancer_couture)
 
     def _integrer(self, lancer_couture):
@@ -633,7 +659,7 @@ def valider_contribution(lot, dossier_contrib, base=None):
         if reference:
             if branche.get("step") != reference["step"] + lot["params"]["pas"]:
                 raise ErreurCollab("La branche ne couvre pas le nombre de pas demandé.")
-            clefs = ("width", "layers", "etages", "experts", "top_k", "partage", "contexte", "vocab",
+            clefs = ("precision_experts", "width", "layers", "etages", "experts", "top_k", "partage", "contexte", "vocab",
                      "couches_etages", "experts_etages", "top_k_etages", "largeurs_experts", "largeurs_partages", "attention_config")
             if any(branche["architecture"].get(c) != reference["architecture"].get(c) for c in clefs):
                 raise ErreurCollab("Dimensions de la branche différentes de la base.")

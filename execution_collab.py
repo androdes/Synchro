@@ -89,6 +89,8 @@ def executer_lot(dossier, lot, options, job, env):
         if not archive.exists():
             archive = Path(options.get("archive") or "")
         batch = int(options.get("batch") or p["batch"])
+        if p.get("tour") and batch != p["batch"]:
+            raise ErreurCollab("Relay impose le batch commun du tour.")
         if batch < 1:
             raise ErreurCollab("Batch local invalide.")
         with tempfile.TemporaryDirectory(dir=dossier) as tmp:
@@ -149,6 +151,14 @@ def _processus(cmd, dossier, env, job, audit=False):
                         job["progression"] = str(obj["progression"])
             elif ligne.strip():
                 job["progression"] = ligne.strip()[:240]
+                if ligne.startswith(("avec {","sans {")):
+                    try:
+                        point=json.loads(ligne.split(" ",1)[1])
+                    except ValueError:
+                        continue
+                    job["mesures"]={k:point[k] for k in ("step","objectif","validation_bpb","pic_gpu",
+                        "tokens_paquet","secondes","precision_experts") if k in point}
+                    job["progression"]=f"{point.get('step')} / {point.get('objectif')}"
     if proc.returncode:
         raise ErreurCollab(f"Échec du lot (code {proc.returncode}). Journal local · {journal}")
     return rapport

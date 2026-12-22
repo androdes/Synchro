@@ -87,3 +87,11 @@
 #hub-list article, #hub-preview, #co-queue { overflow-wrap: anywhere; }
 #hub-list a, #hub-publish { color: var(--accent, #76e3cf); text-decoration: underline; }
 #hub-preview { white-space: pre-wrap; }
+#relay {padding:18px;overflow-wrap:anywhere}
+#relay-nav,.relay-grid {display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+#relay-nav span,.relay-grid>div {border:1px solid var(--line);border-radius:10px;padding:10px;flex:1 1 105px}
+#relay-nav [aria-current] {border-color:#68decd;background:#163339;color:#98f1dc}
+#relay small {display:block;margin-top:8px}
+#relay progress,#relay-run progress {accent-color:#68decd;margin-top:10px}
+#relay p {margin:12px 0}
+#relay button {margin:4px 0}

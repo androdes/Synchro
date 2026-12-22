@@ -137,6 +137,14 @@ def generate(root=ROOT):
         else:
             controls.controls["run" if key=="skill-freq" else "chat"][key]=tag
     js = "\n".join(f.read_text(encoding="utf-8") for f in sorted((root/"studio_web").glob("*.js")))
+    relay = (root/"studio_web/collab.js").read_text(encoding="utf-8")
+    fields = controls.controls["collab"]
+    for tag, key in re.findall(r'<(input|select) [^>]*?id="(relay-[a-z-]+)"',relay):
+        fields[key] = tag
+    for key in re.findall(r"\['([a-z]+)',t\(",relay):
+        fields["relay-"+key] = "input"
+    for action in re.findall(r"bouton\('([a-z]+)'",relay)+["replace"]:
+        fields["data-relay="+action] = "button"
     commands, routes, models, modules = [], [], [], []
     legacy = [k.value for n in trees["profils.py"].body if isinstance(n, ast.Assign)
               and expr(n.targets[0]) == "PROFILS" and isinstance(n.value, ast.Dict)
