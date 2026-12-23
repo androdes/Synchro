@@ -2,9 +2,11 @@
 
 # Synchro
 
-[Try the live femto demo](https://huggingface.co/spaces/Androde/synchro)
+**Give everyone the means to build their own AI and the freedom to build together what no one could build alone.**
 
-**Build a language model on your own computer. Watch it learn. Grow it one stage at a time.**
+You choose the training data, keep the model weights, and decide who to work with.
+
+[Try the live femto demo](https://huggingface.co/spaces/Androde/synchro)
 
 [Get started](#get-started) · [First experiment](#your-first-experiment) · [Hardware](#what-can-my-computer-handle) · [Documentation](#go-deeper) · [Français](README.fr.md)
 
@@ -12,7 +14,7 @@
 
 ![Synchro Studio showing a local GPU memory estimate and the choices to train, collaborate or try a model](docs/studio-en.png)
 
-What happens if you give a language model one more layer of thinking? In Synchro, you can stop at an early stage, read its prediction, and see whether the next stage actually improves it.
+Start on your own computer with a few texts you know well. Train one stage, give it a sentence to finish, then add a second stage and compare their answers.
 
 **Synchro Studio** runs in your browser. You choose the text, design the model, train it, and try the result in the same workspace. Start with a tiny experiment on one computer or share the work with friends.
 
@@ -22,7 +24,7 @@ What happens if you give a language model one more layer of thinking? In Synchro
 - **A storyteller.** Train on stories you have permission to use. Give two checkpoints the same opening line and see which one keeps track of the characters.
 - **A model that grows with you.** Start with one stage, freeze it, and train the next. Run a joint training pass later to help the stages work together.
 - **A mixture of experts on a single GPU.** Keep compressed experts in RAM or on disk. Synchro moves small groups onto the GPU as it needs them.
-- **A shared project.** Create a project before you have a model. Invite contributors to reserve parts of the dataset or train separate stages from a shared INT4 checkpoint.
+- **A shared project.** Create a project before you have a model. With **Synchro Relay**, contributors can train separate stages from a shared BF16 or INT4 checkpoint. The coordinator brings the stages back together for a joint training pass, then rotates assignments for the next round.
 
 ## Get started
 

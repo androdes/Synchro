@@ -550,3 +550,14 @@ body.mode-simple .gp-court {
 }
 .top #studio-language, .top .gp-mode-btn { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 1150px) { .top { flex-wrap: wrap; } }
+
+#accueil .intro .gp-mission {
+  max-width: 62ch;
+  margin: .65rem 0 .4rem;
+  color: var(--mint);
+  font-size: clamp(1.05rem, 1.5vw, 1.35rem);
+  line-height: 1.35;
+  font-weight: 600;
+  text-wrap: balance;
+}
+#accueil .intro .gp-autonomie { margin-bottom: .85rem; }

@@ -1,15 +1,16 @@
 # Synchro
 
+**Permettre à chacun de créer son intelligence artificielle et à plusieurs de construire ensemble celle qu’aucun ne pourrait construire seul.**
+
+Tu choisis les textes, tu gardes les poids du modèle et tu décides avec qui partager le travail.
+
 [Essayer la démo femto](https://huggingface.co/spaces/Androde/synchro)
 
 [English](README.md) · Français
 
-Entraîne et exécute des Transformers denses ou MoE par étages. Avec la pagination
-INT4, les spécialistes passent en mémoire par tranches. Les poids communs et les
-calculs du lot doivent encore tenir en mémoire. Le gradient peut être local,
-groupé ou global selon la configuration. Le Studio web fournit une
-interface complète pour lancer un entraînement, surveiller la télémétrie et
-générer du texte en temps réel.
+Dans **Synchro Studio**, tu peux commencer sur ton ordinateur avec des textes que tu connais. Entraîne un premier étage, donne-lui une phrase à poursuivre, puis ajoute un étage et compare les deux réponses.
+
+Avec **Synchro Relay**, plusieurs personnes peuvent partir de la même sauvegarde et entraîner chacune un étage. Le coordinateur réunit les contributions et réajuste les étages ensemble. Au tour suivant, les rôles changent.
 
 ---
 
