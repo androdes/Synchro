@@ -54,6 +54,8 @@ def estimer_etages(c,profils,precision,tokens):
         activations += tokens * ((24*k + 16*n) * (1 if c["checkpointing"] else l)
                                  + (4*d*(l-1) if c["checkpointing"] else 0))
         activations += 32 * min(2**22, tokens * min(n,c["tranche"]) * max(d,h))
+        if c.get("mode_experts") in ("auto","groupe"):
+            activations += 24 * min(2**24,tokens*min(n,c["tranche"])*max(d,h))
         pics.append(18*(table+stable*l) + lignes*min(c["tranche"],n)*(6144 if precision=="bf16" else 4896) + activations + projection)
     return blocs,pics,economies
 
@@ -147,6 +149,8 @@ class Atelier:
         # Garder le même flux pour réutiliser les blocs CUDA entre étages.
         self.cache = Cache(self.device, c["cache_mio"], c["anticiper"])
         self.cache.precision = precision
+        self.cache.mode_experts = c.get("mode_experts","standard")
+        self.cache.retour_direct = c.get("retour_direct",False)
         self.cache.predictif = c.get("cache_predictif",False)
         self.cache.calibrer = self.cache.fusion = c.get("ouverture_fusionnee",False)
         self.origine_croissance = getattr(self, "lus", 0)
@@ -384,6 +388,7 @@ class Atelier:
         # pas évincer les tranches qui viennent d’être mises à jour par Lion.
         persiste = actif >= 0 and c.get("cache_persistant",True) and len(indices)==1
         if not persiste:
+            cache.reserver(0)
             cache.valeurs.clear()
             cache.frequences.clear()
             cache.taille=0
@@ -395,6 +400,8 @@ class Atelier:
             lignes = sum(l*n*(((2*d+1)*h+d+127)//128)
                          for l,n,h in zip(m.couches_etages,m.experts_etages,m.largeurs_experts,strict=True))
             complet = lignes*(512 if cache.precision=="bf16" else 136) <= cache.max
+            cache.reserver(cache.max-lignes*136 if complet and cache.precision=="int4"
+                           and cache.mode_experts!="standard" and self.device.type=="cuda" else 0)
         cache.suspendu=persiste and gele and not complet
         charges = {}
         for i in indices:
@@ -402,6 +409,7 @@ class Atelier:
             if persiste and not cache.suspendu:
                 for j,r in enumerate(routeurs):
                     r.banque.identifiant=(i,j)
+                    r.banque.gele=gele
             charges[i] = modules, routeurs, opt
         sorties, pertes = [], {i:[] for i in indices}
         m.token.requires_grad_(vocab)
@@ -487,6 +495,7 @@ class Atelier:
         self.stats["octets_transmis"] += cache.transferts
         cache.suspendu=False
         if not persiste:
+            cache.reserver(0)
             cache.valeurs.clear()
             cache.frequences.clear()
             cache.taille=0
@@ -593,6 +602,7 @@ class Atelier:
             for g in self.opt_token.param_groups:
                 g["lr"] = c["lr"]
         self.cache.manques = self.cache.ouvertures = 0
+        self.cache.groupes = self.cache.retours = self.cache.hits_chauds = 0
         self.stats = dict(precision_experts=self.cache.precision,cache_hits=0, octets_transmis=0, stockage=c["stockage"])
         self.routes_temoin = [None]*c["etages"]
         self.charges_temoin = None
@@ -698,7 +708,7 @@ class Atelier:
 def recette_pages(args, objectif, actif, joint):
     from sauvegarde import recette_run
     recette=recette_run(args,objectif)
-    for k in ("precision_experts","stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
+    for k in ("mode_experts","retour_direct","precision_experts","stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
         if hasattr(args,k):recette[k]=getattr(args,k)
     # L’étage ajouté appartient déjà au modèle. Ne jamais le recréer.
     if actif>=0:
@@ -813,7 +823,7 @@ def entrainer(args, arret):
         cache_mio=args.cache_mio,
         sauvegarde_minutes=getattr(args,"sauvegarde_minutes",5),
         anticiper=args.anticiper, cache_adaptatif=getattr(args,"cache_adaptatif",False),
-        cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False),
+        mode_experts=getattr(args,"mode_experts","standard"),retour_direct=getattr(args,"retour_direct",False), cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False),
         stockage=args.stockage,
         checkpointing=args.gradient_checkpointing,
         refresh=min(args.steps, args.refresh),

@@ -318,6 +318,8 @@ class Entrainement(CalibrageLR):
     cache_mio: int = Field(256,ge=0,le=8192)
     precision_experts: Literal["bf16","int4"] | None = None
     cache_adaptatif: bool = False
+    mode_experts: Literal["standard","cache","auto","groupe"] = "standard"
+    retour_direct: bool = False
     cache_predictif: bool = False
     ouverture_fusionnee: bool = False
     anticiper: bool = True
@@ -1297,7 +1299,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                            context=c.contexte, vocab_size=c.vocab, batch_size=c.batch, steps=c.pas,
                            report=c.report, refresh=c.refresh, lr=c.lr, device=c.device, text_field=c.text_field, seed=c.seed)
             if pagine:
-                options.update(precision_experts=c.precision_experts or "int4",placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
+                options.update(mode_experts=c.mode_experts,precision_experts=c.precision_experts or "int4",placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
                 if croissance:
                     options["construction_int4"]=croissance.model_dump_json()
                 if c.reprise_pages and manifeste.get("sft_masque"):
@@ -1311,7 +1313,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     options.update(base_longue=reprise,parcours_int4=c.parcours_int4.model_dump_json())
                 elif (croissance or c.atelier_corpus) and c.reprise_pages:options["base_construction"]=reprise
                 elif c.reprise_pages:cmd.append("--reprendre-pages")
-                for option in ("cache_adaptatif","cache_predictif","ouverture_fusionnee"):
+                for option in ("retour_direct","cache_adaptatif","cache_predictif","ouverture_fusionnee"):
                     if getattr(c,option):
                         cmd.append("--"+option.replace("_","-"))
                 if not c.anticiper:cmd.append("--no-anticiper")

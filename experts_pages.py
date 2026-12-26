@@ -34,7 +34,49 @@ class Cache:
         self.mesures = {}
         self.copies = []
         self.calibrer = False
+        self.mode_experts = "standard"
+        self.retour_direct = False
+        self.chaud = {}
+        self.budget_chaud = self.octets_chauds = self.hits_chauds = 0
+        self.groupes = self.retours = 0
+        self.choix = {}
+        self.echec_groupe = False
         self._tampons(device, anticiper)
+
+    def reserver(self, disponible):
+        self.budget_chaud = max(0,disponible)
+        if self.octets_chauds > self.budget_chaud:
+            self.chaud.clear()
+            self.octets_chauds = 0
+
+    def poids_prets(self, banque, i, data):
+        if self.precision=="bf16":
+            return data[0]
+        if not self.budget_chaud or not getattr(banque,"gele",False):
+            return None
+        cle = (banque.identifiant,i)
+        if cle in self.chaud:
+            self.hits_chauds += 1
+            return self.chaud[cle]
+        taille = data[0].numel()*4
+        if self.octets_chauds+taille>self.budget_chaud:
+            if not self.predictif or not self.chaud or taille>self.budget_chaud:
+                return None
+            victime = min(self.chaud,key=lambda k:self.frequences.get(k,0))
+            if (self.frequences.get(cle,0)<=self.frequences.get(victime,0)+1 or
+                    self.octets_chauds+taille-self.chaud[victime].nbytes>self.budget_chaud):
+                return None
+            self.octets_chauds -= self.chaud.pop(victime).nbytes
+        if self.device.type=="cuda" and torch.cuda.mem_get_info(self.device)[0]<taille+512*2**20:
+            return None
+        try:
+            w = deplier(data[:2],self.device,torch.bfloat16)
+        except torch.cuda.OutOfMemoryError:
+            self.reserver(0)
+            return None
+        self.chaud[cle] = w
+        self.octets_chauds += w.nbytes
+        return w
 
     def ouvrir(self, data, device):
         if self.precision=="bf16":
@@ -72,7 +114,9 @@ class Cache:
         self.copies.clear()
         return dict(copies_ms=sum(terminees),echantillon=len(terminees),cache_mio=self.max//2**20, manques=self.manques, fusion=self.ouvertures,
                     repli=self.repli, utiles=self.utiles, inutiles=self.inutiles+int(self.attente is not None),
-                    calibration=self.mesures)
+                    calibration=self.mesures, bf16_octets=self.octets_chauds, bf16_hits=self.hits_chauds,
+                    groupes=self.groupes, retours=self.retours, repli_groupe=self.echec_groupe,
+                    essais_groupes=list(self.choix.values())[-6:])
 
     def anticiper_route(self, banque, actifs):
         # Une seule lecture en vol, uniquement pour les poids immuables.
@@ -276,6 +320,46 @@ class Banque:
         return torch.cat([ligne[:n] for ligne, n in zip(y, tailles)]).to(x.dtype)
 
     @torch.no_grad()
+    def groupe(self,x,lignes,data,pret,tailles,standard):
+        c = self.cache
+        cle = (self.d,self.h,len(tailles),len(lignes).bit_length(),max(tailles).bit_length(),pret is not None,x.dtype)
+        if cle in c.choix and not c.choix[cle]["retenu"]:
+            return None
+        try:
+            from experts_groupes import projeter
+            def variante():
+                return projeter(x[lignes],data if pret is None else (pret,pret),tailles,self.h,self.pas)
+            if cle not in c.choix:
+                from statistics import median
+                def mesurer(f):
+                    y = f()
+                    temps = []
+                    for _ in range(3):
+                        a,b = torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
+                        a.record()
+                        y = f()
+                        b.record()
+                        b.synchronize()
+                        temps.append(a.elapsed_time(b))
+                    return y,median(temps)
+                with torch.cuda.device(x.device):
+                    a,t = mesurer(standard)
+                    b,u = mesurer(variante)
+                    erreur = ((a-b).float().norm()/a.float().norm().clamp_min(1e-8)).item()
+                    ok = erreur<.01 and (c.mode_experts=="groupe" or u<t*.97)
+                    c.choix[cle] = dict(erreur_relative=erreur if erreur<1e6 else None,reference_ms=t,groupe_ms=u,retenu=ok,bf16=pret is not None)
+                    if not ok:
+                        return a
+                    del a
+            else:
+                b = variante()
+            c.groupes += 1
+            return b
+        except (RuntimeError,ImportError,AssertionError,OSError):
+            c.echec_groupe = True
+            return None
+
+    @torch.no_grad()
     def maj(self, i, w, g, data, pilote, tailles):
         m, s = data[2].clone(), data[3].clone()
         if self.cache.precision=="bf16":
@@ -310,13 +394,29 @@ class RoutagePage(torch.autograd.Function):
         with torch.autocast(x.device.type, enabled=False):
             for i, (positions, tailles), data in banque.cache.parcourir(banque, morceaux):
                 banque.cache.memoriser((banque, i), data)
-                w = banque.cache.ouvrir(data,x.device).view(len(tailles), -1)
-                for experts, plage, ns in banque.decouper(tailles):
-                    pos = positions[plage]
-                    lignes = pos // poids.shape[-1]
-                    z = banque.calcul(x[lignes], w[experts], ns)
-                    y.index_add_(0, lignes, (z * poids.flatten()[pos, None]).to(y.dtype))
-                del w
+                cache = banque.cache
+                lignes = positions // poids.shape[-1]
+                pret = cache.poids_prets(banque,i,data) if cache.mode_experts!="standard" else None
+                def standard():
+                    w = (pret if pret is not None else cache.ouvrir(data,x.device)).view(len(tailles),-1)
+                    return torch.cat([banque.calcul(x[lignes[r]],w[j],ns)
+                                      for j,r,ns in banque.decouper(tailles)])
+                if (cache.mode_experts in ("auto","groupe") and not cache.echec_groupe and x.is_cuda
+                        and banque.d%64==banque.h%64==0 and torch.cuda.get_device_capability(x.device)[0]>=8
+                        and len(lignes)*max(banque.d,banque.h)<=2**24):
+                    z = banque.groupe(x,lignes,data,pret,tailles,standard)
+                else:
+                    z = None
+                if z is None:
+                    # Borner les temporaires même sur de longues séquences.
+                    w = (pret if pret is not None else cache.ouvrir(data,x.device)).view(len(tailles),-1)
+                    for j,r,ns in banque.decouper(tailles):
+                        z = banque.calcul(x[lignes[r]],w[j],ns)
+                        y.index_add_(0,lignes[r],(z*poids.flatten()[positions[r],None]).to(y.dtype))
+                    del w
+                else:
+                    y.index_add_(0,lignes,(z*poids.flatten()[positions,None]).to(y.dtype))
+                del z,pret
         return y
 
     @staticmethod
@@ -345,14 +445,35 @@ class RoutagePage(torch.autograd.Function):
                 for experts, plage, ns in (banque.decouper(tailles) if positions is not None else ()):
                     pos = positions[plage]
                     lignes = pos // poids.shape[-1]
-                    entree = x[lignes].detach().requires_grad_()
-                    part = w[experts].detach().requires_grad_()
-                    with torch.enable_grad():
-                        z = banque.calcul(entree, part, ns)
+                    entree = x[lignes].detach()
+                    part = w[experts].detach()
+                    direct = banque.cache.retour_direct and x.is_cuda and len(ns)==1
+                    if direct:
+                        d,h = banque.d,banque.h
+                        a,b,c,e,_ = part[0].bfloat16().split([h*d,h*d,h,d,banque.pas-banque.largeur])
+                        a,b,t = a.view(h,d),b.view(d,h),entree.bfloat16()
+                        pre = t@a.T+c
+                        milieu = F.gelu(pre)
+                        z = (milieu@b.T+e).to(x.dtype)
+                    else:
+                        part.requires_grad_()
+                        entree.requires_grad_()
+                        with torch.enable_grad():
+                            z = banque.calcul(entree, part, ns)
                     grad = dy[lignes].to(torch.promote_types(z.dtype, poids.dtype))
                     dp.view(-1)[pos] = (grad * z.detach()).sum(-1).to(dp.dtype)
                     dz = (grad * poids.flatten()[pos, None]).to(z.dtype)
-                    gx, gw = torch.autograd.grad(z, (entree, part), dz)
+                    if direct:
+                        dz = dz.bfloat16()
+                        da = torch.ops.aten.gelu_backward(dz@b,pre)
+                        gx = (da@a).to(x.dtype)
+                        gw = torch.zeros_like(part)
+                        gw[0,:banque.largeur] = torch.cat(((da.T@t).flatten(),(dz.T@milieu).flatten(),
+                                                           da.sum(0),dz.sum(0)))
+                        banque.cache.retours += 1
+                        del a,b,c,e,_,t,pre,milieu,da
+                    else:
+                        gx, gw = torch.autograd.grad(z, (entree, part), dz)
                     dx.index_add_(0, lignes, gx)
                     g[experts].add_(gw)
                     del gx, gw, z, part, entree, grad, dz

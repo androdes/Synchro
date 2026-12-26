@@ -91,6 +91,8 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--cache-mio` | type=`int` · default=`256` |  |
 | `--precision-experts` | choices=`['int4', 'bf16']` | Précision des spécialistes et de Lion. Héritée du checkpoint en reprise. |
 | `--cache-adaptatif` | action=`store_true` | Réduire le cache si le budget GPU est serré |
+| `--mode-experts` | choices=`['standard', 'cache', 'auto', 'groupe']` · default=`standard` | Projections paginées et résidence BF16 des experts gelés |
+| `--retour-direct` | action=`store_true` | Dérivées explicites des projections isolées sur GPU |
 | `--cache-predictif` | action=`store_true` | Protéger les tranches INT4 les plus fréquentes |
 | `--ouverture-fusionnee` | action=`store_true` | Comparer Triton et PyTorch pour décompresser les experts INT4 |
 | `--anticiper`, `--no-anticiper` | action=`argparse.BooleanOptionalAction` · default=`True` |  |
@@ -880,6 +882,8 @@ Hérite de CalibrageLR
 - `cache_mio: int = Field(256, ge=0, le=8192)`
 - `precision_experts: Literal['bf16', 'int4'] | None = None`
 - `cache_adaptatif: bool = False`
+- `mode_experts: Literal['standard', 'cache', 'auto', 'groupe'] = 'standard'`
+- `retour_direct: bool = False`
 - `cache_predictif: bool = False`
 - `ouverture_fusionnee: bool = False`
 - `anticiper: bool = True`
@@ -1001,7 +1005,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 
 ### train
 
-- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
+- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `retour_direct`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
 - Menu `mode` · `nouveau`, `greffe`, `coudre`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `base` · voir Studio
 - Menu `preset-choix` · voir Studio
@@ -1019,6 +1023,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - Menu `stockage` · `standard`, `ram`, `disque`
 - Menu `precision_experts` · `int4`, `bf16`
 - Menu `volume_pages` · `studio`
+- Menu `mode_experts` · `standard`, `cache`, `auto`, `groupe`
 - Menu `bits` · `0`, `8`, `4`
 - Menu `priorite` · `1`, `0`, `2`
 - Menu `minimum-guide` · `1`, `2`, `5`, `10`, `35`, `0`
@@ -1134,6 +1139,8 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
   - `mesurer`
 - **[banc_contexte_pagine.py](banc_contexte_pagine.py)** Contrôle de la position sur 1 Mi tokens synthétiques. Ne mesure pas le rappel.
   - `parcours`
+- **[banc_experts.py](banc_experts.py)** Microbanc sans checkpoint. Une tranche avec le routage synthétique indiqué.
+  - `mesurer`, `banc`, `entrainement`
 - **[banc_fabrique.py](banc_fabrique.py)** Comparaison hors apprentissage. Aucune écriture de texte ni mise à jour des poids.
   - `comparer`
 - **[banc_hierarchie.py](banc_hierarchie.py)** Mesure de pas réels sur tokens synthétiques, avec écriture puis relecture.
@@ -1178,6 +1185,8 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
   - `corpus_verifie`, `projet_fabrique`, `executer_lot`
 - **[experience_gradient.py](experience_gradient.py)** Corpus commun aux trois reprises du 60 M. Aucun lancement d'entraînement.
   - `sha`, `preparer`, `charger`
+- **[experts_groupes.py](experts_groupes.py)** Projections groupées des tranches paginées, BF16 ou INT4 par blocs de 128.
+  - `projeter`
 - **[experts_pages.py](experts_pages.py)** Experts Syncro INT4. Une tranche dépliée à la fois, sans copie maîtresse FP32.
   - `emballer`, `Cache`, `verifier_bloc`, `arrondir_bf16`, `Banque`, `RoutagePage`
 - **[export_hf.py](export_hf.py)** Construit un dépôt Hugging Face local à partir d'un checkpoint Syncro.

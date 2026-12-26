@@ -111,6 +111,8 @@ def cli():
     train.add_argument("--cache-mio", type=int, default=256)
     train.add_argument("--precision-experts", choices=["int4","bf16"], help="Précision des spécialistes et de Lion. Héritée du checkpoint en reprise.")
     train.add_argument("--cache-adaptatif", action="store_true", help="Réduire le cache si le budget GPU est serré")
+    train.add_argument("--mode-experts", choices=["standard","cache","auto","groupe"],default="standard",help="Projections paginées et résidence BF16 des experts gelés")
+    train.add_argument("--retour-direct",action="store_true",help="Dérivées explicites des projections isolées sur GPU")
     train.add_argument("--cache-predictif", action="store_true", help="Protéger les tranches INT4 les plus fréquentes")
     train.add_argument("--ouverture-fusionnee", action="store_true", help="Comparer Triton et PyTorch pour décompresser les experts INT4")
     train.add_argument("--anticiper", action=argparse.BooleanOptionalAction, default=True)

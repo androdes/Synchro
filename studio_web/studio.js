@@ -776,6 +776,7 @@ function jauges(c,m,gpu,disque,besoin){
     const bf=c.precision_experts==='bf16';
     form.elements.ouverture_fusionnee.closest('label').hidden=bf;
     form.elements.ouverture_fusionnee.closest('label').nextElementSibling.hidden=bf;
+    texteSiChange($('budget-experts'),trMateriel('Copies BF16 gelées · au plus ','Frozen BF16 copies · up to ')+gio(m.copiesBF||0)+trMateriel(' dans le cache. Temporaires groupés prévus · ',' inside the cache. Estimated grouped workspace · ')+gio(m.espaceGroupe||0));
     texteSiChange($('precision-impact'),(bf?'BF16':'INT4')+' · '+trMateriel('Poids du checkpoint ','Checkpoint weights ')+gio(m.poidsCheckpoint)+' · '+trMateriel('Optimiseur ','Optimizer ')+gio(m.optimiseurCheckpoint));
   }
   if(pagine)htmlSiChange($('schema-pages'),'<span>'+gio(besoin)+' disque</span><i>→</i><span>'+gio(m.residentCpu+m.relaisRam)+' RAM</span><i>→</i><span class="actuel">'+n(c.tranche)+' experts / tranche</span>');
@@ -1147,9 +1148,10 @@ function memoirePages(c,profils){
     poidsCheckpoint+=l*(un*e/2+4*stable);
     const poids=4*(table+stable*l)+c.cache_mio*2**20,optimiseur=8*(table+stable*l);
     const routes=tokens*((24*(p.top_k??c.top_k)+16*e)*(c.checkpointing?1:l)+(c.checkpointing?4*d*(l-1):0));
-    const temporaires=32*Math.min(2**22,tokens*Math.min(e,c.tranche)*Math.max(d,h));
+    const travailGroupe=['auto','groupe'].includes(c.mode_experts)?24*Math.min(2**24,tokens*Math.min(e,c.tranche)*Math.max(d,h)):0;
+    const temporaires=32*Math.min(2**22,tokens*Math.min(e,c.tranche)*Math.max(d,h))+travailGroupe;
     const etage=longue.gpu+6*(table+stable*l)+lignes*Math.min(c.tranche,e)*(bf?6144:4896)+logitsTranche+tokens*(72*d+8*h)*(c.checkpointing?1:l)+routes+temporaires;
-    return {i,poids,optimiseur,etage,vram:poids+optimiseur+etage};
+    return {i,poids,optimiseur,etage,vram:poids+optimiseur+etage,travailGroupe,compact:l*e*un,ouvert:l*e*lignes*256};
   });
   const plan=c.construction_int4;
   const paire=plan?.joint?etages[plan.actif-1].vram+etages[plan.actif].vram-18*table-c.cache_mio*2**20:0;
@@ -1183,12 +1185,18 @@ function memoirePages(c,profils){
   }
   if(placement?.mode!=='pagine')picsGradient(c,etages,commun);
   const pic=etages.reduce((a,b)=>a.vram>b.vram?a:b);
+  let plafondCache=c.cache_mio*2**20;
   if(c.cache_adaptatif&&libre&&!joint){
     const reduction=Math.min(c.cache_mio,Math.max(0,Math.ceil((pic.vram-libre*.90)/2**20)))*2**20;
+    plafondCache-=reduction;
     for(const p of etages){p.vram-=reduction;p.poids-=reduction;}
   }
   const residentCpu=travail(profondeur)+(c.stockage==='ram'?fichier:0);
-  return ajouterJury(c,{...pic,placement,paire,vram:joint?Math.max(pic.vram,paire):pic.vram,logitsTranche,relaisRam,residentCpu,poidsCheckpoint,optimiseurCheckpoint:fichier-poidsCheckpoint,
+  const actif=plan?.actif??c.etage_actif;
+  const place=plafondCache-etages.reduce((s,p)=>s+p.compact,0);
+  const copiesBF=c.precision_experts==='bf16'||!(actif>=0)||!c.mode_experts||c.mode_experts==='standard'||c.device==='cpu'?0:
+    Math.min(Math.max(0,place),etages.reduce((s,p)=>s+(p.i<actif?p.ouvert:0),0));
+  return ajouterJury(c,{...pic,copiesBF,espaceGroupe:Math.max(...etages.map(p=>p.travailGroupe)),placement,paire,vram:joint?Math.max(pic.vram,paire):pic.vram,logitsTranche,relaisRam,residentCpu,poidsCheckpoint,optimiseurCheckpoint:fichier-poidsCheckpoint,
     surcoutAttention:c.parcours_int4?0:4*c.batch*c.contexte**2*Math.max(4,d/64),vramEtages:etages.map(p=>p.vram)});
 }
 
@@ -3430,7 +3438,12 @@ function afficherRun(){
   const progression=mesures?.progression;
   $('mesures-pages').hidden=mesures?.pic_gpu==null&&!progression;
   let contenuPages=mesures?.precision_experts?tiles([[trMateriel('Experts et Lion','Experts and Lion'),mesures.precision_experts.toUpperCase()],...(progression?.bits_kv!=null?[[trMateriel('Pages en RAM','Pages in RAM'),progression.bits_kv?'INT'+progression.bits_kv:trMateriel('Sans quantification','Unquantized')]]:[])]):'';
-  if(mesures?.pic_gpu!=null) contenuPages+=tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],...(mesures.acceleration?[[trMateriel('Cache utilisé · plafond','Effective cache limit'),mesures.acceleration.cache_mio+' MiB'],[trMateriel('Lectures en cache','Cache hit rate'),n(100*mesures.cache_hits/Math.max(1,mesures.cache_hits+mesures.acceleration.manques))+' %'],[trMateriel('Décompressions Triton','Triton unpack calls'),mesures.acceleration.repli?'→ PyTorch':n(mesures.acceleration.fusion)]]:[]),[trMateriel('Experts en cache','Cached experts'),gio(mesures.cache_conserve_octets)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]);
+  if(mesures?.pic_gpu!=null) contenuPages+=tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],...(mesures.acceleration?[[trMateriel('Cache utilisé · plafond','Effective cache limit'),mesures.acceleration.cache_mio+' MiB'],[trMateriel('Lectures en cache','Cache hit rate'),n(100*mesures.cache_hits/Math.max(1,mesures.cache_hits+mesures.acceleration.manques))+' %'],[trMateriel('Copies BF16 gelées','Frozen BF16 copies'),gio(mesures.acceleration.bf16_octets||0)],
+    [trMateriel('Réutilisations BF16','BF16 cache hits'),n(mesures.acceleration.bf16_hits||0)],
+    [trMateriel('Projections groupées','Grouped projections'),mesures.acceleration.repli_groupe?'→ PyTorch':n(mesures.acceleration.groupes||0)],
+    [trMateriel('Retours directs','Direct backward calls'),n(mesures.acceleration.retours||0)],
+    ...(mesures.acceleration.essais_groupes||[]).map((v,i)=>[trMateriel('PyTorch / Triton · essai ','PyTorch / Triton · trial ')+(i+1)+(v.bf16?' BF16':' INT4')+(v.retenu?' · Triton':' · PyTorch'),n(v.reference_ms)+' / '+n(v.groupe_ms)+' ms']),
+    [trMateriel('Décompressions Triton','Triton unpack calls'),mesures.acceleration.repli?'→ PyTorch':n(mesures.acceleration.fusion)]]:[]),[trMateriel('Experts en cache','Cached experts'),gio(mesures.cache_conserve_octets)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]);
   if(mesures?.pic_gpu!=null&&mesures.acceleration){
     const p=mesures.acceleration,t=trMateriel,details=[];
     if(p.echantillon)details.push(t('Copie asynchrone moyenne','Mean async copy')+' '+n(p.copies_ms/p.echantillon)+' ms (n='+p.echantillon+')');
@@ -4071,7 +4084,7 @@ function strategiesModele(){
   };
 }
 function cleConstruction(c){
-  return JSON.stringify([form.elements.mode.value,form.elements.base.value,c.volume_pages,c.reprise_pages,c.stockage,c.precision_experts,c.layers,c.width,c.etages,c.vocab,c.contexte,c.partage,profilsEtages(c),c.construction_int4,c.etage_actif,c.cycle_etages,c.cycle_sft_passages,c.device,c.gpu_aux,c.workers,c.tranche,c.cache_mio,c.anticiper,c.sauvegarde_minutes]);
+  return JSON.stringify([form.elements.mode.value,form.elements.base.value,c.volume_pages,c.reprise_pages,c.stockage,c.precision_experts,c.layers,c.width,c.etages,c.vocab,c.contexte,c.partage,profilsEtages(c),c.construction_int4,c.etage_actif,c.cycle_etages,c.cycle_sft_passages,c.device,c.gpu_aux,c.workers,c.tranche,c.cache_mio,c.mode_experts,c.retour_direct,c.anticiper,c.sauvegarde_minutes]);
 }
 function obstacleModele(c){
   const t=langageModele,mode=form.elements.mode.value,base=$('base'),option=base.selectedOptions[0];

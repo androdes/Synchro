@@ -1,5 +1,14 @@
 // Local UI strings. Keys are French display text, never API values.
 window.synEnglish = {
+  "Calcul des experts paginés": "Paged expert computation",
+  "Standard · référence PyTorch": "Standard · PyTorch baseline",
+  "Cache BF16 · projections PyTorch": "BF16 cache · PyTorch projections",
+  "Adaptatif · comparer les projections": "Adaptive · benchmark projections",
+  "Groupé · essayer Triton même si plus lent": "Grouped · try Triton even if slower",
+  "Imagine un livre à déplier avant chaque lecture. Le cache BF16 garde ouverts les livres des étages gelés dans la place restante du cache GPU. Les experts BF16 sont déjà prêts. En INT4, les copies sont temporaires et la sauvegarde reste compacte.": "Think of unfolding a map before every use. The BF16 cache keeps frozen maps open using space left in the GPU cache. BF16 experts are ready to use. INT4 copies are temporary and checkpoints stay compact.",
+  "Sur une RTX 3060, commence par Adaptatif. Au premier essai, Synchro compare les projections sur des groupes de taille voisine. Triton évite de remplir les groupes avec du vide et peut décompresser pendant le calcul. La compilation et les essais prennent du temps et de la VRAM. Les arrondis peuvent changer. Choisis Standard pour reproduire le calcul de référence.": "On an RTX 3060, start with Adaptive. Synchro benchmarks projections for similar group sizes on first use. Triton skips padding and can unpack weights during computation. Compilation and trials cost time and VRAM. Rounding may differ. Choose Standard to reproduce the baseline.",
+  "Retour direct · expérimental": "Direct backward pass · experimental",
+  "Pour un expert traité seul sur CUDA, Synchro calcule directement les gradients des deux projections. Les groupes multiples gardent le retour PyTorch. Compare le débit et la perte avant de conserver ce choix.": "For single-expert chunks on CUDA, Synchro computes both projection gradients directly. Multi-expert chunks keep PyTorch autograd. Compare throughput and loss before keeping this setting.",
   "Quand un seul étage apprend, le cache persistant donne la priorité à ses experts. Si tous les experts et leurs états Lion tiennent dans ce budget, les étages gelés restent aussi en mémoire GPU entre deux paquets.":"When training one stage, its experts take priority in the persistent cache. If all experts and their Lion states fit within the budget, frozen stages also stay in GPU memory between packets.",
   "Automatique · selon le GPU":"Automatic · based on GPU",
   "Coudre les étages":"Align all stages",

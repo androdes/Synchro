@@ -42,6 +42,7 @@ def monter(a, i, etat, y, lecture):
         modules.to_empty(device="meta")
         a.stats["cache_hits"] += a.cache.succes
         a.stats["octets_transmis"] += a.cache.transferts
+        a.cache.reserver(0)
         a.cache.valeurs.clear()
         a.cache.frequences.clear()
         a.cache.taille = a.cache.succes = a.cache.transferts = 0

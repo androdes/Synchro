@@ -181,7 +181,7 @@ def entrainer(args, arret):
                  device=args.device, lr=6e-5 if args.lr_auto or not args.lr else args.lr,
                  kernels=args.kernels or {}, cache_mio=args.cache_mio, stockage=args.stockage,
                  anticiper=args.anticiper, cache_adaptatif=getattr(args,"cache_adaptatif",False),
-                 cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False), checkpointing=args.gradient_checkpointing,
+                 mode_experts=getattr(args,"mode_experts","standard"),retour_direct=getattr(args,"retour_direct",False), cache_predictif=getattr(args,"cache_predictif",False), ouverture_fusionnee=getattr(args,"ouverture_fusionnee",False), checkpointing=args.gradient_checkpointing,
                  sauvegarde_minutes=args.sauvegarde_minutes, refresh=min(args.refresh,math.ceil(t/segment)))
         if lecture:
             c["source"]["atelier_corpus"]=args.atelier_corpus

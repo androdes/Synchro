@@ -231,3 +231,24 @@ Le Studio choisit le mode adaptatif sur GPU CUDA local compatible avec Triton (A
 La télémétrie compare les médianes de débit de calcul sur 3 à 20 paquets de même taille, en écartant le premier après bascule. En reprise paginée, le journal peut fournir la référence standard du même étage. Les validations témoins paginées sont exclues. Une variation de corpus, de concurrence GPU ou de cache affecte la comparaison. Le temps par million de tokens est une extrapolation.
 
 En apprentissage d’un étage paginé, le cache persistant conserve aussi les experts gelés si les poids et moments de toutes les tranches tiennent dans son budget. Sinon il donne la priorité à l’étage actif. Le simulateur réserve déjà ce plafond.
+
+### Projections des experts paginés
+
+Le réglage `--mode-experts` est indépendant du pilote général des kernels. Il concerne les banques paginées en MoE INT4 et BF16. Le mode `standard` reproduit le chemin PyTorch. Le mode `cache` conserve les projections PyTorch et réutilise le BF16 natif ou des copies BF16 de tranches INT4 gelées. Seuls les poids immuables sont promus, lorsque toutes les tranches compactes tiennent déjà en cache. Les moments Lion et les poids actifs conservent leur précision. Le plafond de cache inclut les copies. Le mode prédictif favorise les tranches fréquentes.
+
+Le mode `auto` teste aussi [les projections groupées](experts_groupes.py) sur CUDA Ampere ou plus récent avec Triton. Les largeurs doivent être multiples de 64. Les grandes tranches dépassant 2²⁴ éléments sur la dimension la plus large gardent le découpage PyTorch. Les tuiles traitent les lignes utiles de chaque expert. La première projection fusionne le biais et GELU. Les deux projections peuvent déquantifier les blocs INT4 à la lecture. Le simulateur prévoit jusqu’à 384 Mio supplémentaires pour les essais. Le pilote compare trois temps par variante et conserve Triton si le temps médian diminue de plus de 3 % et l’écart relatif L2 reste inférieur à 1 %. Le mode `groupe` ignore le seuil de vitesse, en gardant la vérification numérique. Ces essais locaux ne garantissent pas la convergence.
+
+L’option expérimentale `--retour-direct` calcule par règle de chaîne les gradients des deux projections et de GELU pour les subdivisions à un expert sur CUDA. Les autres subdivisions utilisent autograd. La mise à jour Lion est commune. Les arrondis peuvent différer. Ces choix sont sauvegardés dans la recette et nécessitent le démarrage du moteur correspondant.
+
+#### Mesure reproductible
+
+Lancer `python banc_experts.py` dans l’environnement CUDA avec Triton. Exemple sur RTX 3060 12 Gio avec un autre entraînement en cours. Les chiffres ci-dessous sont des millisecondes médianes sur 21 répétitions en alternant l’ordre des variantes après chauffe. Une tranche de huit experts, largeur 2 048, largeur intermédiaire 256, 8 192 affectations synthétiques, graine 19. La phase active inclut le retour, sans mise à jour Lion. Aucun chargement de corpus ni coût d’attention. La concurrence GPU réduit la précision de la comparaison.
+
+| Précision et phase | Standard | Cache | Auto | Auto + retour direct |
+|---|---:|---:|---:|---:|
+| INT4 gelé | 14,824 | 11,599 | 12,999 | — |
+| INT4 actif | 17,740 | 17,448 | 17,893 | 15,522 |
+| BF16 gelé | 5,057 | 4,667 | 3,830 | — |
+| BF16 actif | 34,034 | 34,126 | 35,526 | 31,301 |
+
+Comparer les tokens/s sur le même modèle et le même matériel avant de généraliser. Les modes peuvent sélectionner des projections différentes d’une exécution à l’autre.
