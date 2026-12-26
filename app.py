@@ -88,7 +88,8 @@ def cli():
     train.add_argument("--stockage", choices=("standard","ram","disque"), default="standard")
     train.add_argument("--cache-persistant",action=argparse.BooleanOptionalAction,default=True,help="Conserver les tranches INT4 à jour entre paquets en phase locale")
     train.add_argument("--branche-int4",type=int,help="Isoler un étage sur une copie de la base, vocabulaire gelé")
-    train.add_argument("--couture-int4",action="store_true",help="Réaligner une fusion INT4 par gradient global")
+    train.add_argument("--couture",action="store_true",help="Reprendre une base standard avec validation initiale et correction globale")
+    train.add_argument("--couture-int4",action="store_true",help="Réaligner une base complète ou fusionnée MoE INT4 ou BF16 par gradient global")
     train.add_argument("--reprendre-pages", action="store_true")
     train.add_argument("--collectif",type=json.loads)
     train.add_argument("--placement-global", choices=("auto","resident","pagine"), default="auto",
@@ -239,6 +240,12 @@ def cli():
     if args.commande == "entrainer":
         if args.etage_actif is None:
             args.etage_actif = 1 if args.greffer_etage0 else -1
+        if args.couture:
+            if (not args.resume or args.stockage != "standard" or args.profondeur not in (None,0)
+                    or args.etage_actif != -1 or args.cycle_etages or args.sft or args.worker or args.offload
+                    or args.extension_contexte or args.auxiliaire or args.rotation):
+                parser.error("--couture nécessite --resume en global sur une base texte standard sans gel.")
+            args.profondeur = 0
         if args.branche_int4 is not None or args.couture_int4 or (args.stockage!="standard" and args.sft):
             from fusion_int4 import preparer
             try:preparer(args)

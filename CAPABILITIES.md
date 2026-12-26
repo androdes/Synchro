@@ -70,7 +70,8 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--stockage` | choices=`('standard', 'ram', 'disque')` · default=`standard` |  |
 | `--cache-persistant`, `--no-cache-persistant` | action=`argparse.BooleanOptionalAction` · default=`True` | Conserver les tranches INT4 à jour entre paquets en phase locale |
 | `--branche-int4` | type=`int` | Isoler un étage sur une copie de la base, vocabulaire gelé |
-| `--couture-int4` | action=`store_true` | Réaligner une fusion INT4 par gradient global |
+| `--couture` | action=`store_true` | Reprendre une base standard avec validation initiale et correction globale |
+| `--couture-int4` | action=`store_true` | Réaligner une base complète ou fusionnée MoE INT4 ou BF16 par gradient global |
 | `--reprendre-pages` | action=`store_true` |  |
 | `--collectif` | type=`json.loads` |  |
 | `--placement-global` | choices=`('auto', 'resident', 'pagine')` · default=`auto` | Gradient global MoE INT4 · garder les étages ensemble ou les rejouer un par un. |
@@ -810,6 +811,7 @@ Hérite de BaseModel
 
 Hérite de CalibrageLR
 
+- `couture: bool = False`
 - `efficacite: OptionsEfficacite | None = None`
 - `placement_global: Literal['auto', 'resident', 'pagine'] = 'auto'`
 - `profondeur: int = Field(1, ge=0, le=32)`
@@ -991,7 +993,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 ### train
 
 - input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
-- Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
+- Menu `mode` · `nouveau`, `greffe`, `coudre`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `base` · voir Studio
 - Menu `preset-choix` · voir Studio
 - Menu `device` · `cpu`
@@ -1048,7 +1050,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - Menu `lib-version` · voir Studio
 - Menu `lib-visibility` · `private`, `public`
 - Menu `origine` · `profil`, `atelier`, `libre`
-- Menu `mode` · `nouveau`, `greffe`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
+- Menu `mode` · `nouveau`, `greffe`, `coudre`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `archive` · voir Studio
 - textarea · `recette`
 - button · `data-library=list`, `data-library=build`, `data-library=share`, `lib-refresh`, `lib-use`, `lib-continue`, `lib-share`, `lib-download`, `lib-audit`, `lib-prepare`, `lib-token`, `lib-upload`, `lib-stop`, `gp-installer-qualite`, `gp-lancer-annuler`, `gp-lancer-ok`, `gp-qualite-annuler`, `gp-qualite-ok`, `data-gp-recette=fr-code`, `data-gp-recette=maths`, `data-gp-recette=test`, `data-gp-taille=20`, `data-gp-taille=200`, `data-gp-taille=2000`, `gp-fab-passer-expert`, `gp-fab-lancer`, `fab-restaurer`, `fab-detect`, `fab-banc`, `fab-demarrer`, `fab-export`, `fab-stop`, `lib-open`, `fab-utiliser`

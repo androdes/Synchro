@@ -171,6 +171,10 @@ function config(){
   for (const elem of document.querySelectorAll('.source[hidden] [name]')) {
     o[elem.name] = elem.type==='checkbox' ? false : elem.type==='number' ? 0 : '';
   }
+  if(o.mode==='coudre'){
+    o.couture=true;
+    o.mode='resume';
+  }
   // Le moteur paginé reprend par volume et dossier.
   if(['resume','ajouter_etage'].includes(o.mode)&&o.reprise_pages&&o.stockage!=='standard'){
     o.mode='nouveau';o.base='';
@@ -463,14 +467,14 @@ function regler(values){
   estimer();
 }
 function filtrerBases(){
-  for(const opt of $('base').options)if(opt.dataset.int4)opt.disabled=!['resume','ajouter_etage'].includes(form.elements.mode.value);
+  for(const opt of $('base').options)if(opt.dataset.int4)opt.disabled=!['resume','ajouter_etage','coudre'].includes(form.elements.mode.value);
 }
 function appliquerBase(){
   filtrerBases();
   const mode=form.elements.mode.value;
-  const int4=['resume','ajouter_etage'].includes(mode)&&$('reprise-pages').value&&$('stockage').value!=='standard';
+  const int4=['resume','ajouter_etage','coudre'].includes(mode)&&$('reprise-pages').value&&$('stockage').value!=='standard';
   const b=int4?null:catalog.find(r=>r.id===form.elements.base.value);
-  const reprise=(mode==='resume'||mode==='finetune')&&b, greffe=mode==='greffe'&&b;
+  const reprise=(mode==='resume'||mode==='coudre'||mode==='finetune')&&b, greffe=mode==='greffe'&&b;
   const ajout=mode==='ajouter_etage'&&b;
   const cle=mode!=='nouveau'&&b?b.id:'';
   if($('kv_heads').dataset.base!==cle){
@@ -481,7 +485,7 @@ function appliquerBase(){
   $('recette-reprise-info').hidden=mode!=='resume'||!b;
   $('greffe-info').hidden=mode!=='greffe';
   $('ajout-etage-info').hidden=!!int4||mode!=='ajouter_etage';
-  form.elements.extension.disabled=mode==='greffe'||mode==='ajouter_etage';
+  form.elements.extension.disabled=mode==='coudre'||mode==='greffe'||mode==='ajouter_etage';
   if(form.elements.extension.disabled)form.elements.extension.checked=false;
   const porte=form.elements.porte_contexte;
   porte.disabled=Boolean(ajout||(reprise&&b.config.porte_contexte));
@@ -552,8 +556,8 @@ function actualiserEtagesActifs(){
   }
   const greffe=form.elements.mode.value==='greffe';
   const base=catalog.find(m=>m.id===form.elements.base.value);
-  choix.disabled=form.elements.mode.value==='ajouter_etage';
-  if(choix.disabled&&base&&base.config.etages<32){
+  choix.disabled=['ajouter_etage','coudre'].includes(form.elements.mode.value);
+  if(form.elements.mode.value==='ajouter_etage'&&base&&base.config.etages<32){
     choix.replaceChildren(new Option('Séquentiel · nouvel étage E'+(nombre-1),nombre-1));
     choix.value=String(nombre-1);
     return;
@@ -682,6 +686,10 @@ $('reprise-pages').onchange=(ajouter=false)=>{
 $('stockage').onchange=()=>{actualiserEtagesActifs();if($('stockage').value==='standard')annulerPages();else if($('stockage').value!=='standard')actualiserEspaces().catch(message);};
 function correctionsPages(c){
   const erreurs=[],f=form.elements;
+  if(c.couture){
+    const motif=obstacleCouture(unifie.find(x=>x.id===$('base').value));
+    if(motif)erreurs.push([motif,$('base')]);
+  }
   if(c.profondeur!==1&&(c.workers.trim()||c.offload||c.vision||c.etage_actif!==-1||c.cycle_etages||c.construction_int4))
     erreurs.push(['Gradient partagé · choisis tous les étages simultanés en texte local, sans offload classique, ni croissance.', $('profondeur')]);
   if(c.stockage==='standard')return erreurs;
@@ -1808,17 +1816,27 @@ function estimer(){
     o.textContent=n(c[saisie.name]??saisie.value);
   });
   if(!d || !c.layers || !c.batch) return;
-  const suivi=c.stockage==='standard'?calibrageCourant(c):null;
+  const panneau=$('couture-estimation');
+  panneau.hidden=!c.couture;
+  $('profondeur').disabled=!!c.couture;
+  if(c.couture){
+    const t=langageModele;
+    texteSiChange(panneau,obstacleCouture(unifie.find(x=>x.id===$('base').value))||
+      t('Couture globale · ','Global alignment · ')+n(c.etages)+t(' étages · ',' stages · ')+n(c.pas)+t(' pas supplémentaires · ',' extra steps · ')+n(c.batch*c.contexte*c.pas)+
+      t(' positions maximum. Départ proposé autour de 10 M pour mesurer le gain. Le taux automatique de 0,00002 limite les corrections. Ajuste les pas et le taux dans Budget. Compare sur les mêmes textes de validation.',' positions at most. Start around 10M to measure the benefit. The automatic rate of 0.00002 keeps updates small. Adjust steps and rate in Budget. Compare on the same validation texts.'));
+  }
+  const suivi=!c.couture&&c.stockage==='standard'?calibrageCourant(c):null;
   const recommandation=suivi?.valeur;
   if(c.lr_auto&&recommandation&&c.stockage==='standard'){
     c.lr=recommandation.lr;
     form.elements.lr.value=Number(c.lr.toPrecision(6));
   }
-  const conseilLR=c.stockage!=='standard'?'6e-5 · fixe en automatique':recommandation
+  const conseilLR=c.couture?'2e-5':c.stockage!=='standard'?'6e-5 · fixe en automatique':recommandation
     ? lrScientifique(recommandation.lr)+' · plage indicative '+lrScientifique(recommandation.minimum)+
       ' à '+lrScientifique(recommandation.maximum)
     : suivi?.erreur || 'Calcul en cours…';
-  if(c.stockage!=='standard'&&c.lr_auto)form.elements.lr.value=c.lr=0.00006;
+  if(c.couture&&c.lr_auto)form.elements.lr.value=c.lr=0.00002;
+  else if(c.stockage!=='standard'&&c.lr_auto)form.elements.lr.value=c.lr=0.00006;
   const {profils,total,actifs}=parametresTexte(c);
   const individuel=$('profil-etages').value!=='uniforme';
   for(const k of dimensionsMoE){
@@ -1866,7 +1884,7 @@ function estimer(){
   const pagine=c.stockage!=='standard';
   texteSiChange($('avance-modele').querySelector('summary'),pagine?'Options avancées · '+(c.precision_experts||'int4').toUpperCase()+' en '+(c.stockage==='ram'?'RAM':'stockage disque')+(c.reprise_pages?' · reprise':''):'Options avancées · stockage, experts et contexte');
   const meilleur=pagine?0:taillePoids;
-  const besoinDisque=(c.reprise_pages&&pagine&&!c.paliers&&!c.construction_int4&&!c.atelier_corpus?1:2)*fichier+meilleur+temporaire;
+  const besoinDisque=(!c.couture&&c.reprise_pages&&pagine&&!c.paliers&&!c.construction_int4&&!c.atelier_corpus?1:2)*fichier+meilleur+temporaire;
   const remplissage=estimerRemplissage(c,cycle);
   const tokensParPas=c.paliers?c.paliers.reduce((s,x)=>s+x.b*x.t*c.parcours_int4.tours,0)/c.pas:c.batch*(corpusSft?corpusSft.tokens/corpusSft.fenetres:c.contexte*remplissage);
   const tokensParPhase=Math.round(tokensParPas*c.pas);
@@ -2012,7 +2030,7 @@ function estimer(){
   }
   if(!c.lr_auto&&sft&&c.lr>5e-5)
     alertes.push('LR trop élevé pour un fine-tuning. La validation BPB risque de remonter.');
-  if(!c.lr_auto&&!sft&&c.lr>0&&c.lr<5e-5)
+  if(!c.couture&&!c.lr_auto&&!sft&&c.lr>0&&c.lr<5e-5)
     alertes.push('LR très bas pour un pré-entraînement. La convergence risque de ralentir.');
   if(disque!=null&&besoinDisque>disque*(pagine ? .90 : 1))alertes.push('Espace disque critique. Libère de la place avant le lancement pour préserver l’écriture atomique.');
   if(pagine&&gpu){
@@ -2126,6 +2144,7 @@ form.addEventListener('input',event=>{
 });
 form.elements.mode.onchange=()=>{
   const strategie=form.elements.mode.value;
+  if(strategie==='coudre')return preparerCouture($('base').value||$('models').value);
   const page=pageActive($('base').value)||(strategie==='ajouter_etage'&&!$('base').value?pageActive():null);
   if(page&&['ajouter_etage','resume'].includes(strategie)){
     if($('reprise-pages').value===page.nom&&$('volume-pages').value===page.volume&&$('stockage').value!=='standard'){
@@ -2170,8 +2189,9 @@ $('etage-actif').onchange=()=>{
   estimer();
 };
 form.elements.base.onchange=()=>{
+  if(form.elements.mode.value==='coudre')return preparerCouture($('base').value);
   const page=pageActive($('base').value);
-  if(page&&['resume','ajouter_etage'].includes(form.elements.mode.value)){
+  if(page&&['resume','ajouter_etage','coudre'].includes(form.elements.mode.value)){
     const ajout=form.elements.mode.value==='ajouter_etage';
     preparerInt4(page,ajout);
     return;
@@ -2772,6 +2792,28 @@ function capacitesActives(){
     reperesModele('int4-details',[['Dossier',m.nom],['Dernier pas sauvegardé',n(m.pas)],['Volume',espacesPages[m.volume].chemin],['Paramètres',n(m.params)],['Étages',n(m.config.etages)],['Contexte',n(m.config.contexte)],['Batch',n(m.config.batch)],['Graine',n(m.config.seed)]]);
   }
 }
+function obstacleCouture(m){
+  if(!m||m.config.etages<2||m.config.vision||m.sft||m.type==='Fine-tuné'||m.branche||m.progression||m.checkpoint==='manifest.json')
+    return langageModele('Choisis une base texte complète avant SFT, avec au moins deux étages. Assemble les branches séparées avant la couture. Les contextes segmentés sont exclus.','Choose a complete text checkpoint before SFT with at least two stages. Merge separate branches first. Segmented contexts are unsupported.');
+  return '';
+}
+function preparerCouture(id){
+  const m=unifie.find(x=>x.id===id);
+  quitterPages();
+  filtrerBases();
+  $('base').value=id;
+  if(obstacleCouture(m)){appliquerBase();estimer();return;}
+  if(m.int4)preparerInt4(m);
+  else reprendreRecette(m);
+  const batch=Number(form.elements.batch.value)||1;
+  for(const k of ['pas','batch'])delete form.elements[k].dataset.origine;
+  const pas=Math.max(1,Math.ceil(1e7/(batch*m.config.contexte)));
+  $('long-actif').checked=false;
+  regler({mode:'coudre',base:id,reprise_pages:m.int4?m.nom:'',etage_actif:-1,extension:false,
+    profondeur:0,auxiliaire:0,rotation:false,placement_global:'auto',workers:'',offload:false,
+    geler_llm:false,vision:false,efficacite:null,atelier_corpus:config().atelier_corpus,
+    lr_auto:true,lr:0.00002,pas,report:Math.max(1,Math.floor(pas/10)),checkpointing:!m.int4});
+}
 function preparerInt4(m,ajouter=false){
   if(!m)return;
   $('models').value=m.id;
@@ -3313,6 +3355,27 @@ function afficherKernels(k,anticipation,copie,lots){
 function afficherRun(){
   const r=telemetrie?.run, m=telemetrie?.ressources;
   const sauvegarde=unifie.find(modele=>modele.id===r?.dossier);
+  const panneau=$('couture-suivi'), bouton=panneau.querySelector('button'), trad=langageModele;
+  const proposer=r?.ajout&&!r.actif&&r.statut==='Terminé'&&sauvegarde&&!obstacleCouture(sauvegarde);
+  panneau.hidden=!proposer&&!r?.couture;
+  bouton.hidden=!proposer;
+  if(proposer){
+    texteSiChange(panneau.querySelector('p'),trad('Nouvel étage enregistré. Pour l’accorder aux précédents, prépare une correction globale dans un nouveau dossier.','New stage saved. Align it with earlier stages in a new folder.'));
+    texteSiChange(bouton,trad('Coudre les étages','Align all stages'));
+    bouton.onclick=()=>{form.elements.mode.value='coudre';preparerCouture(sauvegarde.id);location.hash='train';allerEtape(1);pageConstruction(1);};
+  }else if(r?.couture){
+    const mesures=(r.historique||[]).map(x=>x.precision_experts?x.perte_temoin?.at(-1):x.validation_bpb??x.pertes_etages?.at(-1)).filter(Number.isFinite);
+    const pages=r.historique?.some(x=>x.precision_experts);
+    const unite=pages?' nats/token':' BPB';
+    const avant=r.temoin_base, temoin=r.historique?.find(x=>x.perte_temoin)?.croissance?.temoin;
+    const comparable=pages&&temoin&&avant?.temoin===temoin&&Number.isFinite(avant.dernier?.perte);
+    if(comparable)mesures.unshift(avant.dernier.perte);
+    const titre=comparable?trad('Témoin de la base au pas ','Base reference at step ')+n(avant.dernier.pas)+' · ':
+      pages?trad('Base non comparable · première et dernière validations de cette passe · ','No matching baseline · first and latest validation this run · '):
+      trad('Avant couture et dernière validation · ','Before alignment and latest validation · ');
+    texteSiChange(panneau.querySelector('p'),trad('Couture globale · budget de ','Global alignment · budget of ')+n(r.budget_couture)+trad(' pas · ',' steps · ')+
+      (mesures.length?titre+mesures[0].toFixed(4)+' → '+mesures.at(-1).toFixed(4)+unite+trad(' · plus bas = mieux',' · lower is better'):trad('En attente de validation','Waiting for validation')));
+  }
   const identite=sauvegarde
     ? ' · Checkpoint sauvegardé · '+libelleModele(sauvegarde,catalog)+' · pas '+n(sauvegarde.pas)
     : '';
@@ -3956,6 +4019,7 @@ function strategiesModele(){
   return {
     nouveau:[t('Créer un modèle','Create a model'),t('Je pars de zéro. Tous les poids sont neufs.','I start from scratch with fresh weights.')],
     resume:[t('Continuer à apprendre','Continue training'),t('Je reprends une sauvegarde avec ses poids, ses pas et son optimiseur.','I resume from saved weights, step and optimizer state.')],
+    coudre:[t('Coudre les étages','Align all stages'),t('Comme une répétition générale, tous les étages apprennent ensemble. La dernière prédiction guide la correction jusqu’à E0. La base reste intacte.','Like a dress rehearsal, all stages learn together. The final prediction sends feedback all the way to E0. Your original checkpoint stays intact.')],
     ajouter_etage:[t('Ajouter un étage','Add a stage'),t('Je garde ce qui existe et j’entraîne une nouvelle partie au-dessus.','I keep the existing stages and train a new one on top.')],
     finetune:[t('Adapter un modèle','Fine-tune a model'),t('Je garde les poids et je repars avec un nouvel optimiseur. Pour le dialogue, je fournirai des exemples de réponses.','I keep the weights and start with a fresh optimizer. For chat, I will provide example replies.')],
     greffe:[t('Réutiliser le premier étage','Reuse the first stage'),t('Je récupère E0 et son vocabulaire. Je reconstruis la suite avec des poids neufs.','I keep E0 and its vocabulary. Later stages start with fresh weights.')]
@@ -3966,11 +4030,15 @@ function cleConstruction(c){
 }
 function obstacleModele(c){
   const t=langageModele,mode=form.elements.mode.value,base=$('base'),option=base.selectedOptions[0];
+  if(mode==='coudre'){
+    const erreur=obstacleCouture(unifie.find(x=>x.id===base.value));
+    if(erreur)return erreur;
+  }
   if(mode!=='nouveau'&&(!base.value||!option||option.disabled))
     return t('Choisis une sauvegarde disponible dans la liste.','Choose an available checkpoint from the list.');
   if(c.reprise_pages||option?.dataset.int4&&mode!=='nouveau'){
     const m=pageActive(base.value);
-    if(!m||m.nom!==c.reprise_pages||m.volume!==c.volume_pages||!['resume','ajouter_etage'].includes(mode))
+    if(!m||m.nom!==c.reprise_pages||m.volume!==c.volume_pages||!['resume','ajouter_etage','coudre'].includes(mode))
       return t('La sauvegarde INT4 ne correspond plus au choix. Sélectionne à nouveau la base.','The INT4 checkpoint no longer matches. Select the base again.');
   }
   if(mode==='ajouter_etage'){
@@ -4101,7 +4169,7 @@ function afficherConstructionUI(c,params,avis){
   $('construction-choix').hidden=simple&&p!==0;
   $('construction-source').hidden=simple&&p!==1;
   $('construction-base').hidden=simple&&neuf;
-  $('construction-profils').hidden=simple&&(['greffe','ajouter_etage'].includes(mode)||!neuf&&!Array.from(choixPreset.options).some(opt=>opt.value&&!opt.hidden)&&!$('preset-recherche').value&&!Object.values(presets).some(p=>p.mode===mode));
+  $('construction-profils').hidden=simple&&(['greffe','ajouter_etage','coudre'].includes(mode)||!neuf&&!Array.from(choixPreset.options).some(opt=>opt.value&&!opt.hidden)&&!$('preset-recherche').value&&!Object.values(presets).some(p=>p.mode===mode));
   $('construction-resultat').hidden=simple&&p<2;
   presenterQuestion(questions[p],simple,c,avis);
   if(!simple)return;

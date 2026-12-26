@@ -186,6 +186,9 @@ def entrainer_paquet_phase(model, paquet, etage, device, opt, args, premier_pas,
 def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, arret):
     device = torch.device(args.device)
     phase = verifier_phase(args)
+    couture = getattr(args, "couture", False)
+    if couture and (args.etages < 2 or args.vision or getattr(args, "resume_sft", False)):
+        raise ValueError("Couture · choisis une base texte multi-étages avant SFT.")
     args.debut_phase = 0
     args.lr_optimiseur_repris = None
     args.calendrier_lr_repris = None
@@ -335,7 +338,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
     total_steps, routeurs = step_dep + args.steps, model.routeurs()
     lr_precedent = args.lr_optimiseur_repris
     calendrier = args.calendrier_lr_repris
-    conserver_calendrier = calendrier and (
+    conserver_calendrier = not couture and calendrier and (
         calendrier["lr_base"] == args.lr or getattr(args, "lr_auto", False)
     )
     stabiliser_lr = (
@@ -343,7 +346,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
         and lr_precedent is not None and math.isfinite(lr_precedent) and lr_precedent > 0
     )
     if not conserver_calendrier:
-        depart_lr = step_dep if stabiliser_lr else args.debut_phase if phase >= 0 else 0
+        depart_lr = step_dep if couture or stabiliser_lr else args.debut_phase if phase >= 0 else 0
         calendrier = dict(depart=depart_lr, objectif=total_steps, lr_base=args.lr,
                           precedent=lr_precedent if stabiliser_lr else None)
     args.calendrier_lr = calendrier
@@ -637,7 +640,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
     try:
         suivi.demarrer()
         with flux as lots, ThreadPoolExecutor(max_workers=1, thread_name_prefix="syncro-controleur") as pool_controleur:
-            if step_dep == 0 or (phase >= 0 and step_dep == args.debut_phase):
+            if couture or step_dep == 0 or (phase >= 0 and step_dep == args.debut_phase):
                 relever(step_dep)
                 debut = time.perf_counter()
             suivi.debut = suivi.reference = time.monotonic()

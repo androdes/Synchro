@@ -252,6 +252,7 @@ class RepriseDirecte(BaseModel):
 
 
 class Entrainement(CalibrageLR):
+    couture: bool = False
     efficacite: OptionsEfficacite | None = None
     placement_global: Literal["auto","resident","pagine"] = "auto"
     profondeur: int = Field(1,ge=0,le=32)
@@ -1038,6 +1039,15 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         local_requis = (c.workers.strip() or c.offload or c.vision or c.geler_llm or c.etage_actif != -1
                         or c.cycle_etages or c.cycle_sft_passages is not None or c.construction_int4
                         or c.mode in ("greffe", "ajouter_etage"))
+        if c.couture:
+            pages = c.stockage != "standard"
+            if (local_requis or c.profondeur != 0 or c.auxiliaire or c.rotation or c.extension
+                    or c.parcours_int4 or c.efficacite or c.experience or c.recits is not None
+                    or c.etages < 2 or (pages and (not c.reprise_pages or c.mode != "nouveau"))
+                    or (not pages and (not c.base or c.mode != "resume"))):
+                raise ValueError("Couture · choisis une base texte complète avec au moins deux étages et une correction globale sans gel.")
+            if c.lr_auto or not c.lr:
+                c.lr_auto, c.lr = False, 2e-5
         if "profondeur" not in c.model_fields_set:
             c.profondeur = 1 if local_requis else 0
         base, mode = (None, "avec" if c.contexte_direct else "sans")
@@ -1119,11 +1129,14 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 if continuation and manifeste["step"]!=continuation.pas:
                     raise HTTPException(409,"La sauvegarde a changé.")
                 arch=manifeste["architecture"]
+                if c.couture and (arch["etages"] != c.etages or manifeste.get("branche")
+                                  or manifeste.get("progression") or manifeste.get("sft_masque")):
+                    raise ValueError("Couture · sélectionne une base paginée complète, non segmentée, avant SFT.")
                 if c.precision_experts and c.precision_experts!=arch.get("precision_experts","int4"):
                     raise ValueError("La précision des experts doit correspondre au checkpoint.")
                 c.precision_experts=arch.get("precision_experts","int4")
                 mode = "avec" if arch.get("contexte_direct", True) else "sans"
-                if c.parcours_int4 or croissance or c.atelier_corpus:
+                if c.couture or c.parcours_int4 or croissance or c.atelier_corpus:
                     from construction_int4 import agrandir, profils
                     if manifeste.get("progression") and not c.parcours_int4:
                         raise ValueError("Réactive la lecture segmentée pour ce checkpoint.")
@@ -1147,6 +1160,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                 raise ValueError("Mode d’entraînement inconnu.")
             base, mode = modele_perm(c.base)
             ckpt = metadata(base, mode)
+            if c.couture and (ckpt.get("etages") != c.etages or ckpt.get("vision") or checkpoint_sft(ckpt)):
+                raise ValueError("Couture · sélectionne une base texte multi-étages avant SFT.")
             if continuation and ckpt.get("step")!=continuation.pas:
                 raise HTTPException(409,"La sauvegarde a changé.")
             if not greffe:
@@ -1247,8 +1262,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             if pagine and continuation:
                 dossier=reprise
             elif pagine:
-                dossier=reprise if c.reprise_pages and not (c.parcours_int4 or croissance or c.atelier_corpus) else destination / f"{time.strftime('%Y-%m-%d_%H-%M-%S')} · {(c.precision_experts or 'int4').upper()} · {uuid4().hex[:5]}"
-                if not c.reprise_pages or c.parcours_int4 or croissance or c.atelier_corpus:dossier.mkdir(parents=True)
+                dossier=reprise if c.reprise_pages and not (c.couture or c.parcours_int4 or croissance or c.atelier_corpus) else destination / f"{time.strftime('%Y-%m-%d_%H-%M-%S')} · {(c.precision_experts or 'int4').upper()} · {uuid4().hex[:5]}"
+                if c.couture or not c.reprise_pages or c.parcours_int4 or croissance or c.atelier_corpus:dossier.mkdir(parents=True)
             elif c.mode == "resume" and (c.etage_actif >= 0 or c.cycle_etages or c.cycle_sft_passages is not None):
                 dossier = base if base.is_dir() else base.parent
             else:
@@ -1264,7 +1279,10 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     options["construction_int4"]=croissance.model_dump_json()
                 if c.reprise_pages and manifeste.get("sft_masque"):
                     cmd.append("--sft")
-                if continuation:
+                if c.couture:
+                    options["base_construction"] = reprise
+                    cmd.append("--couture-int4")
+                elif continuation:
                     cmd.append("--reprendre-pages")
                 elif c.parcours_int4:
                     options.update(base_longue=reprise,parcours_int4=c.parcours_int4.model_dump_json())
@@ -1321,6 +1339,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     if not chemin.exists():
                         raise ValueError(f"Chemin de données introuvable · {chemin}")
                     options[nom] = chemin
+            if c.couture and not pagine:
+                cmd.append("--couture")
             if base:
                 options["greffer_etage0" if greffe else c.mode] = base
             if c.extension:
@@ -1342,7 +1362,9 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
             if base is not None and not base.exists():
                 raise HTTPException(404, "Le modèle de base a été supprimé.")
             aux = cible_auxiliaire(ressources(racine)["gpu"],c.device,c.gpu_aux)
-            controleur.demarrer(commande, workers=c.workers, cout_h=c.cout_h, base=base,
+            controleur.demarrer(commande, couture=c.couture, ajout=bool(ajout or (croissance and croissance.ajout)),
+                                temoin_base=manifeste.get("croissance") if pagine and c.couture else None,
+                                budget_couture=c.pas, workers=c.workers, cout_h=c.cout_h, base=base,
                                 device=c.device, auxiliaire=aux)
         arret["pause"] = False
         return {"statut": "Lancement"}
@@ -1424,7 +1446,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         statut = ("Sauvegarde en cours" if t["stop"] else "En cours") if code is None else (
             "Erreur" if code else "En pause" if t["stop"] and arret["pause"] else "Arrêté" if t["stop"] else "Terminé")
         return dict(ressources=r, workers=etats_workers(t["workers"] if code is None else workers),
-                    run=dict(id=t["id"], device=t.get("device","cuda:0"), auxiliaire=t.get("auxiliaire","cpu"), statut=statut, actif=code is None, dossier=str(t["dossier"]),
+                    run=dict(id=t["id"], temoin_base=t.get("temoin_base"), couture=t.get("couture",False), ajout=t.get("ajout",False), budget_couture=t.get("budget_couture"), device=t.get("device","cuda:0"), auxiliaire=t.get("auxiliaire","cpu"), statut=statut, actif=code is None, dossier=str(t["dossier"]),
                              nb_saves=t["nb_saves"], courbes_collectif=courbes_dossier(t["dossier"]),
                              historique=historique, progression_arbitre=progression_arbitre, collectif=arbitrage, courant=courant, direct=direct, vitesse=vitesse, eta=eta,
                              cout=round(t["cout_h"]*max(0,courant.get("seconds",0)-debut.get("seconds",0))/3600,4)

@@ -1,5 +1,6 @@
 // Local UI strings. Keys are French display text, never API values.
 window.synEnglish = {
+  "Coudre les étages":"Align all stages",
   "Permettre à chacun de créer son intelligence artificielle et à plusieurs de construire ensemble celle qu’aucun ne pourrait construire seul.": "Give everyone the means to build their own AI and the freedom to build together what no one could build alone.",
   "Tu choisis les textes, tu gardes les poids du modèle et tu décides avec qui partager le travail.": "You choose the training data, keep the model weights, and decide who to work with.",
   "Pour entraîner les étages à plusieurs, choisis une base avec au moins deux étages. Pour une collecte de textes, laisse ce champ vide.": "Choose a base with at least two stages to train together. Leave this blank to collect texts.",

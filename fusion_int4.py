@@ -57,8 +57,8 @@ def preparer(a):
     if a.couture_int4:
         if not a.base_construction and not m.get("couture_int4"):
             raise ValueError("Cette reprise ne provient pas d’une couture INT4.")
-        if a.etages<2 or a.construction_int4 or (a.base_construction and not m.get("fusion")):
-            raise ValueError("La couture nécessite une fusion multi-étages, sans gel ni ajout.")
+        if a.etages<2 or a.construction_int4 or m.get("branche") or m.get("progression") or m.get("sft_masque"):
+            raise ValueError("La couture nécessite une base complète ou fusionnée multi-étages, sans gel, segmentation ni SFT.")
         a.profondeur=0
         a.auxiliaire=0.
         a.controleur_auto=a.etages>=3

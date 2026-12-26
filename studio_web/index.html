@@ -18,7 +18,7 @@
   <script defer src="/assets/conseils.js?v=mesures17"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=pagesbf16v1"></script>
+  <script defer src="/assets/studio.js?v=couture1"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=vision1">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=6"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=vision1"></script>
+  <script defer src="/assets/en.js?v=couture1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -448,7 +448,7 @@
                 <div id="construction-question" translate="no" hidden></div>
                 <div id="construction-choix">
                   <div id="construction-cartes" translate="no"></div>
-                  <div id="strategie-native">                  <label>Stratégie<select name="mode"><option value="nouveau">Nouveau modèle</option><option value="greffe">Nouveau modèle · greffer l’étage 0</option><option value="ajouter_etage">Ajouter un étage au modèle</option><option value="finetune">Fine-tuning · poids uniquement</option><option value="resume">Reprise · optimiseur et pas</option></select></label></div>
+                  <div id="strategie-native">                  <label>Stratégie<select name="mode"><option value="nouveau">Nouveau modèle</option><option value="greffe">Nouveau modèle · greffer l’étage 0</option><option value="coudre">Coudre les étages</option><option value="ajouter_etage">Ajouter un étage au modèle</option><option value="finetune">Fine-tuning · poids uniquement</option><option value="resume">Reprise · optimiseur et pas</option></select></label></div>
                 </div>
                 <div id="construction-source">
                   <div id="construction-base">                  <label>Base d’entraînement<select name="base" id="base"></select></label></div>
@@ -1178,7 +1178,7 @@
             </dialog>
             <section class="panel simulator" hidden>
               <div class="panel-title"><h2>Simulateur</h2><span class="badge muted">Estimation</span></div>
-              <p class="hint" id="estimation-copies" hidden></p><dl class="stats" id="estimate-stats"></dl>
+              <p class="hint" id="estimation-copies" hidden></p><p id="couture-estimation" class="guide" hidden></p><dl class="stats" id="estimate-stats"></dl>
               <div class="meter" aria-hidden="true"><div id="vram-meter"></div></div><div class="hint" id="vram-label"></div>
               <ul id="warnings" class="warnings"></ul>
               <details class="pli"><summary>Ajuster les hypothèses du simulateur</summary><div class="fields compact"><label>Remplissage supposé (%)<input id="fill" type="number" min="1" max="100" step="any" value="70"></label><label>Débit de référence (tok/s)<input id="reference" type="number" min="0" value="0"></label></div>
@@ -1435,7 +1435,7 @@
         </div>
       </section>
       <section id="run" class="view" hidden>
-        <div class="intro"><div><h1>Télémétrie</h1><p id="run-state">Aucun run lancé dans cette session.</p></div>
+        <div class="intro"><div><h1>Télémétrie</h1><div id="couture-suivi" hidden><p role="status"></p><button type="button" class="primary" hidden></button></div><p id="run-state">Aucun run lancé dans cette session.</p></div>
           <div class="actions"><button id="pause">Pause avec sauvegarde</button><button id="stop" class="danger">Arrêt propre</button></div>
         </div>
         <div class="summary" id="run-metrics"></div>
