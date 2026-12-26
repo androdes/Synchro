@@ -245,7 +245,13 @@ class AtelierCorpus(BaseModel):
     etages: dict[str,str] = Field(default_factory=dict)
 
 
+class ModeKernels(BaseModel):
+    run_id: str
+    mode: Literal["standard","adaptatif","optimise","experimental"]
+
+
 class RepriseDirecte(BaseModel):
+    mode_kernels: Literal["standard","adaptatif","optimise","experimental"] | None = None
     modele: str
     pas: int = Field(ge=0)
     objectif: int = Field(gt=0)
@@ -360,6 +366,8 @@ def plan_continuation(m, demande):
     options={**m["config"],**r,"pas":reste,"workers":"","extension":False}
     # Le BPE sauvegardé peut être plus petit que le minimum demandé à la création.
     options["vocab"]=max(128,options["vocab"])
+    if demande.mode_kernels:
+        options["kernels"] = {**(r.get("kernels") or {}),"mode":demande.mode_kernels}
     if m.get("int4"):
         options.update(mode="nouveau",base="",reprise_pages=m["nom"],volume_pages=m["volume"],
                        stockage=m["stockage"],etage_actif=-1)
@@ -470,13 +478,26 @@ def cible_auxiliaire(cartes, principal, choix="auto"):
     return "cuda:" + str(max(eligibles, key=lambda g:g["libre"])["index"])
 
 
+@lru_cache(maxsize=1)
+def cartes_triton():
+    import importlib.util
+    if importlib.util.find_spec("triton") is None:
+        return set()
+    try:
+        lignes = subprocess.check_output(["nvidia-smi","--query-gpu=index,compute_cap","--format=csv,noheader,nounits"],
+                                         timeout=2,text=True,stderr=subprocess.DEVNULL)
+        return {int(i) for i,cap in (l.split(",") for l in lignes.splitlines()) if float(cap)>=8}
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return set()
+
+
 def ressources(racine):
     try:
         cols = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=index,name,memory.total,memory.free,utilization.gpu", "--format=csv,noheader,nounits"],
             text=True, timeout=1.5, stderr=subprocess.DEVNULL,
         ).splitlines()
-        gpu = [dict(index=int(i), nom=n, total=int(t)*1048576, libre=int(f)*1048576, utilisation=int(u) if u.isdigit() else None)
+        gpu = [dict(index=int(i), nom=n, triton=int(i) in cartes_triton(), total=int(t)*1048576, libre=int(f)*1048576, utilisation=int(u) if u.isdigit() else None)
                for i, n, t, f, u in (ligne.split(", ") for ligne in cols)]
     except (OSError, ValueError, subprocess.SubprocessError):
         gpu = []
@@ -1216,6 +1237,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
         dimensions_experts(c.width, c.etages, **champs_largeurs(c))
         workers = urls_workers(c.workers)
         from pilotage import verifier_options
+        if c.kernels is None and not c.workers.strip() and not c.compile and c.device in {f"cuda:{i}" for i in cartes_triton()}:
+            c.kernels = {"mode":"adaptatif"}
         verifier_options(c.kernels or {})
         if workers and (c.kernels or {}).get("mode","standard")!="standard":
             raise ValueError("Les kernels personnalisés nécessitent des étages locaux.")
@@ -1368,6 +1391,16 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                                 device=c.device, auxiliaire=aux)
         arret["pause"] = False
         return {"statut": "Lancement"}
+
+    @app.post("/api/kernels")
+    def changer_kernels(c: ModeKernels):
+        etat = controleur.etat()
+        if not etat or not ((etat.get("direct") or {}).get("pilotage") or {}).get("possible"):
+            raise HTTPException(409,"Changement indisponible sur ce run.")
+        try:
+            return controleur.kernels(c.run_id,c.mode)
+        except RuntimeError as exc:
+            raise HTTPException(409,str(exc)) from None
 
     @app.post("/api/run/{action}")
     def arreter(action: str, run_id: str | None = None):

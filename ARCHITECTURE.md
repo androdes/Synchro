@@ -223,3 +223,11 @@ Le pilote tourne dans le Studio coordinateur, indépendamment de la file des con
 Dans Modèle, « Coudre les étages » prépare une passe globale sur un checkpoint texte complet de deux étages ou plus, avant SFT. La télémétrie propose cette action après un ajout terminé. Le Studio crée un dossier distinct et propose environ 10 millions de positions (batch × contexte × pas), un taux de base de 0,00002 et environ dix validations. Ce sont des réglages de départ modifiables.
 
 Le champ HTTP `couture` utilise `--resume --couture` en standard avec une validation initiale et un nouveau calendrier de taux. En MoE paginé BF16 ou INT4, `--base-construction --couture-int4` accepte une base complète ou fusionnée. Le placement automatique peut rejouer les étages lors du retour pour limiter la VRAM. La comparaison paginée ne reprend la dernière mesure de la base que si le lot témoin a la même empreinte. Sinon elle indique la première et la dernière mesure du nouveau run. Les branches isolées et le contexte segmenté restent exclus.
+
+### Pilotage des kernels
+
+Le Studio choisit le mode adaptatif sur GPU CUDA local compatible avec Triton (Ampere ou plus récent), sauf choix explicite. Le processus relit les demandes de `POST /api/kernels` entre deux paquets. Le pilote change sans modifier les poids, les moments ni la file de préchargement. Les modes spécialisés peuvent modifier les arrondis. Un changement de mode ne modifie pas une sauvegarde déjà écrite.
+
+La télémétrie compare les médianes de débit de calcul sur 3 à 20 paquets de même taille, en écartant le premier après bascule. En reprise paginée, le journal peut fournir la référence standard du même étage. Les validations témoins paginées sont exclues. Une variation de corpus, de concurrence GPU ou de cache affecte la comparaison. Le temps par million de tokens est une extrapolation.
+
+En apprentissage d’un étage paginé, le cache persistant conserve aussi les experts gelés si les poids et moments de toutes les tranches tiennent dans son budget. Sinon il donne la priorité à l’étage actif. Le simulateur réserve déjà ce plafond.

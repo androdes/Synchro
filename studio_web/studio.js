@@ -153,7 +153,7 @@ const explicationsKernels={
 };
 const casesKernels=[...document.querySelectorAll('[data-kernel]')];
 function reglerKernels(k){
-  $('kernel-mode').value=k?.mode||'standard';
+  $('kernel-mode').value=k?.mode||'auto';
   $('kernel-scheduler').checked=!!k?.ordonnanceur;
   casesKernels.forEach(e=>e.checked=k?.operations?.includes(e.dataset.kernel)??true);
 }
@@ -179,8 +179,10 @@ function config(){
   if(['resume','ajouter_etage'].includes(o.mode)&&o.reprise_pages&&o.stockage!=='standard'){
     o.mode='nouveau';o.base='';
   }
-  o.kernels={mode:$('kernel-mode').value,operations:casesKernels.filter(e=>e.checked).map(e=>e.dataset.kernel),
-    ordonnanceur:$('kernel-mode').value!=='standard'&&$('kernel-scheduler').checked};
+  const autoGPU=telemetrie?.ressources?.gpu?.find(g=>'cuda:'+g.index===o.device)?.triton&&!o.workers.trim()&&!o.compile;
+  const modeGPU=$('kernel-mode').value==='auto'?(autoGPU?'adaptatif':'standard'):$('kernel-mode').value;
+  o.kernels={mode:modeGPU,operations:casesKernels.filter(e=>e.checked).map(e=>e.dataset.kernel),
+    ordonnanceur:modeGPU!=='standard'&&$('kernel-scheduler').checked};
   o.attention_config=lireAttention();
   o.prefixe_bits=Number(o.prefixe_bits);
   o.profondeur=Number(o.profondeur??1);
@@ -1761,7 +1763,9 @@ function estimer(){
   texteSiChange($('lab-actifs'),experiences.length?' · '+experiences.join(' · '):'');
   afficherLong(c);
   $('kernel-ops').hidden=c.kernels.mode==='standard';
-  texteSiChange($('kernel-info'),explicationsKernels[c.kernels.mode]);
+  texteSiChange($('kernel-info'),($('kernel-mode').value==='auto'?langageModele(
+    'Automatique · adaptatif sur NVIDIA Ampere ou plus récent avec Triton, en local sans compilation. Sinon, standard. ',
+    'Automatic · adaptive on local Ampere or newer NVIDIA GPUs with Triton and compilation off. Otherwise standard. '):'')+langageModele(explicationsKernels[c.kernels.mode],window.synEnglish?.[explicationsKernels[c.kernels.mode]]||explicationsKernels[c.kernels.mode]));
   const a=c.attention_config, h=d>=256&&d%64===0?d/64:4;
   form.elements.adam8bit.disabled=c.moteur.startsWith('lion');
   $('palier-long').disabled=!!c.reprise_pages||c.contexte>=1048576||!['nouveau','resume','finetune'].includes(c.mode);
@@ -2039,7 +2043,9 @@ function estimer(){
     texteSiChange($('vram-label'),gpu.nom+' · '+gio(gpu.libre)+' libres · budget après marge de 10 % · '+gio(budget));
     if(c.construction_int4?.joint>0&&estimations.some(x=>x.paire>.85*gpu.libre))alertes.push('Consolidation manuelle au-dessus de 85 % de la VRAM libre. Réduis le batch ou choisis Gel strict.');
     if(manque>0)alertes.push('E'+memoire.i+' dépasse le budget de '+n(manque)+' Mio. '+conseil);
-    else if(ratio>.8)alertes.push('Marge réduite · '+gio(budget-vram)+' avant le seuil de refus. Le démarrage de CUDA et les autres applications peuvent réduire la VRAM disponible.');
+    else if(ratio>.8)alertes.push(langageModele(
+      'Marge de démarrage estimée · '+gio(budget-vram)+' = 90 % de la VRAM libre maintenant ('+gio(budget)+') moins le pic prévu ('+gio(vram)+'). Le calcul réserve tout le cache et des temporaires qui ne culminent pas toujours ensemble. Un entraînement en cours réduit déjà la mémoire libre.',
+      'Estimated startup headroom · '+gio(budget-vram)+' = 90% of currently free VRAM ('+gio(budget)+') minus predicted peak ('+gio(vram)+'). This budgets the full cache and temporary buffers that may peak at different times. A running job already reduces free memory.').replaceAll('Gio',langageModele('Gio','GiB')));
   }else if(c.device!=='cpu'&&gpu&&ratio>.85)alertes.push('VRAM limite. Réduis le batch ou le contexte, ou active l’offload.');
   for(const w of telemetrie?.workers||[]) if(w.vram_libre!=null&&distant&&memoire.vramEtages[w.etage]>w.vram_libre*.85)
     alertes.push('Marge faible sur le worker '+w.etage+' · '+gio(w.vram_libre)+' libres pour une estimation de '+gio(memoire.vramEtages[w.etage])+'.');
@@ -2313,7 +2319,7 @@ async function chargerProfils(){
     contexte:1024,vocab:32768,contexte_direct:true,porte_contexte:false,attention_config:{},
     batch:8,pas:Math.ceil(3e9/(8*1024)),report:250,refresh:10,seed:19,lr_auto:true,checkpointing:false,
     tranche:8,cache_mio:1152,anticiper:true,sauvegarde_minutes:10,prefetch:true,
-    kernels:{mode:'optimise',ordonnanceur:true},placement_global:'auto',auxiliaire:0,rotation:false,
+    kernels:{mode:'auto',ordonnanceur:true},placement_global:'auto',auxiliaire:0,rotation:false,
     collectif:null,controleur_auto:false,hf_dataset:recetteGeneraliste,streaming:true,remplissage:100,
     atelier_corpus:{packing:true,recycler:true,dedup:true,proches:true,pedagogie:'domaine',seuil:40,unite:'tokens',langue:'toutes',etages:{}},
     fiche:['Croissance progressive','RTX 3060 · MoE INT4 · 1 B → 7 B',
@@ -3352,6 +3358,44 @@ function afficherKernels(k,anticipation,copie,lots){
     '<p class="hint">Temps médians par opération en propagation avant. Lion inclut la copie de test et utilise quatre blocs comme référence. Le gain indique le temps économisé sur cette opération. Le débit global se lit en haut de page.</p><div class="kernel-scroll"><table><thead><tr><th>Opération</th><th>Forme</th><th>Choix</th><th>Référence</th><th>Retenu</th><th>Gain</th></tr></thead><tbody>'+lignesMesures+'</tbody></table></div>':
     '<p class="hint">Les comparaisons par opération sont disponibles en modes adaptatif et expérimental.</p>'));
 }
+let demandeGPU=null;
+action('pilotage-appliquer',async()=>{
+  const run_id=telemetrie.run.id;
+  const reponse=await api('kernels',{run_id,mode:$('pilotage-mode').value});
+  demandeGPU={run_id,...reponse};
+  afficherPilotage(telemetrie.run);
+});
+function afficherPilotage(r){
+  const p=r?.direct?.pilotage||r?.courant?.pilotage,t=langageModele;
+  const section=$('pilotage-live'),choix=$('pilotage-mode');
+  section.hidden=!p||(!p.possible&&!p.debit);
+  if(section.hidden)return;
+  const noms={standard:'PyTorch',adaptatif:t('Adaptatif','Adaptive'),optimise:t('Kernels fixes','Fixed kernels'),experimental:t('Expérimental','Experimental')};
+  if(choix.dataset.run!==r.id||choix.lang!==document.documentElement.lang){
+    const precedent=choix.dataset.run===r.id?choix.value:p.mode;
+    choix.replaceChildren(...Object.entries(noms).map(([v,l])=>new Option(l,v)));
+    choix.value=precedent;choix.dataset.run=r.id;choix.lang=document.documentElement.lang;
+  }
+  const attente=r.actif&&demandeGPU?.run_id===r.id&&demandeGPU.id!==p.id;
+  texteSiChange($('pilotage-titre'),t('Calcul GPU actif · ','Active GPU mode · ')+noms[p.mode]);
+  texteSiChange($('pilotage-label'),t('Mode du prochain paquet','Next packet mode'));
+  texteSiChange($('pilotage-appliquer'),t('Changer sans arrêter','Switch while training'));
+  $('pilotage-appliquer').disabled=choix.disabled=!r.actif||!p.possible||attente;
+  texteSiChange($('pilotage-etat'),attente?t('En attente de la fin du paquet','Waiting for packet boundary'):
+    p.erreur||p.demande!==p.mode?t('Mode indisponible, calcul maintenu','Unavailable, keeping current mode'):
+    demandeGPU?.id===p.id&&p.id?t('Changement appliqué','Change applied'):'');
+  const f=x=>x==null?'—':x.toLocaleString(document.documentElement.lang,{maximumFractionDigits:2});
+  const valeurs=[[t('Débit médian','Median throughput'),f(p.debit)+' tok/s'],[t('Paquets mesurés','Measured packets'),String(p.nombre||0)]];
+  if(p.reference)valeurs.push([t('Standard','Baseline'),f(p.reference)+' tok/s'],[t('Gain de débit','Throughput change'),f(p.gain)+' %'],
+    [p.secondes_million<0?t('Surcoût / 1 M tokens','Extra time / 1M tokens'):t('Économie / 1 M tokens','Time saved / 1M tokens'),f(Math.abs(p.secondes_million))+' s']);
+  htmlSiChange($('pilotage-mesures'),tiles(valeurs));
+  texteSiChange($('pilotage-aide'),t(
+    'Adaptatif chronomètre les variantes compatibles. Fixe privilégie les kernels spécialisés. Expérimental refait des essais. Un changement peut ralentir le premier paquet et modifier légèrement les arrondis. Le préchargement reste celui du lancement. ',
+    'Adaptive times compatible variants. Fixed favors specialized kernels. Experimental repeats trials. Switching may slow the first packet and slightly change rounding. Prefetch settings stay unchanged. ')+
+    t('Médiane de 3 à 20 paquets complets hors premier paquet et lecture. Pour comparer, mesure d’abord le mode standard, puis change de mode. Le temps par million est extrapolé. Les textes et les autres applications influencent le résultat.',
+      'Median of 3 to 20 full packets excluding warm-up and data loading. Measure standard first, then switch. Time per million is extrapolated. Texts and other apps affect the result.')+
+    (p.historique?t(' Référence issue du journal avant reprise.',' Baseline from the log before resuming.'):''));
+}
 function afficherRun(){
   const r=telemetrie?.run, m=telemetrie?.ressources;
   const sauvegarde=unifie.find(modele=>modele.id===r?.dossier);
@@ -3386,7 +3430,7 @@ function afficherRun(){
   const progression=mesures?.progression;
   $('mesures-pages').hidden=mesures?.pic_gpu==null&&!progression;
   let contenuPages=mesures?.precision_experts?tiles([[trMateriel('Experts et Lion','Experts and Lion'),mesures.precision_experts.toUpperCase()],...(progression?.bits_kv!=null?[[trMateriel('Pages en RAM','Pages in RAM'),progression.bits_kv?'INT'+progression.bits_kv:trMateriel('Sans quantification','Unquantized')]]:[])]):'';
-  if(mesures?.pic_gpu!=null) contenuPages+=tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],...(mesures.acceleration?[[trMateriel('Cache utilisé · plafond','Effective cache limit'),mesures.acceleration.cache_mio+' MiB'],[trMateriel('Lectures en cache','Cache hit rate'),n(100*mesures.cache_hits/Math.max(1,mesures.cache_hits+mesures.acceleration.manques))+' %'],[trMateriel('Décompressions Triton','Triton unpack calls'),mesures.acceleration.repli?'→ PyTorch':n(mesures.acceleration.fusion)]]:[]),['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]);
+  if(mesures?.pic_gpu!=null) contenuPages+=tiles([['Pic alloué',gio(mesures.pic_gpu)],['Pic réservé par PyTorch',gio(mesures.reserve_gpu)],['Tranches relues en cache',n(mesures.cache_hits)],...(mesures.acceleration?[[trMateriel('Cache utilisé · plafond','Effective cache limit'),mesures.acceleration.cache_mio+' MiB'],[trMateriel('Lectures en cache','Cache hit rate'),n(100*mesures.cache_hits/Math.max(1,mesures.cache_hits+mesures.acceleration.manques))+' %'],[trMateriel('Décompressions Triton','Triton unpack calls'),mesures.acceleration.repli?'→ PyTorch':n(mesures.acceleration.fusion)]]:[]),[trMateriel('Experts en cache','Cached experts'),gio(mesures.cache_conserve_octets)],['RAM vers GPU',gio(mesures.octets_transmis)],['Dernier paquet',temps(mesures.secondes)],['Débit du paquet',n(mesures.tokens_paquet/mesures.secondes)+' tok/s'],[trMateriel('Témoin · dernier étage','Validation batch · last stage'),dernierRoutage.perte_temoin?.length?n(dernierRoutage.perte_temoin.at(-1))+' nats/token':n(mesures.perte_temoin?.at(-1))]]);
   if(mesures?.pic_gpu!=null&&mesures.acceleration){
     const p=mesures.acceleration,t=trMateriel,details=[];
     if(p.echantillon)details.push(t('Copie asynchrone moyenne','Mean async copy')+' '+n(p.copies_ms/p.echantillon)+' ms (n='+p.echantillon+')');
@@ -3395,6 +3439,7 @@ function afficherRun(){
   }
   if(progression) contenuPages+=tiles([['Palier RoPE',n(progression.palier)+' / '+n(progression.cible)],['Position',n(progression.position)+' tokens'],['Parcours',n(progression.tour)+' / '+n(progression.tours)],['Segment',n(progression.segment)],['Documents terminés dans le lot',n(progression.documents_termines)],['Pic GPU',gio(mesures.pic_gpu)]]);
   htmlSiChange($('mesures-pages'),contenuPages);
+  afficherPilotage(r);
   afficherKernels(t.kernels,live?.anticipation_cuda,live?.copie_cuda_ms,live?.lots_copie);
   $('run-direct').hidden=!live;
   if(live){

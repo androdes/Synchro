@@ -1,5 +1,7 @@
 // Local UI strings. Keys are French display text, never API values.
 window.synEnglish = {
+  "Quand un seul étage apprend, le cache persistant donne la priorité à ses experts. Si tous les experts et leurs états Lion tiennent dans ce budget, les étages gelés restent aussi en mémoire GPU entre deux paquets.":"When training one stage, its experts take priority in the persistent cache. If all experts and their Lion states fit within the budget, frozen stages also stay in GPU memory between packets.",
+  "Automatique · selon le GPU":"Automatic · based on GPU",
   "Coudre les étages":"Align all stages",
   "Permettre à chacun de créer son intelligence artificielle et à plusieurs de construire ensemble celle qu’aucun ne pourrait construire seul.": "Give everyone the means to build their own AI and the freedom to build together what no one could build alone.",
   "Tu choisis les textes, tu gardes les poids du modèle et tu décides avec qui partager le travail.": "You choose the training data, keep the model weights, and decide who to work with.",
@@ -2005,8 +2007,8 @@ window.synEnglish = {
   "Palier de contexte en tokens": "Tokens context scale",
   "Garde les opérations habituelles et les options de compilation choisies. Utilise ce mode comme référence.": "Keeps the usual operations and compilation options selected. Use this mode as a reference.",
   "Utilise les kernels cochés sur les formes compatibles, sans les chronométrer. Le premier lot peut prendre plus de temps pendant la compilation.": "Use the checked kernels on compatible shapes, without timing them. The first batch can take longer during compilation.",
-  "Au premier passage, compare les temps de calcul par forme et par étage. Les choix sont conservés sur cette machine. Lion INT4 teste plusieurs tailles de blocs sur des copies temporaires.": "In the first passage, compares the calculation times by form and by stage. The choices are kept on this machine. Lion INT4 tests several sizes of blocks on temporary copies.",
-  "Refait les mesures au démarrage puis réévalue un choix tous les 64 paquets. Les mesures peuvent provoquer de courtes pauses et consommer davantage de VRAM.": "Re-start measurements and then re-evaluate a choice for all 64 packages. Measures can cause short breaks and consume more VRAM.",
+  "Au premier passage, compare les temps de calcul par forme et par étage. Les choix sont conservés sur cette machine. Lion INT4 teste plusieurs tailles de blocs sur des copies temporaires.": "On first use, Synchro benchmarks each tensor shape at each stage and saves its choices locally. Lion INT4 tries several block sizes on temporary copies.",
+  "Refait les mesures au démarrage puis réévalue un choix tous les 64 paquets. Les mesures peuvent provoquer de courtes pauses et consommer davantage de VRAM.": "Synchro benchmarks again at startup and retests one choice every 64 packets. This can briefly pause training and use extra VRAM.",
   "Automatique · global si compatible": "Automatic · global if compatible",
   "Local · un étage": "Local · one stage",
   "Global · tous les étages": "Global · all stages",

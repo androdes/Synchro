@@ -405,6 +405,7 @@ Les routes appartiennent à différents serveurs. Le protocole des workers est d
 | GET | `/api/stockage` | [studio.py](studio.py) · `espaces_pages` |
 | POST | `/api/continuer` | [studio.py](studio.py) · `continuer_entrainement` |
 | POST | `/api/run` | [studio.py](studio.py) · `lancement` |
+| POST | `/api/kernels` | [studio.py](studio.py) · `changer_kernels` |
 | POST | `/api/run/{action}` | [studio.py](studio.py) · `arreter` |
 | GET | `/api/contexte` | [studio.py](studio.py) · `contexte` |
 | GET | `/api/checkpoint/eclat` | [studio.py](studio.py) · `eclat_checkpoint` |
@@ -799,10 +800,18 @@ Hérite de BaseModel
 - `dedup: bool = True`
 - `etages: dict[str, str] = Field(default_factory=dict)`
 
+### ModeKernels · [studio.py](studio.py)
+
+Hérite de BaseModel
+
+- `run_id: str`
+- `mode: Literal['standard', 'adaptatif', 'optimise', 'experimental']`
+
 ### RepriseDirecte · [studio.py](studio.py)
 
 Hérite de BaseModel
 
+- `mode_kernels: Literal['standard', 'adaptatif', 'optimise', 'experimental'] | None = None`
 - `modele: str`
 - `pas: int = Field(ge=0)`
 - `objectif: int = Field(gt=0)`
@@ -1034,7 +1043,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - Menu `jury-k` · voir Studio
 - Menu `moteur` · `adamw`, `lion8`, `lion4`, `hybride8`, `hybride4`, `hybride-adafactor`
 - Menu `prefixe_bits` · `0`, `8`, `4`
-- Menu `kernel-mode` · `standard`, `optimise`, `adaptatif`, `experimental`
+- Menu `kernel-mode` · `auto`, `standard`, `optimise`, `adaptatif`, `experimental`
 - Menu `mv-speed` · `.5`, `1`, `2`, `4`
 - Menu `mv-history` · `0`, `128`, `8192`, `1048576`
 - textarea · `corpus-raw`, `hf_dataset`
@@ -1058,6 +1067,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 ### run
 
 - Menu `source-courbes` · `auto`, `modele`, `run`
+- Menu `pilotage-mode` · voir Studio
 - Menu `reference-donnees` · voir Studio
 - Menu `croissance-intervalle` · `0`, `1`, `10`, `250`
 - Menu `croissance-patience` · voir Studio
@@ -1070,7 +1080,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - Menu `lissage-pertes` · `1`, `5`, `20`
 - Menu `routage-etage` · voir Studio
 - Menu `skill-freq` · voir Studio
-- button · `pause`, `stop`, `refine`, `voir-validation-hf`
+- button · `pause`, `stop`, `refine`, `voir-validation-hf`, `pilotage-appliquer`
 
 ### chat
 
@@ -1225,7 +1235,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - **[pertinence.py](pertinence.py)** FR dialogue v1. A response preference must flip with the context.
   - `preparer`, `mesurer`, `generer_controles`
 - **[pilotage.py](pilotage.py)** Choix par opération et par forme, isolé pour chaque modèle.
-  - `verifier_options`, `installer`, `chrono`, `Pilote`, `ajuster_tampon`
+  - `verifier_options`, `installer`, `chrono`, `Pilote`, `ajuster_tampon`, `MesureKernels`, `CommandeKernels`
 - **[preparer_sft_propre.py](preparer_sft_propre.py)** Prépare un corpus SFT de développement en français.
   - `propre`, `est_valide`
 - **[profils.py](profils.py)** Profils préconfigurés et pense-bête pour l'interface Syncro.
@@ -1254,7 +1264,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - **[sondes_recits.py](sondes_recits.py)** Contrastes hors des canevas de fabrication du corpus.
   - `questions`, `mesurer`
 - **[studio.py](studio.py)** API locale de Syncro Studio.
-  - `presets_socles`, `presets_comparaison_etages`, `presets_pyramidaux`, `dernier_corpus_sft`, `EnvoiAnnule`, `chemin_eclat`, `CalibrageLR`, `ParcoursInt4`, `AjoutInt4`, `ConstructionInt4`, `OptionsCollectif`, `CalibrationCollectif`, `SortieCollective`, `AtelierCorpus`, `RepriseDirecte`, `Entrainement`, `recette_int4`, `plan_continuation`, `controleur_integre`, `controleur_checkpoint`, `Calibration`, `Generation`, `AuditQualite`, `MesureCorpusSFT`, `chemin_audit`, `lire_audit`, `vram_audit`, `cible_auxiliaire`, `ressources`, `IdentiteModele`, `chemin_identite`, `identite_modele`, `historique_chinchilla`, `recette_checkpoint`, `decrire`, `verifier_export`, `creer_studio`, `lancer_studio`, `creer_relais_collab`
+  - `presets_socles`, `presets_comparaison_etages`, `presets_pyramidaux`, `dernier_corpus_sft`, `EnvoiAnnule`, `chemin_eclat`, `CalibrageLR`, `ParcoursInt4`, `AjoutInt4`, `ConstructionInt4`, `OptionsCollectif`, `CalibrationCollectif`, `SortieCollective`, `AtelierCorpus`, `ModeKernels`, `RepriseDirecte`, `Entrainement`, `recette_int4`, `plan_continuation`, `controleur_integre`, `controleur_checkpoint`, `Calibration`, `Generation`, `AuditQualite`, `MesureCorpusSFT`, `chemin_audit`, `lire_audit`, `vram_audit`, `cible_auxiliaire`, `cartes_triton`, `ressources`, `IdentiteModele`, `chemin_identite`, `identite_modele`, `historique_chinchilla`, `recette_checkpoint`, `decrire`, `verifier_export`, `creer_studio`, `lancer_studio`, `creer_relais_collab`
 - **[suivi_collectif.py](suivi_collectif.py)** Mesures auxiliaires sur un instantané immuable du checkpoint publié.
   - `historique`, `consulter`, `mesurer`, `suivre`, `initialiser`, `limite`, `echeance`, `figer`, `lancer_cpu`, `publier_checkpoint`, `terminer`, `courbes_dossier`, `travail`
 - **[suivi_fabrique.py](suivi_fabrique.py)** Compteurs de la Fabrique, indépendants du tokenizer de Qwen.

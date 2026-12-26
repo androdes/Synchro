@@ -501,6 +501,7 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                 row["gradient"]["pic_gpu"]=torch.cuda.max_memory_allocated(device)
         if jury:
             row["jury_continu"]=jury.bilan()
+        row["pilotage"]=commande.etat.copy()
         if pilote:
             row["kernels"]=pilote.bilan()
         if (etat_hf_entrainement or {}).get("corpus"):
@@ -624,6 +625,8 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
         print(f"Préchargement des lots : {chemin}.", flush=True)
     sauvegardes = Sauvegardes()
     suivi = SuiviDirect(step_dep, total_steps, phase, args.debut_phase, sauvegardes)
+    from pilotage import CommandeKernels
+    commande = CommandeKernels(suivi,pilote,kernels,device.type=="cuda" and not workers and not getattr(args,"compile",False) and torch.cuda.get_device_capability(device)[0]>=8)
     options = dict(signer=True, capacite=capacite_prefetch(args) if prefetch else 2, suivi=suivi, annulation=arret)
     plafond=options["capacite"]
     if reguler:
@@ -671,6 +674,9 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                 octets += sum(lot[2] for lot in paquet)
                 tokens_paquet = sum(lot[3] for lot in paquet)
                 tokens += tokens_paquet
+                pilote=commande.lire(pilote,model,device,opt)
+                args.kernels=commande.config
+                debut_calcul=time.monotonic()
                 if pilote:
                     pilote.nouveau_paquet()
                 if pilote and phase>=0:
@@ -797,6 +803,9 @@ def entrainer(mode, donnees, vocab, tokenizer_config, indices, val_idx, args, ar
                     suivi.etat["kernels"]=pilote.bilan()
                     if reguler:
                         ajuster_tampon(suivi,plafond,attente,time.monotonic()-avant_lecture,device)
+                if commande.possible and n_paquet==args.refresh:
+                    torch.cuda.synchronize(device)
+                    commande.relever(n_paquet,tokens_paquet,time.monotonic()-debut_calcul)
                 suivi.avancer(step, tokens_paquet, attente, lr_du_pas(step))
                 if identite_flux is not None:
                     etat_hf_entrainement = paquet[-1][5] if len(paquet[-1]) > 5 else None

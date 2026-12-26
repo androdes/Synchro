@@ -387,11 +387,19 @@ class Atelier:
             cache.valeurs.clear()
             cache.frequences.clear()
             cache.taille=0
-        cache.suspendu=persiste and gele
+        # Garder aussi les étages gelés si toutes les tranches (poids et
+        # moments Lion) tiennent ensemble. Sinon réserver le cache à l’étage actif.
+        complet = False
+        if persiste and gele and cache.max and not self.stats.get("consolidation_int4"):
+            d = c["width"]
+            lignes = sum(l*n*(((2*d+1)*h+d+127)//128)
+                         for l,n,h in zip(m.couches_etages,m.experts_etages,m.largeurs_experts,strict=True))
+            complet = lignes*(512 if cache.precision=="bf16" else 136) <= cache.max
+        cache.suspendu=persiste and gele and not complet
         charges = {}
         for i in indices:
             modules, routeurs, opt = self.installer_etage(i,etats[i],gele)
-            if persiste and not gele:
+            if persiste and not cache.suspendu:
                 for j,r in enumerate(routeurs):
                     r.banque.identifiant=(i,j)
             charges[i] = modules, routeurs, opt
@@ -880,6 +888,11 @@ def entrainer(args, arret):
     temoin = construire_lot(val, b, l)
     a.octets_temoin = int(val_octets[b.cpu()].sum())
     debut = time.monotonic()
+    from pilotage import CommandeKernels
+    commande = CommandeKernels(suivi,a.pilote,c["kernels"],a.device.type=="cuda" and torch.cuda.get_device_capability(a.device)[0]>=8)
+    if (args.reprendre_pages and (dernier.get("recette_run") or {}).get("device")==args.device
+            and (dernier.get("recette_run") or {}).get("refresh")==args.refresh):
+        commande.reference_pages(dossier,a.pas,args.refresh,c["actif"])
     lus = dernier.get("tokens", 0)
     suivi.demarrer()
     try:
@@ -905,7 +918,12 @@ def entrainer(args, arret):
                 if getattr(args,"collectif",None):
                     from collectif import capturer
                     capturer(args,lots)
+                a.pilote = commande.lire(a.pilote,a.model,a.device)
+                args.kernels = c["kernels"] = c["recette_run"]["kernels"] = commande.config
                 stats = a.paquet(lots, lots[-1][5] if isinstance(train, FluxHF) else None)
+                if a.temoin is None and len(lots)==args.refresh:
+                    commande.relever(len(lots),tokens,stats["secondes"])
+                stats["pilotage"] = commande.etat.copy()
                 suivi.avancer(a.pas, tokens, attente, c["lr"])
                 suivi.actualiser("Paquet terminé", kernels=stats["kernels"], stockage=c["stockage"])
                 lus += tokens

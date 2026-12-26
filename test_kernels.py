@@ -15,6 +15,33 @@ from pilotage import installer, verifier_options, ajuster_tampon
 
 
 class Parametres(unittest.TestCase):
+    def test_mesure_kernels(self):
+        from pilotage import MesureKernels
+        m = MesureKernels("standard")
+        for t in (100,1,1,1):
+            m.ajouter(10,100,t,"standard")
+        for t in (100,.5,.5,.5):
+            bilan = m.ajouter(10,100,t,"adaptatif")
+        self.assertEqual(bilan["gain"],100)
+        self.assertEqual(bilan["secondes_million"],5000)
+        self.assertNotIn("gain",m.ajouter(1,100,.5,"adaptatif"))
+
+    def test_pilotage(self):
+        from pilotage import CommandeKernels
+        with tempfile.TemporaryDirectory() as d:
+            suivi = SimpleNamespace(chemin=Path(d)/"direct.json",etat={})
+            c = CommandeKernels(suivi,None,{})
+            model = torch.nn.Linear(2,2)
+            with patch("torch.cuda.synchronize"), patch("pilotage.installer",side_effect=[object(),None]) as install:
+                c.fichier.write_text('{"id":"a","mode":"adaptatif"}')
+                model.pilote = c.lire(None,model,"cuda")
+                self.assertIsNotNone(model.pilote)
+                self.assertIs(c.lire(model.pilote,model,"cuda"),model.pilote)
+                c.fichier.write_text('{"id":"b","mode":"standard"}')
+                self.assertIsNone(c.lire(model.pilote,model,"cuda"))
+                self.assertIsNone(model.pilote)
+                self.assertEqual(install.call_count,2)
+
     def test_cpu_et_options(self):
         for config in ({"mode": "abc"}, {"operations": ["x"]}, {"ordonnanceur": 1}):
             with self.assertRaises(ValueError):

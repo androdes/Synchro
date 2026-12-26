@@ -42,6 +42,14 @@ def configuration(**options):
 
 
 class TestPages(unittest.TestCase):
+    def test_cache_gele(self):
+        for precision in ("int4","bf16"):
+            with TemporaryDirectory() as d:
+                a = Atelier(configuration(actif=1,cache_mio=4,stockage="ram",precision_experts=precision),d)
+                x = torch.arange(4,20)[None]
+                self.assertGreater(a.paquet([(x,x+1)])["octets_transmis"],0)
+                self.assertEqual(a.paquet([(x,x+1)])["octets_transmis"],0)
+
     def test_gradient(self):
         cache = Cache("cpu", 0, False)
         b = Banque(8, 3, 2, cache, 0.003)

@@ -18,7 +18,7 @@
   <script defer src="/assets/conseils.js?v=mesures17"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=couture1"></script>
+  <script defer src="/assets/studio.js?v=livegpu1"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=vision1">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=6"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=couture1"></script>
+  <script defer src="/assets/en.js?v=livegpu1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -620,6 +620,7 @@
                     <label class="check"><input type="checkbox" name="ouverture_fusionnee">Décompresser avec Triton sur GPU</label>
                     <small>Essaie sur un paquet comparable. Synchro garde Triton si les poids reconstruits sont identiques et le gain dépasse 5 %. Compare les tokens par seconde avant de le garder.</small>
                     <label class="check"><input type="checkbox" name="anticiper" checked>Précharger la tranche et l’étage suivants</label>
+                    <p>Quand un seul étage apprend, le cache persistant donne la priorité à ses experts. Si tous les experts et leurs états Lion tiennent dans ce budget, les étages gelés restent aussi en mémoire GPU entre deux paquets.</p>
                     <p>Une petite tranche limite le pic GPU. Un cache plus grand évite certains retours en RAM. À zéro, chaque tranche est relue. L’anticipation prépare les transferts connus pendant le calcul et demande davantage de mémoire.</p>
                   </details>
                   <p>AdamW ajuste les poids communs. Lion met à jour les experts. Le noyau de décompression INT4 ne sert pas en BF16.</p>
@@ -1095,6 +1096,7 @@
                 <details class="pli"><summary>Accélérer les calculs GPU</summary><section class="guide" id="pilotage">
                   <div class="kernel-head"><h3>Accélération GPU</h3><span class="hint">CUDA · Triton</span></div>
                   <label>Mode de calcul<select id="kernel-mode">
+                    <option value="auto" selected>Automatique · selon le GPU</option>
                     <option value="standard">Standard · réglages actuels</option>
                     <option value="optimise">Optimisé · kernels fixes</option>
                     <option value="adaptatif">Adaptatif · mesurer puis choisir</option>
@@ -1459,6 +1461,15 @@
           <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
           <div id="extraits-validation" class="stack" role="status"></div>
         <section translate="no" class="panel" id="relay-run" hidden></section>
+        <section class="panel stack" id="pilotage-live" translate="no" hidden>
+          <strong id="pilotage-titre"></strong>
+          <div class="summary" id="pilotage-mesures"></div>
+          <div class="actions"><label><span id="pilotage-label"></span><select id="pilotage-mode"></select></label>
+            <button type="button" class="primary" id="pilotage-appliquer"></button>
+            <span role="status" id="pilotage-etat"></span>
+          </div>
+          <p class="hint" id="pilotage-aide"></p>
+        </section>
         <section id="suite-run" class="panel suite-studio" translate="no" hidden></section>
         <details class="panel" id="donnees-verification" hidden>
           <summary id="titre-empreintes">Comparer les données</summary>

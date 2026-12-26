@@ -260,3 +260,123 @@ def ajuster_tampon(suivi, plafond, attente, duree, device):
     with file.not_full:
         file.maxsize = min(plafond, taille)
         file.not_full.notify_all()
+
+
+class MesureKernels:
+    """Compare des paquets de même taille, hors première compilation et validation."""
+    def __init__(self, mode):
+        self.mode = mode
+        self.series = {}
+        self.chauffe = True
+
+    def ajouter(self, taille, tokens, secondes, mode):
+        if mode != self.mode:
+            self.mode, self.chauffe = mode, True
+            self.series = {k:v for k,v in self.series.items() if k[0]=="standard" and mode!="standard"}
+        if self.chauffe:
+            self.chauffe = False
+        elif secondes > 0 and tokens > 0:
+            serie = self.series.setdefault((mode, taille), [])
+            serie.append(tokens / secondes)
+            del serie[:-20]
+        actuelle = self.series.get((mode, taille), [])
+        base = self.series.get(("standard", taille), [])
+        resultat = dict(mode=mode, nombre=len(actuelle), references=len(base))
+        if len(actuelle)>=3:
+            resultat["debit"] = median(actuelle)
+        if len(base)>=3 and len(actuelle)>=3 and mode!="standard":
+            ref, vitesse = median(base), median(actuelle)
+            resultat.update(reference=ref, gain=100*(vitesse/ref-1),
+                            secondes_million=1e6*(1/ref-1/vitesse))
+        return resultat
+
+
+class CommandeKernels:
+    def __init__(self, suivi, pilote, config, possible=True):
+        self.suivi = suivi
+        self.possible = possible
+        self.fichier = Path(suivi.chemin).with_suffix(".kernels") if suivi.chemin else None
+        self.config = dict(config or {})
+        self.mesure = MesureKernels(pilote.mode if pilote else "standard")
+        self.etat = dict(mode=self.mesure.mode, possible=possible,
+                         demande=self.config.get("mode","standard"))
+        suivi.etat["pilotage"] = self.etat.copy()
+
+    def lire(self, pilote, model, device, opt=None):
+        if not self.possible or not self.fichier or not self.fichier.is_file():
+            return pilote
+        try:
+            demande = json.loads(self.fichier.read_text(encoding="utf-8"))
+            if demande["id"] == self.etat.get("id"):
+                return pilote
+            mode = demande["mode"]
+            config = dict(self.config, mode=mode)
+            verifier_options(config)
+            self.etat.update(id=demande["id"], demande=mode)
+            if mode != self.etat["mode"]:
+                torch.cuda.synchronize(device)
+                nouveau = installer(model, config, device, opt)
+                if nouveau is None and mode!="standard":
+                    model.kernels_config = self.config
+                    self.etat["erreur"] = True
+                    return pilote
+                if nouveau is None:
+                    for module in model.modules():
+                        if getattr(module,"pilote",None) is pilote:
+                            module.pilote = None
+                    if opt is not None:
+                        for composant in getattr(opt,"opts",[opt]):
+                            composant.pilote = None
+                pilote = nouveau
+                self.etat = dict(id=demande["id"], mode=mode, demande=mode, possible=True)
+                self.suivi.etat["kernels"] = None
+                print(f"Kernels · {mode}",flush=True)
+            self.config = config
+            self.etat.pop("erreur",None)
+        except (OSError,ValueError,KeyError,RuntimeError,ImportError) as exc:
+            self.etat["erreur"] = True
+            print(f"Kernels · changement impossible · {exc}",flush=True)
+        finally:
+            self.suivi.etat["pilotage"] = self.etat.copy()
+        return pilote
+
+    def relever(self, taille, tokens, secondes):
+        for cle in ("debit","gain","reference","secondes_million"):
+            self.etat.pop(cle,None)
+        self.etat.update(self.mesure.ajouter(taille,tokens,secondes,self.etat["mode"]))
+        self.suivi.etat["pilotage"] = self.etat.copy()
+
+    def reference_pages(self, dossier, pas, taille, actif):
+        # Reprise dans le même dossier et sur le même étage. Ne lire que la fin du journal.
+        if self.mesure.mode=="standard":
+            return
+        try:
+            with (dossier/"entrainement.log").open("rb") as f:
+                f.seek(max(0,f.seek(0,2)-262144))
+                lignes=f.read().decode(errors="replace").splitlines()
+        except OSError:
+            return
+        vitesses=[]
+        for ligne in reversed(lignes):
+            if " {" not in ligne:
+                continue
+            try:
+                r=json.loads(ligne.split(" ",1)[1])
+                if "tokens_paquet" not in r or r["step"]>pas:
+                    continue
+                if r.get("etage_actif")!=actif or r["step"]!=pas:
+                    break
+                pas-=taille
+                if r.get("kernels") or (r.get("pilotage") or {}).get("mode","standard")!="standard":
+                    if vitesses:
+                        break
+                    continue
+                if not r.get("perte_temoin") and r["secondes"]>0 and r["tokens_paquet"]>0:
+                    vitesses.append(r["tokens_paquet"]/r["secondes"])
+                if len(vitesses)==20:
+                    break
+            except (ValueError,KeyError,TypeError):
+                continue
+        if vitesses:
+            self.mesure.series["standard",taille]=vitesses[::-1]
+            self.etat["historique"]=True

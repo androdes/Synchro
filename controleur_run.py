@@ -61,6 +61,19 @@ class ControleurRun:
             self._run = dict(metadonnees, id=identifiant, fichier_direct=direct, process=process, dossier=dossier,
                              journal=journal, stop=False, nb_saves=0, saves_precedentes=saves_precedentes, mtime=None, contenu="")
 
+    def kernels(self, identifiant, mode):
+        from sauvegarde import ecrire_atomique
+        from pilotage import verifier_options
+        verifier_options({"mode":mode})
+        with self._verrou:
+            r = self._run
+            if not r or r["id"]!=identifiant or r["stop"] or r["process"].poll() is not None:
+                raise RuntimeError("Run terminé ou différent.")
+            cible = r["fichier_direct"].with_suffix(".kernels")
+            demande = dict(mode=mode,id=uuid4().hex)
+            ecrire_atomique(cible,demande,json_format=True)
+            return demande
+
     def arreter(self, identifiant=None):
         with self._verrou:
             run = self._run
@@ -101,6 +114,7 @@ class ControleurRun:
                     direct = json.loads(run["fichier_direct"].read_text(encoding="utf-8"))
                 else:
                     run["fichier_direct"].unlink(missing_ok=True)
+                    run["fichier_direct"].with_suffix(".kernels").unlink(missing_ok=True)
                     run["fichier_direct"].with_suffix(".stop").unlink(missing_ok=True)
             except (OSError, ValueError):
                 pass
