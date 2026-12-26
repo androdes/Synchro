@@ -47,7 +47,7 @@ from evaluation import charger, charger_inference, continuer, mode_modele, repon
 from export_hf import exporter_hf, previsualiser_hf, titre_public, verifier_export_public
 from flux_donnees import RejeuLots, cache_validation
 from gui_actions import etats_workers, urls_workers
-from optimiseurs import checkpoint_sft, recommander_lr
+from optimiseurs import checkpoint_sft, recommander_lr, lr_couture
 from profils import PROFILS
 from sauvegarde import chemin_checkpoint, lire_manifest, metadata, metadata_finetune, profil_extension_etages
 
@@ -251,6 +251,7 @@ class ModeKernels(BaseModel):
 
 
 class RepriseDirecte(BaseModel):
+    experts_adaptatifs: bool = False
     mode_kernels: Literal["standard","adaptatif","optimise","experimental"] | None = None
     modele: str
     pas: int = Field(ge=0)
@@ -368,6 +369,11 @@ def plan_continuation(m, demande):
     options={**m["config"],**r,"pas":reste,"workers":"","extension":False}
     # Le BPE sauvegardé peut être plus petit que le minimum demandé à la création.
     options["vocab"]=max(128,options["vocab"])
+    if demande.experts_adaptatifs:
+        if not m.get("int4") or r.get("device") not in {f"cuda:{i}" for i in cartes_triton()}:
+            raise HTTPException(409,"GPU ou modèle incompatible avec les experts adaptatifs.")
+        options.update(mode_experts="auto",cache_predictif=True,retour_direct=True,
+                       kernels={**(r.get("kernels") or {}),"mode":"adaptatif"})
     if demande.mode_kernels:
         options["kernels"] = {**(r.get("kernels") or {}),"mode":demande.mode_kernels}
     if m.get("int4"):
@@ -1069,8 +1075,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     or c.etages < 2 or (pages and (not c.reprise_pages or c.mode != "nouveau"))
                     or (not pages and (not c.base or c.mode != "resume"))):
                 raise ValueError("Couture · choisis une base texte complète avec au moins deux étages et une correction globale sans gel.")
-            if c.lr_auto or not c.lr:
-                c.lr_auto, c.lr = False, 2e-5
+            c.lr_auto, c.lr = False, lr_couture(c.lr, c.lr_auto)
         if "profondeur" not in c.model_fields_set:
             c.profondeur = 1 if local_requis else 0
         base, mode = (None, "avec" if c.contexte_direct else "sans")

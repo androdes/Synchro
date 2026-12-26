@@ -813,6 +813,7 @@ Hérite de BaseModel
 
 Hérite de BaseModel
 
+- `experts_adaptatifs: bool = False`
 - `mode_kernels: Literal['standard', 'adaptatif', 'optimise', 'experimental'] | None = None`
 - `modele: str`
 - `pas: int = Field(ge=0)`
@@ -1238,7 +1239,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - **[ollama_local/serveur.py](ollama_local/serveur.py)** Lance le binaire Ollama modifié et son moteur Syncro sur un socket privé.
   - `lancer_ollama_local`
 - **[optimiseurs.py](optimiseurs.py)** Choix de l’optimiseur par étage.
-  - `checkpoint_sft`, `recommander_lr`, `adamw`, `deplacer_moments`, `migrer_modules`, `migrer_etat`, `modules_residents`, `type_optim`, `verifier_optim`, `LionCompact`, `Hybride`, `optimiser`
+  - `checkpoint_sft`, `lr_couture`, `recommander_lr`, `adamw`, `deplacer_moments`, `migrer_modules`, `migrer_etat`, `modules_residents`, `type_optim`, `verifier_optim`, `LionCompact`, `Hybride`, `optimiser`
 - **[outils_chat.py](outils_chat.py)** OpenAI Chat Completions function calls. Only the client executes tools.
   - `Fonction`, `Outil`, `Invocation`, `Appel`, `compact`, `verifier_refs`, `PlanOutils`, `historique`
 - **[pertinence.py](pertinence.py)** FR dialogue v1. A response preference must flip with the context.

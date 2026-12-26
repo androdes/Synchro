@@ -12,6 +12,11 @@ def checkpoint_sft(meta):
     return any(s[2] in ("conversations", "problem", "instruction") for s in corpus.get("sources", []))
 
 
+def lr_couture(lr, automatique):
+    """Taux de base commun au Studio, à la CLI et à Relay."""
+    return 2e-5 if automatique or not lr else lr
+
+
 def recommander_lr(width, batch, mode="nouveau", base_sft=False):
     """Point de départ pour AdamW, avant le warmup et la décroissance."""
     sft = mode == "finetune" or (mode == "resume" and base_sft)

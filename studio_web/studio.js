@@ -2958,14 +2958,31 @@ function carteReprise(id,m,run){
   htmlSiChange(el,'<strong>'+esc(titre)+'</strong><p>'+esc(infos)+'</p>'+(source?'<small>'+esc(t('Corpus · ','Dataset · ')+source)+'</small>':'')+
     '<p class="hint">'+esc(statut||aide)+'</p><div class="actions"><button type="button" class="primary" data-suite>'+t('Continuer à l’identique','Continue training')+'</button><button type="button" data-modifier>'+modifier+'</button></div>');
   const suite=el.querySelector('[data-suite]'),mod=el.querySelector('[data-modifier]');
+  const proposer=m.int4&&!statut&&telemetrie?.ressources?.gpu?.some(g=>'cuda:'+g.index===device&&g.triton);
+  let rapide=el.querySelector('[data-rapide]');
+  if(proposer&&!rapide){
+    rapide=document.createElement('button');
+    rapide.type='button';rapide.dataset.rapide='';
+    suite.after(rapide);
+    const note=document.createElement('small');
+    note.textContent=t('Experts adaptatifs · kernels adaptatifs, cache prédictif et retour direct expérimental. Même budget de cache, mêmes tranches. Les arrondis peuvent varier.','Adaptive experts · adaptive kernels, predictive cache and experimental direct backward. Same cache budget and slice size. Rounding may vary.');
+    el.append(note);
+    rapide.textContent=t('Continuer avec experts adaptatifs','Continue with adaptive experts');
+  }
+  if(rapide){
+    rapide.hidden=!proposer;
+    rapide.disabled=!!statut||repriseEnCours;
+    rapide.onclick=()=>lancerSuite(true);
+  }
   suite.disabled=!!statut||repriseEnCours;
   mod.disabled=!!actif||repriseEnCours;
   mod.onclick=()=>modifierReprise(m);
-  suite.onclick=async()=>{
+  suite.onclick=()=>lancerSuite(false);
+  const lancerSuite=async(experts_adaptatifs)=>{
     if(repriseEnCours||suite.disabled)return;
     repriseEnCours=true;suite.disabled=mod.disabled=true;message('');
     try{
-      await api('continuer',{modele:m.id,pas:m.pas,objectif});
+      await api('continuer',{modele:m.id,pas:m.pas,objectif,experts_adaptatifs});
       $('source-courbes').value='auto';location.hash='run';await poll();
     }catch(e){message(e);}
     finally{repriseEnCours=false;}

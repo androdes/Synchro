@@ -289,6 +289,9 @@ def cli():
             parser.error("La largeur doit être un multiple de 4.")
         if args.lr is not None and (not math.isfinite(args.lr) or args.lr < 0):
             parser.error("Taux d’apprentissage invalide.")
+        if args.couture or args.couture_int4:
+            from optimiseurs import lr_couture
+            args.lr, args.lr_auto = lr_couture(args.lr, args.lr_auto), False
         if not (args.resume or args.finetune or args.greffer_etage0 or args.ajouter_etage):
             try:
                 repartition_etages(args.layers, args.etages, args.experts, args.top_k, **champs_repartition(args))
