@@ -309,6 +309,13 @@ class Entrainement(CalibrageLR):
     seed: int = Field(19, ge=0, le=2**32-1)
     lr: float = Field(0, ge=0, le=1)
     lr_auto: bool = False
+    lr_plan: Literal["auto","fixe","cosinus","plateau"] = "auto"
+    lr_chauffe: int = Field(-1,ge=-1)
+    lr_fin: float = Field(.25,gt=0,le=1)
+    lr_patience: int = Field(4,ge=2)
+    lr_reduction: float = Field(.5,gt=0,lt=1)
+    lr_lion: float = Field(1.,gt=0,le=4)
+    lr_routeur: float = Field(.5,gt=0,le=4)
     cout_h: float = Field(0, ge=0)
     partage: bool = True
     stockage: str = Field("standard",pattern="^(standard|ram|disque)$")
@@ -341,7 +348,7 @@ class Entrainement(CalibrageLR):
 
 def recette_int4(manifeste, dossier):
     if "recette_run" in manifeste:
-        return manifeste["recette_run"]
+        return {"lr_plan":"fixe","lr_routeur":1.,**manifeste["recette_run"]}
     # Migration facultative d’un run antérieur, sans réécrire son manifeste.
     fichier=dossier/".reprise-studio.json"
     if fichier.is_file() and not fichier.is_symlink():
@@ -836,7 +843,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
 
     @app.get("/api/modeles/historique")
     def historique_modele(modele: str):
-        champs = ("step","tokens","stockage","perte_temoin","entrainement_nats","validation_bpb_etages",
+        champs = ("step","tokens","stockage","taux_pages","lr_effectif","perte_temoin","entrainement_nats","validation_bpb_etages",
                   "validation_tokens","validation_octets","pertinence","suivi_sft","recits","efficacite",
                   "gradient","debut_phase","validation_bpb","pertes_etages","charge_experts_etages",
                   "charge_experts","controleur","consolidation","empreintes","corpus")
@@ -1040,7 +1047,7 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                     arch=m["architecture"]
                     cles=("precision_experts","vocab","width","layers","etages","experts","top_k","partage","porte_contexte","contexte","batch","seed","tranche","attention_config","contexte_direct")
                     controle=sortie.lire(f,f.stat().st_mtime_ns)
-                    reprises[f.parent.name]=dict(recette=recette_int4(m,f.parent),modifie=f.stat().st_mtime,sft=bool(m.get("sft_masque")),branche=m.get("branche"),fusion=m.get("fusion"),croissance=m.get("croissance"),efficacite=m.get("efficacite"),gradient=m.get("gradient"),collectif=m.get("collectif"),corpus=m.get("corpus"),controleur=controle["bilan"] if controle else None,progression=m.get("progression"),step=m["step"],params=m["params"],pic=m.get("pic_gpu"),tokens=m.get("tokens"),stockage=m.get("stockage"),
+                    reprises[f.parent.name]=dict(calendrier_pages=m.get("calendrier_pages"),recette=recette_int4(m,f.parent),modifie=f.stat().st_mtime,sft=bool(m.get("sft_masque")),branche=m.get("branche"),fusion=m.get("fusion"),croissance=m.get("croissance"),efficacite=m.get("efficacite"),gradient=m.get("gradient"),collectif=m.get("collectif"),corpus=m.get("corpus"),controleur=controle["bilan"] if controle else None,progression=m.get("progression"),step=m["step"],params=m["params"],pic=m.get("pic_gpu"),tokens=m.get("tokens"),stockage=m.get("stockage"),
                         config={k:arch[k] for k in (*cles,*CHAMPS_LARGEURS,*CHAMPS_REPARTITION) if k in arch}, source=arch.get("source"))
                 except (KeyError,ValueError,OSError):continue
             rep[volume]=dict(chemin=str(root),libre=shutil.disk_usage(root if root.exists() else root.parent).free,reprises=reprises)
@@ -1304,6 +1311,8 @@ def creer_studio(racine=ESSAIS, autre=None, script_app=HERE / "app.py", device_a
                            context=c.contexte, vocab_size=c.vocab, batch_size=c.batch, steps=c.pas,
                            report=c.report, refresh=c.refresh, lr=c.lr, device=c.device, text_field=c.text_field, seed=c.seed)
             if pagine:
+                from taux_pages import options as options_lr
+                options.update(options_lr(c))
                 options.update(mode_experts=c.mode_experts,precision_experts=c.precision_experts or "int4",placement_global=c.placement_global,stockage=c.stockage,tranche=c.tranche,cache_mio=c.cache_mio,sauvegarde_minutes=c.sauvegarde_minutes)
                 if croissance:
                     options["construction_int4"]=croissance.model_dump_json()

@@ -252,3 +252,9 @@ Lancer `python banc_experts.py` dans l’environnement CUDA avec Triton. Exemple
 | BF16 actif | 34,034 | 34,126 | 35,526 | 31,301 |
 
 Comparer les tokens/s sur le même modèle et le même matériel avant de généraliser. Les modes peuvent sélectionner des projections différentes d’une exécution à l’autre.
+
+### Taux d’apprentissage du MoE paginé BF16 et INT4
+
+Le calendrier de `taux_pages.py` avance par pas d’optimisation, y compris au sein des paquets. En automatique, une nouvelle phase monte vers le taux cible sur environ 5 % des pas (500 au maximum), puis décroît en cosinus jusqu’à 25 % de la cible. Après la montée, quatre validations comparables sans amélioration relative supérieure à 0,1 % divisent le taux par deux, dans la limite du plancher. Un changement de témoin réinitialise la comparaison. Les paliers de contexte sans validation comparable utilisent le cosinus seul.
+
+AdamW utilise le taux commun pour les poids partagés et la moitié pour le routage. Lion utilise par défaut le taux commun pour les experts. Les multiplicateurs sont réglables. Le manifeste conserve le calendrier et les groupes AdamW retrouvent leur ordre initial à la sauvegarde. Une reprise à l’identique conserve la durée initiale puis reste au plancher. Une ancienne sauvegarde sans calendrier reprend en automatique à taux fixe avec multiplicateurs unitaires. Les prévisions excluent les futures baisses sur plateau.

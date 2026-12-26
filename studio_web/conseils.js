@@ -124,7 +124,9 @@ function conseilAtelier(page,id,c,x,en){
     t('Mesure quelques pas sur CPU avec un petit batch. Décale les tests lourds pour éviter de ralentir le calcul.','Measure a few CPU steps with a small batch. Schedule heavy checks separately to avoid contention.');
   if(!cpu&&id==='machine'&&x.cartes?.length===1)aide=t('Garde le GPU pour entraîner le modèle et le CPU pour les tests. Les tests utilisent ainsi la RAM sans réduire la VRAM du batch.','Keep training on the GPU and checks on CPU. Checks use system RAM without reducing VRAM for the batch.');
   if(id==='lot'&&reprise&&pagine&&actif<0&&!c.parcours_int4)aide=t('Garde le batch du checkpoint pour préserver la compatibilité de la reprise paginée.','Keep the checkpoint batch size to preserve paged resume compatibility.');
-  if(id==='lr'&&pagine&&!sft)aide=t('Commence en automatique à 0,00006. Cela donne une référence stable pour comparer tes essais INT4.','Start with the automatic rate of 0.00006 for a consistent INT4 comparison baseline.');
+  if(id==='lr'&&pagine&&!sft)aide=c.couture?
+    t('Pour la couture, le pic proposé de 0,00002 limite les changements sur les étages déjà entraînés.','For alignment, the proposed 0.00002 peak limits changes to trained stages.'):
+    t('Le taux de base de 0,00006 sert de pic initial en BF16 et INT4. Le calendrier indique la correction réellement prévue à chaque pas.','The 0.00006 base rate is the initial peak for BF16 and INT4. The schedule shows the expected rate at each step.');
   if(id==='correction'&&c.etages===1)aide=t('Garde Automatique. Avec E0 seul, il n’y a pas encore d’autre étage à relier.','Keep Automatic. With E0 alone, there is no other stage to connect.');
   if(id==='jury'&&c.etages===1)aide=t('Laisse l’arbitre désactivé. E0 est seul à proposer une prédiction.','Leave arbitration off. Only E0 makes a prediction.');
   if(id==='validation'&&c.pas<3)aide=t('Valide à chaque pas pour cet essai très court. Il sera trop bref pour établir une tendance.','Validate every step during this very short trial. It is too short to establish a trend.');

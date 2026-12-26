@@ -15,10 +15,10 @@
   <script defer src="/assets/efficacite.js?v=multi1"></script>
   <link rel="stylesheet" href="/assets/competences.css?v=1">
   <script defer src="/assets/competences.js?v=1"></script>
-  <script defer src="/assets/conseils.js?v=mesures17"></script>
+  <script defer src="/assets/conseils.js?v=lrpages1"></script>
   <script defer src="/assets/decisions.js?v=mesures17"></script>
   <script defer src="/assets/courbes.js?v=mesures17"></script>
-  <script defer src="/assets/studio.js?v=expertgpu2"></script>
+  <script defer src="/assets/studio.js?v=lrpages1"></script>
   <link rel="stylesheet" href="/assets/fabrique.css?v=5">
   <script defer src="/assets/fabrique.js?v=15"></script>
   <link rel="stylesheet" href="/assets/grand_public.css?v=vision1">
@@ -27,7 +27,7 @@
   <script defer src="/assets/hub.js"></script>
   <script defer src="/assets/collab.js?v=6"></script>
   <script defer src="/assets/bibliotheque.js?v=3"></script>
-  <script defer src="/assets/en.js?v=expertgpu2"></script>
+  <script defer src="/assets/en.js?v=lrpages1"></script>
   <script defer src="/assets/language.js"></script>
 </head>
 <body class="mode-simple">
@@ -950,6 +950,14 @@
                   <label class="check"><input name="lr_auto" id="lr-auto" type="checkbox" checked> LR automatique selon la config</label>
                   <button type="button" class="button subtle" id="calibrer-lr">Auto-calibrer le LR</button>
                 </div>
+<div id="lr-pages" class="stack" hidden>
+<label>Comment évolueront les corrections ?<select name="lr_plan"><option value="auto">Automatique · recommandé</option><option value="fixe">Taux constant</option><option value="cosinus">Montée puis baisse progressive</option><option value="plateau">Baisse progressive et réaction au plateau</option></select></label><p class="hint" id="lr-conseil" translate="no"></p><div class="fields"><label>Montée en pas · −1 = auto<input name="lr_chauffe" type="number" value="-1" min="-1" max="1000000000" step="1" required></label>
+<label>Plancher · fraction du pic<input name="lr_fin" type="number" value="0.25" min="1e-06" max="1" step="any" required></label>
+<label>Validations sans progrès<input name="lr_patience" type="number" value="4" min="2" max="1000000" step="1" required></label>
+<label>Facteur sur plateau<input name="lr_reduction" type="number" value="0.5" min="1e-06" max="0.999999" step="any" required></label>
+<label>Experts Lion ×<input name="lr_lion" type="number" value="1" min="1e-06" max="4" step="any" required></label>
+<label>Routeurs AdamW ×<input name="lr_routeur" type="number" value="0.5" min="1e-06" max="4" step="any" required></label>
+</div><div id="lr-apercu" translate="no"></div><small>Le taux de base règle les poids communs. Les experts apprennent leur spécialité. Les routeurs choisissent qui travaille. À ×0,5, leur taux est divisé par deux pour éviter de redistribuer trop vite les tâches. Pour reproduire le réglage historique, choisis un taux constant et les deux facteurs à 1.</small></div>
                 <details class="pli stack" id="eff-options"><summary>Apprentissage ciblé, professeur et plusieurs machines <small id="eff-resume"></small></summary>
                   <p>Pour le pré-entraînement texte global, y compris MoE INT4. Commence par un essai témoin avec le même corpus et les mêmes pas. Compare perte de validation, cohérence et temps total.</p>
                   <label>Distillation · professeur fixe sur CPU<select id="eff-professeur"><option value="">Aucun professeur</option></select></label>
@@ -1472,6 +1480,7 @@
           <button type="button" id="voir-validation-hf" hidden>Lire des extraits de validation en cache</button>
           <div id="extraits-validation" class="stack" role="status"></div>
         <section translate="no" class="panel" id="relay-run" hidden></section>
+        <section class="panel stack" translate="no" id="lr-telemetrie" hidden></section>
         <section class="panel stack" id="pilotage-live" translate="no" hidden>
           <strong id="pilotage-titre"></strong>
           <div class="summary" id="pilotage-mesures"></div>

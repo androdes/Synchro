@@ -186,6 +186,8 @@ def entrainer(args, arret):
         if lecture:
             c["source"]["atelier_corpus"]=args.atelier_corpus
         from construction_int4 import configurer, calibrer_long
+        from taux_pages import options as options_lr
+        c.update(options_lr(args))
         configurer(c,args,base,math.ceil(t/segment)*tours)
         c.update(profondeur=getattr(args,"profondeur",1),placement_global=getattr(args,"placement_global","auto"),
                  auxiliaire=getattr(args,"auxiliaire",0.))
@@ -243,10 +245,10 @@ def entrainer(args, arret):
                     stats = atelier.paquet(paquet,bilan_segment(lecture,lignes,fin,t) if lecture else None)
                     volume=b*(fin-pos)
                     paquet_complet = True
-                    suivi.avancer(atelier.pas,b*(fin-pos),0,c["lr"])
+                    suivi.avancer(atelier.pas,b*(fin-pos),0,atelier.calendrier.dernier)
                     pos = fin
                     print("avec",json.dumps(dict(stats,objectif=objectif,tokens=atelier.lus,
-                          seconds=time.monotonic()-debut,tokens_paquet=volume,lr_effectif=c["lr"])),flush=True)
+                          seconds=time.monotonic()-debut,tokens_paquet=volume,lr_effectif=atelier.calendrier.dernier)),flush=True)
                 if arret.is_set():
                     break
         finally:

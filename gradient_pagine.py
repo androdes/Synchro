@@ -3,6 +3,7 @@ from contextlib import contextmanager, nullcontext
 import time
 
 import torch
+import taux_pages
 
 from config import PAD
 from modele import entrainer_etage
@@ -106,6 +107,7 @@ def retour(a, i, etat, entree, contexte, y, dh, dc, rng, suite):
     c, m, dev = a.c, a.model, a.device
     dernier = i == c["etages"] - 1
     with monter(a, i, etat, y, False) as (modules, routeurs, opt):
+        taux_pages.appliquer(opt,routeurs,a.taux_global,a.calendrier)
         # L'installation réinitialise la graine. Rejouer le même tirage, puis
         # reprendre le flux de l'arrondi stochastique Lion sans le rembobiner.
         if rng is not None:
@@ -139,7 +141,7 @@ def retour(a, i, etat, entree, contexte, y, dh, dc, rng, suite):
         if a.strategie:
             a.strategie.synchroniser(modules)
         opt.step()
-        image = dict(commun=cpu(modules.state_dict()), opt=cpu(opt.state_dict()),
+        image = dict(commun=cpu(modules.state_dict()), opt=cpu(taux_pages.etat(opt)),
                      banques=[r.banque.etat for r in routeurs])
         return h.grad, dc, image, mesure
 
@@ -173,6 +175,8 @@ def executer(a, lots, pool):
         if a.pilote:
             a.pilote.nouveau_paquet()
         debut = time.perf_counter()
+        a.taux_global=a.calendrier.taux(a.pas+k+1)
+        a.opt_token.param_groups[0]["lr"]=a.taux_global
         a.opt_token.zero_grad(set_to_none=True)
         y = y.to(dev)
         # Ce petit graphe ne conserve que l'embedding, commun à tous les étages.
@@ -210,7 +214,7 @@ def executer(a, lots, pool):
                 else:
                     from hierarchie import cpu
                     with monter(a,i,None,y,False) as (modules,routeurs,opt):
-                        image=dict(commun=cpu(modules.state_dict()),opt=cpu(opt.state_dict()),
+                        image=dict(commun=cpu(modules.state_dict()),opt=cpu(taux_pages.etat(opt)),
                                    banques=[r.banque.etat for r in routeurs])
                     del opt,modules,routeurs
                 mesure=None

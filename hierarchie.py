@@ -12,6 +12,7 @@ from pathlib import Path
 
 import os
 import torch
+import taux_pages
 from torch import nn
 
 from config import champs_largeurs, champs_repartition
@@ -169,6 +170,8 @@ class Atelier:
         self.reserve_ram = 0
         self.placement = None
         self.strategie = None
+        ancien = meta.get("calendrier_pages") if index.exists() and not depart else None
+        self.calendrier = taux_pages.Calendrier(dict(c,nouvelle_phase=bool(depart)),self.pas,ancien)
         self.debut_joint = self.pas + c.get("budget_phase",0)-c.get("joint",0)
 
     def chemin(self, nom, prochaine=False):
@@ -375,6 +378,7 @@ class Atelier:
             opt.load_state_dict(etat["opt"])
         for g in opt.param_groups:
             g["lr"] = c["lr"]
+        taux_pages.separer(opt,routeurs)
         return modules, routeurs, opt
 
     def executer_groupe(self, indices, lots, entrees, etats):
@@ -414,6 +418,12 @@ class Atelier:
         sorties, pertes = [], {i:[] for i in indices}
         m.token.requires_grad_(vocab)
         for k, (x,y,*_) in enumerate(lots):
+            taux = self.calendrier.taux(self.pas+k+1)
+            for _,routeurs,opt in charges.values():
+                if opt is not None:
+                    taux_pages.appliquer(opt,routeurs,taux,self.calendrier)
+            if vocab:
+                self.opt_token.param_groups[0]["lr"]=taux
             if self.suivi:
                 action = ("Consolidation " if len(indices)>1 else "Lecture gelée " if gele else "Experts ")+cache.precision.upper()
                 self.suivi.actualiser(action,etage=indices[-1],lot=k+1,taille_paquet=len(lots))
@@ -483,7 +493,7 @@ class Atelier:
                     pv = entropie_supervisee(self.relais_val,supervision(y,dev),m.normes_sortie[i],m.token.weight)
                     self.stats.setdefault("perte_temoin",[]).append(float(pv))
             images[i] = etats[i] if gele and etats[i] else dict(
-                commun=cpu(modules.state_dict()),opt=cpu(opt.state_dict()),
+                commun=cpu(modules.state_dict()),opt=cpu(taux_pages.etat(opt)),
                 banques=[r.banque.etat for r in routeurs])
             for r in routeurs:
                 del r.banque
@@ -539,6 +549,7 @@ class Atelier:
                     curseur=self.curseur, tokens=getattr(self, "lus", 0), **self.stats)
         if self.c.get("recette_run"):
             meta["recette_run"]=self.c["recette_run"]
+        meta["calendrier_pages"] = vars(self.calendrier).copy()
         meta["croissance"] = self.croissance
         if self.c.get("couture"):meta["couture_int4"]=True
         if self.c.get("branche"):
@@ -680,6 +691,18 @@ class Atelier:
                 self.stats.update(validation_bpb_etages=bpb,validation_bpb=bpb[-1],
                                   validation_octets=octets,validation_tokens=n)
         self.relever_croissance()
+        if self.stats.get("perte_temoin") and self.calendrier.plan=="plateau":
+            import hashlib
+            valeur=self.stats["perte_temoin"][actif]
+            if self.strategie and self.strategie.distribue:
+                moyenne=torch.tensor(valeur,dtype=torch.float64)
+                self.strategie.moyenner(moyenne)
+                valeur=moyenne.item()
+            signature=hashlib.sha256(b"".join(v.detach().cpu().contiguous().numpy().tobytes() for v in self.temoin)).hexdigest()
+            self.calendrier.observer(self.pas,valeur,signature)
+        self.stats["taux_pages"]=self.calendrier.bilan(self.pas)
+        if self.suivi:
+            self.suivi.etat["taux_pages"]=self.stats["taux_pages"]
         if self.strategie:
             self.strategie.mesure(self.stats.get("perte_temoin"),self.pas)
             self.stats["efficacite"]=self.strategie.bilan()
@@ -708,6 +731,7 @@ class Atelier:
 def recette_pages(args, objectif, actif, joint):
     from sauvegarde import recette_run
     recette=recette_run(args,objectif)
+    recette.update(taux_pages.options(args))
     for k in ("mode_experts","retour_direct","precision_experts","stockage","cache_mio","sauvegarde_minutes","anticiper","cache_adaptatif","cache_predictif","ouverture_fusionnee","placement_global","efficacite"):
         if hasattr(args,k):recette[k]=getattr(args,k)
     # L’étage ajouté appartient déjà au modèle. Ne jamais le recréer.
@@ -769,6 +793,8 @@ def entrainer(args, arret):
     args.sft_depart=0 if depart else dernier.get("fenetres_sft_vues",0)
     args.tokenizer_pages = dernier.get("tokenizer")
     args.debut_pages = dernier.get("step", 0) * dernier.get("architecture",{}).get("batch",args.batch_size)
+    if not depart and dernier and not args.lr_auto and args.lr is None:
+        args.lr = (dernier.get("recette_run") or {}).get("lr")
     if args.lr_auto or not args.lr:
         args.lr_auto = False
         args.lr = 1e-5 if args.sft else 6e-5
@@ -828,6 +854,13 @@ def entrainer(args, arret):
         checkpointing=args.gradient_checkpointing,
         refresh=min(args.steps, args.refresh),
     )
+    # La CLI peut omettre les réglages lors d'une reprise directe.
+    if not depart and dernier:
+        recette_lr = dernier.get("recette_run") or {}
+        for cle in taux_pages.DEFAUTS:
+            if not hasattr(args,cle) and cle in recette_lr:
+                setattr(args,cle,recette_lr[cle])
+    c.update(taux_pages.options(args))
     c["precision_experts"] = getattr(args,"precision_experts",None) or dernier.get("architecture",{}).get("precision_experts","int4")
     c.update(champs_repartition(args) | champs_largeurs(args))
     if depart:
@@ -865,7 +898,7 @@ def entrainer(args, arret):
     from efficacite import creer
     a.strategie=creer(args,tok,a.pas,dernier.get("efficacite"))
     if a.strategie and a.strategie.distribue:
-        a.strategie.identique((a.placement,a.model.token.state_dict(),a.arch.get("largeurs_experts"),
+        a.strategie.identique((vars(a.calendrier),a.placement,a.model.token.state_dict(),a.arch.get("largeurs_experts"),
                                 a.arch.get("largeurs_partages"),a.model.couches_etages,a.model.experts_etages,
                                 a.model.top_k_etages,a.arch["contexte_direct"],a.arch["porte_contexte"]),"architecture ou placement")
         if a.pas:
@@ -873,8 +906,9 @@ def entrainer(args, arret):
                 a.strategie.identique(lire(a.chemin(i)),"checkpoint")
     objectif = a.pas + args.steps
     c["recette_run"]=recette_pages(args,objectif,c["actif"],c["joint"])
+    c["recette_run"].update(lr_plan=a.calendrier.plan,lr_routeur=a.calendrier.routeur,lr_lion=a.calendrier.lion)
     print(
-        f"Experts paginés · {a.params:,} paramètres · Lion {a.cache.precision.upper()} + AdamW · LR fixe {c['lr']} · {taille / 2**30:.2f} Gio par génération",
+        f"Experts paginés · {a.params:,} paramètres · Lion {a.cache.precision.upper()} + AdamW · LR {a.calendrier.plan} · base {c['lr']} · {taille / 2**30:.2f} Gio par génération",
         flush=True,
     )
     sauvegardes = Sauvegardes()
@@ -934,7 +968,7 @@ def entrainer(args, arret):
                 if a.temoin is None and len(lots)==args.refresh:
                     commande.relever(len(lots),tokens,stats["secondes"])
                 stats["pilotage"] = commande.etat.copy()
-                suivi.avancer(a.pas, tokens, attente, c["lr"])
+                suivi.avancer(a.pas, tokens, attente, a.calendrier.dernier)
                 suivi.actualiser("Paquet terminé", kernels=stats["kernels"], stockage=c["stockage"])
                 lus += tokens
                 print(
@@ -946,7 +980,7 @@ def entrainer(args, arret):
                             tokens=lus,
                             seconds=time.monotonic() - debut,
                             tokens_paquet=tokens,
-                            lr_effectif=c["lr"],
+                            lr_effectif=a.calendrier.dernier,
                         )
                     ),
                     flush=True,

@@ -104,6 +104,13 @@ Les chemins et constantes symboliques sont résolus à l’exécution. Consulter
 | `--extension-contexte` | type=`int` | Nouvelle fenêtre RoPE, avec --resume, --finetune ou --greffer-etage0 |
 | `--context` | type=`int` · default=`CONTEXT` |  |
 | `--lr` | type=`float` | LR de base. Omettre ou saisir 0 pour le calibrer automatiquement |
+| `--lr-plan` | choices=`['auto', 'fixe', 'cosinus', 'plateau']` · default=`argparse.SUPPRESS` | Calendrier des experts paginés |
+| `--lr-chauffe` | type=`int` · default=`argparse.SUPPRESS` | Pas de montée, -1 automatique, 0 sans montée |
+| `--lr-fin` | type=`float` · default=`argparse.SUPPRESS` | Plancher relatif du cosinus |
+| `--lr-patience` | type=`int` · default=`argparse.SUPPRESS` | Validations sans progrès avant réduction |
+| `--lr-reduction` | type=`float` · default=`argparse.SUPPRESS` | Multiplicateur sur plateau |
+| `--lr-lion` | type=`float` · default=`argparse.SUPPRESS` | Multiplicateur des experts paginés |
+| `--lr-routeur` | type=`float` · default=`argparse.SUPPRESS` | Multiplicateur des routeurs paginés |
 | `--lr-auto` | action=`store_true` | Calibre le LR d’après la stratégie, la largeur réelle et le batch |
 | `--objectif-tokens` | type=`int` | Arrêter au premier lot portant le cumul à cette cible, dans la limite de --steps. |
 | `--steps` | type=`int` · default=`12000` |  |
@@ -873,6 +880,13 @@ Hérite de CalibrageLR
 - `seed: int = Field(19, ge=0, le=2 ** 32 - 1)`
 - `lr: float = Field(0, ge=0, le=1)`
 - `lr_auto: bool = False`
+- `lr_plan: Literal['auto', 'fixe', 'cosinus', 'plateau'] = 'auto'`
+- `lr_chauffe: int = Field(-1, ge=-1)`
+- `lr_fin: float = Field(0.25, gt=0, le=1)`
+- `lr_patience: int = Field(4, ge=2)`
+- `lr_reduction: float = Field(0.5, gt=0, lt=1)`
+- `lr_lion: float = Field(1.0, gt=0, le=4)`
+- `lr_routeur: float = Field(0.5, gt=0, le=4)`
 - `cout_h: float = Field(0, ge=0)`
 - `partage: bool = True`
 - `stockage: str = Field('standard', pattern='^(standard|ram|disque)$')`
@@ -1006,7 +1020,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 
 ### train
 
-- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `retour_direct`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
+- input · `preset-recherche`, `profils-tous`, `auto-materiel`, `workers`, `aj-couches`, `aj-experts`, `aj-top_k`, `aj-specialiste`, `aj-partage`, `pas-joint-int4`, `long-actif`, `long-tours`, `long-deport`, `long-sonde`, `long-seuil`, `sauvegarde_minutes`, `reprise_pages`, `tranche`, `cache_mio`, `retour_direct`, `cache_adaptatif`, `cache_predictif`, `ouverture_fusionnee`, `anticiper`, `largeurs_experts`, `largeurs_partages`, `kv_heads`, `page`, `facteur`, `fenetres`, `distantes`, `bases`, `cpu`, `livre-long`, `livre-position`, `minutes-guide`, `g-condition`, `g-court`, `g-fr`, `corpus-on`, `corpus-pack`, `corpus-recycle`, `corpus-dedup`, `corpus-seuil`, `corpus-proches`, `corpus-quality`, `hf_config`, `hf_split`, `hf_rows`, `streaming`, `train_file`, `val_file`, `data`, `text_field`, `corpus-random`, `seed`, `cible-tokens`, `sft-auto`, `pas-sft-manuel`, `lr_auto`, `lr_chauffe`, `lr_fin`, `lr_patience`, `lr_reduction`, `lr_lion`, `lr_routeur`, `eff-influence`, `eff-positions`, `eff-temperature`, `eff-frequence`, `eff-gel`, `eff-patience`, `eff-gain`, `eff-machines`, `eff-rang`, `eff-adresse`, `eff-port`, `rotation`, `auxiliaire`, `consolidation`, `contexte_direct`, `controleur_auto`, `jury-auto`, `jury-contexte`, `jury-memoire`, `groupe`, `liberer`, `data-kernel=experts`, `data-kernel=routage`, `data-kernel=lion4`, `data-kernel=rope`, `data-kernel=entropie`, `data-kernel=pages`, `kernel-scheduler`, `sft-confirmer`, `mv-time`, `mv-exit`, `fill`, `reference`, `fill-auto`
 - Menu `mode` · `nouveau`, `greffe`, `coudre`, `ajouter_etage`, `finetune`, `resume`, `professeur`, `express`, `intelligent`, `auto`
 - Menu `base` · voir Studio
 - Menu `preset-choix` · voir Studio
@@ -1038,6 +1052,7 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
 - Menu `corpus-sft-profil` · `fr-texte-raisonnement`, `fr-code-raisonnement`, `fr-raisonnement`, `fr-code`, `fr-texte`, `fr-court`
 - Menu `source` · `hf`, `fichiers`, `data`
 - Menu `pas-sft-passage` · `0.25`, `0.5`, `1`, `2`
+- Menu `lr_plan` · `auto`, `fixe`, `cosinus`, `plateau`
 - Menu `eff-professeur` · voir Studio
 - Menu `eff-ciblage` · `non`, `manuel`, `auto`
 - Menu `profondeur` · voir Studio
@@ -1279,6 +1294,8 @@ Commandes de [index.html](studio_web/index.html) et contrôles dynamiques des co
   - `historique`, `consulter`, `mesurer`, `suivre`, `initialiser`, `limite`, `echeance`, `figer`, `lancer_cpu`, `publier_checkpoint`, `terminer`, `courbes_dossier`, `travail`
 - **[suivi_fabrique.py](suivi_fabrique.py)** Compteurs de la Fabrique, indépendants du tokenizer de Qwen.
   - `Mesures`
+- **[taux_pages.py](taux_pages.py)** Calendrier en pas globaux pour AdamW et Lion paginé.
+  - `options`, `Calendrier`, `appliquer`, `separer`, `etat`
 - **[transport_etages.py](transport_etages.py)** Transport HTTP asynchrone (chevauchement calcul / réseau) et assemblage des étages.
   - `encoder`, `decoder`, `ouvrir_reponse`, `appeler`, `telecharger_eclat`, `poids_legacy`, `optim_legacy`, `PipelineDistant`
 - **[ui_utils.py](ui_utils.py)** Utilitaires graphiques et surveillance système pour l'interface Gradio.

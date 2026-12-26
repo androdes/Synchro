@@ -671,7 +671,7 @@ $('reprise-pages').onchange=(ajouter=false)=>{
   for(const k of ['train_file','val_file','hf_dataset','hf_config','hf_split','text_field','hf_rows','data'])
     if(typeof source[k]==='string')valeurs[k]=source[k]==='None'?'':source[k];
   if(valeurs.hf_dataset||valeurs.train_file)valeurs.data='';
-  if(ajout)Object.assign(valeurs,{etage_actif:'ajout-int4',profondeur:1,efficacite:null});
+  if(ajout)Object.assign(valeurs,{lr_plan:'auto',lr_chauffe:-1,lr_routeur:.5,lr_lion:1,lr_fin:.25,lr_patience:4,lr_reduction:.5,lr_auto:true,etage_actif:'ajout-int4',profondeur:1,efficacite:null});
   valeurs.streaming=source.streaming==='True';
   const recette=choix.recette;
   if(!ajout&&recette){
@@ -1757,6 +1757,60 @@ $('auto-materiel').onchange=()=>{
   if($('auto-materiel').checked)$('devices').value=appareilAuto(telemetrie?.ressources?.gpu||[]);
   cartesAux(telemetrie?.ressources?.gpu||[]);estimer();
 };
+function traceLR(valeurs){
+  const max=Math.max(...valeurs,1e-12);
+  const pts=valeurs.map((v,i)=>(500*i/Math.max(1,valeurs.length-1)).toFixed(1)+','+(58-54*v/max).toFixed(2)).join(' ');
+  return '<svg viewBox="0 0 500 64" width="100%" height="84" preserveAspectRatio="none" aria-hidden="true"><path d="M0 58H500" stroke="#64748b"/><polyline fill="none" stroke="#56d9bd" stroke-width="2" points="'+pts+'"/></svg>';
+}
+function simulerTauxPages(c){
+  const t=langageModele,f=form.elements,pagine=c.stockage!=='standard';
+  $('lr-pages').hidden=!pagine;
+  for(const el of $('lr-pages').querySelectorAll('input,select'))el.disabled=!pagine;
+  if(!pagine)return [];
+  const page=espacesPages[c.volume_pages]?.reprises?.[c.reprise_pages];
+  const reprise=page&&!c.couture&&!c.parcours_int4&&!c.construction_int4?.ajout&&!c.atelier_corpus;
+  const ancien=reprise&&page.calendrier_pages?.phase?.[0]===(c.construction_int4?.actif??-1)?page.calendrier_pages:null;
+  const plan=c.parcours_int4&&c.lr_plan!=='fixe'?'cosinus':c.lr_plan==='auto'?
+      (ancien?.plan==='fixe'||(reprise&&!page.calendrier_pages)?'fixe':'plateau'):c.lr_plan;
+  const fixe=plan==='fixe', plateau=plan==='plateau';
+  for(const k of ['lr_chauffe','lr_fin'])f[k].closest('label').hidden=fixe;
+  for(const k of ['lr_patience','lr_reduction'])f[k].closest('label').hidden=!plateau;
+  const base=c.lr||.00006,nouveau=Math.max(1,c.paliers?.[0]?.pas||c.pas),suite=ancien&&ancien.base===base&&ancien.plan===plan;
+  const duree=suite?ancien.duree:nouveau,offset=suite?page.step-ancien.debut:0;
+  const chauffe=fixe?0:suite?ancien.chauffe:reprise?0:Math.min(Math.max(1,duree-1),c.lr_chauffe<0?Math.max(1,Math.min(500,Math.floor(duree*.05+.5))):c.lr_chauffe);
+  const pic=suite?ancien.plafond:ancien&&!fixe?Math.min(base,ancien.dernier):base;
+  const fin=suite?ancien.fin:c.lr_fin;
+  const taux=k=>{
+    if(fixe)return base;
+    if(k<=chauffe)return pic*k/chauffe;
+    const x=Math.min(1,(k-Math.max(1,chauffe))/Math.max(1,duree-Math.max(1,chauffe)));
+    return pic*Math.max(fin,(suite?ancien.facteur:1)*(fin+(1-fin)*(1+Math.cos(Math.PI*x))/2));
+  };
+  for(const k of ['lr_chauffe','lr_fin'])f[k].disabled=fixe||!!suite;
+  const serie=Array.from({length:101},(_,i)=>taux(offset+1+Math.round(i*(nouveau-1)/100)));
+  const debut=serie[0],format=v=>v.toExponential(3);
+  texteSiChange($('lr-conseil'),(fixe?t('Même taux à chaque pas.','Same rate at every step.'):
+    suite?t('Reprise du calendrier enregistré. La montée et le plancher restent ceux du checkpoint.','Resuming the saved schedule with the original warm-up and floor.'):
+    t('Monte progressivement pour éviter une première correction brutale, puis diminue pour affiner. Montée en pas · ','Warm up to avoid a large first update, then decay to refine the model. Warm-up steps · ')+chauffe+
+    t(' · 0 désactive la montée. Un plancher de 0,25 garde un quart du pic.',' · 0 skips warm-up. A 0.25 floor keeps a quarter of the peak.'))+
+    (plateau?t(' Si la perte de validation ne baisse pas de plus de 0,1 % pendant le nombre de contrôles indiqué, le facteur réduit le taux. 0,5 le divise par deux.',' If validation loss fails to improve by more than 0.1% over the chosen checks, the factor reduces the rate. 0.5 halves it.'):'')+
+    (c.parcours_int4?t(' Contexte long · aperçu du premier palier. Chaque palier redémarre sans détection de plateau.',' Long context · first stage preview. Each context stage starts its own schedule without plateau detection.'):''));
+  htmlSiChange($('lr-apercu'),'<b>'+t('Poids communs · premier et dernier pas estimés','Shared weights · estimated first and last steps')+'</b>'+traceLR(serie)+format(debut)+' → '+format(serie.at(-1))+' · '+t('hors futures baisses sur plateau','excluding future plateau reductions'));
+  return [[t('Premier pas · commun / Lion / routeurs','First step · shared / Lion / routers'),[debut,debut*c.lr_lion,debut*c.lr_routeur].map(format).join(' / ')],
+          [t('Taux final estimé · commun','Estimated final rate · shared'),format(serie.at(-1))]];
+}
+function afficherTauxPages(lignes,direct){
+  const t=langageModele,zone=$('lr-telemetrie'),a=direct||lignes.at(-1)?.taux_pages;
+  zone.hidden=!a;
+  if(!a)return;
+  const valeurs=lignes.map(l=>l.taux_pages?.commun).filter(Number.isFinite);
+  const fmt=v=>v.toExponential(3);
+  htmlSiChange(zone,'<strong>'+t('Taux appliqués · dernier pas du paquet','Applied rates · last step in packet')+'</strong>'+
+    tiles([[t('Poids communs','Shared weights'),fmt(a.commun)],['Lion',fmt(a.lion)],[t('Routeurs','Routers'),fmt(a.routeur)],[t('Prochain pas · commun','Next step · shared'),fmt(a.suivant)]])+
+    (valeurs.length>1?traceLR(valeurs):'')+'<small>'+t('Évolution des poids communs · un point par paquet. ','Shared rate · one point per packet. ')+
+    (a.plan==='plateau'?t('Contrôles sans progrès · ','Checks without improvement · ')+a.stagnation+' / '+(a.patience??'—')+t(' · réductions · ',' · reductions · ')+a.baisses:
+      a.plan==='fixe'?t('Taux constant','Constant rate'):t('Décroissance cosinus','Cosine decay'))+'</small>');
+}
 function estimer(){
   const c=config(), b=catalog.find(r=>r.id===c.base), d=c.width;
   const dense=!c.experts;
@@ -1843,12 +1897,13 @@ function estimer(){
     c.lr=recommandation.lr;
     form.elements.lr.value=Number(c.lr.toPrecision(6));
   }
-  const conseilLR=c.couture?'2e-5':c.stockage!=='standard'?'6e-5 · fixe en automatique':recommandation
+  const conseilLR=c.couture?'2e-5':c.stockage!=='standard'?'6e-5':recommandation
     ? lrScientifique(recommandation.lr)+' · plage indicative '+lrScientifique(recommandation.minimum)+
       ' à '+lrScientifique(recommandation.maximum)
     : suivi?.erreur || 'Calcul en cours…';
   if(c.couture&&c.lr_auto)form.elements.lr.value=c.lr=0.00002;
   else if(c.stockage!=='standard'&&c.lr_auto)form.elements.lr.value=c.lr=0.00006;
+  const estimationLR=simulerTauxPages(c);
   const {profils,total,actifs}=parametresTexte(c);
   const individuel=$('profil-etages').value!=='uniforme';
   for(const k of dimensionsMoE){
@@ -2002,7 +2057,7 @@ function estimer(){
     ...(c.etage_actif>=0?[["Poids hors étage actif · RAM",gio(memoire.poidsGelesRam)],
                          ["RAM estimée · modèle, optimiseur et relais",gio(memoire.residentCpu+relaisRam)]]:[]),
     [pagine?'Génération paginée':'Checkpoint avec.pt',gio(fichier)],...(pagine?[]:[['Réserve meilleur.pt',gio(meilleur)]]),['Pic disque avec écriture',gio(2*fichier+meilleur+temporaire)],
-    ['LR recommandé',conseilLR],
+    ['LR recommandé',conseilLR],...estimationLR,
     ...(c.mode==='resume'&&!cycle&&c.etage_actif<0&&c.lr_auto&&b?.recette?.lr_effectif>0
       ? [['LR maximal au premier pas',lrScientifique(Math.min(c.lr,b.recette.lr_effectif)),
           'Le LR automatique ne dépasse pas le dernier LR de l’optimiseur repris.']]:[]),
@@ -2826,6 +2881,7 @@ function preparerCouture(id){
   regler({mode:'coudre',base:id,reprise_pages:m.int4?m.nom:'',etage_actif:-1,extension:false,
     profondeur:0,auxiliaire:0,rotation:false,placement_global:'auto',workers:'',offload:false,
     geler_llm:false,vision:false,efficacite:null,atelier_corpus:config().atelier_corpus,
+    lr_plan:'auto',lr_chauffe:-1,lr_routeur:.5,lr_lion:1,lr_fin:.25,lr_patience:4,lr_reduction:.5,
     lr_auto:true,lr:0.00002,pas,report:Math.max(1,Math.floor(pas/10)),checkpointing:!m.int4});
 }
 function preparerInt4(m,ajouter=false){
@@ -3246,6 +3302,7 @@ function afficherCourbes(run){
     }
   }
   const lignes=direct?run?.historique:historiqueCourbes.lignes;
+  afficherTauxPages(lignes||[],direct?run?.direct?.taux_pages:null);
   derniereMesureCourbes=direct?run?.courant||{}:lignes?.at(-1)||{};
   afficherCroissance((direct&&run?.direct?.croissance)||derniereMesureCourbes.croissance||modele?.croissance);
   efficacite.afficher((direct&&run?.direct?.efficacite)||derniereMesureCourbes.efficacite||(!direct&&modele?.efficacite));
@@ -4398,7 +4455,7 @@ function questionsAtelier(page,c,t){
     t('Un pas correspond à une mise à jour. Doubler les pas double le volume prévu à batch constant. Les tokens estimés dépendent du remplissage réel des fenêtres.','One step is one update. Doubling steps doubles the planned volume at the same batch size. Estimated tokens depend on actual window fill.'),
     $('sft-auto-zone'),$('aide-pas-sft'),$('passage-recommande'),champ('pas'),$('budget-flux'),$('budget-guide'));
   ajouter('lr',t('Apprentissage','Learning'),t('Quelle taille de correction ?','How large should each correction be?'),
-    t('Garde le taux automatique pour commencer. Trop haut, il peut dégrader ce qui a été appris. Trop bas, les progrès seront lents.','Start with the automatic learning rate. Too high can damage previous learning. Too low slows progress.'),champ('lr'),$('lr-auto').closest('.checks'));
+    t('Garde le taux automatique pour commencer. Trop haut, il peut dégrader ce qui a été appris. Trop bas, les progrès seront lents.','Start with the automatic learning rate. Too high can damage previous learning. Too low slows progress.'),champ('lr'),$('lr-auto').closest('.checks'),...(c.stockage!=='standard'?[$('lr-pages')]:[]));
   ajouter('validation',t('Contrôle','Checks'),t('Quand mesurer les progrès ?','When should progress be checked?'),
     (auto?t('Le budget automatique règle la fréquence. Pour la modifier, reviens à Durée. ','Automatic budgeting sets the frequency. Return to Length to change it. '):'')+
     t('La validation utilise des exemples à part. La faire souvent détecte les problèmes plus tôt mais ralentit le travail. Un paquet regroupe plusieurs pas et peut retarder un arrêt propre.','Validation uses held-out examples. Frequent checks catch problems earlier but take time. A group of steps can delay a clean stop.'),champ('report'),champ('refresh'));

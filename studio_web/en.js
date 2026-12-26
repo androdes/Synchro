@@ -1,5 +1,17 @@
 // Local UI strings. Keys are French display text, never API values.
 window.synEnglish = {
+  "Comment évolueront les corrections ?": "How should updates change over time?",
+  "Automatique · recommandé": "Automatic · recommended",
+  "Taux constant": "Constant rate",
+  "Montée puis baisse progressive": "Warm-up and cosine decay",
+  "Baisse progressive et réaction au plateau": "Cosine decay with plateau detection",
+  "Montée en pas · −1 = auto": "Warm-up steps · −1 = auto",
+  "Plancher · fraction du pic": "Floor · fraction of peak",
+  "Validations sans progrès": "Checks without improvement",
+  "Facteur sur plateau": "Plateau factor",
+  "Experts Lion ×": "Lion experts ×",
+  "Routeurs AdamW ×": "AdamW routers ×",
+  "Le taux de base règle les poids communs. Les experts apprennent leur spécialité. Les routeurs choisissent qui travaille. À ×0,5, leur taux est divisé par deux pour éviter de redistribuer trop vite les tâches. Pour reproduire le réglage historique, choisis un taux constant et les deux facteurs à 1.": "The base rate controls shared weights. Experts learn their specialties. Routers choose who handles each token. A ×0.5 rate helps avoid rapid changes in assignments. For the historical behavior, select a constant rate and set both factors to 1.",
   "Calcul des experts paginés": "Paged expert computation",
   "Standard · référence PyTorch": "Standard · PyTorch baseline",
   "Cache BF16 · projections PyTorch": "BF16 cache · PyTorch projections",
